@@ -112,7 +112,7 @@ The issue ids match [ISSUES.md](ISSUES.md).
 
 Issue 1, then 2.1, then 2.2.
 
-Pin the toolchain first (see below) and get `anchor test` green on an empty program before writing mint logic. The mint account has to be created with every extension in one transaction, before `InitializeMint`. That order is the whole day's risk.
+Pin the toolchain first (see below) and get `anchor test` green on an empty program before writing mint logic. The mint account has to be created with every extension in one transaction, before `InitializeMint`, and its length has to be exactly `ExtensionType::try_calculate_account_len::<PodMint>` for those two extensions. A hand-added size fails `InitializeMint` with `InvalidAccountData`.
 
 End of day: a localnet test mints to an allowlisted wallet and refuses a wallet that has no `KycRecord`.
 
@@ -147,6 +147,7 @@ Pin these on day 1. Record them in `Anchor.toml` / the CI workflow / a short `do
 | Anchor CLI and crates | **1.2.2** (28 Oct 2026) | Current stable. Install with `avm install 1.2.2 && avm use 1.2.2`. |
 | Solana CLI / Agave | **4.1.2**, platform-tools **v1.57**, SBPF **v3** | The version Anchor 1.2.2 names. AVM resolves it. |
 | `anchor-spl` interest helper | the 1.2.2 sources | `interest_bearing_mint_update_rate` + `InterestBearingMintUpdateRate`. |
+| `solana-instructions-sysvar` | **3.0.0**, direct dependency of `programs/slb_bond` | Anchor 1.2.2's default `solana-v3` cohort. Crate 4.0.0 is the `solana-v4` cohort. The instructions sysvar is read with `get_instruction_relative`, not `Sysvar<'info, Instructions>`. |
 | Token-2022 interface crate | whatever `anchor-spl` 1.2.2 resolves, committed in `Cargo.lock` | The on-chain program under test locally is the validator's bundled Token-2022, which supports interest-bearing and default account state. |
 | Anchor 2.0.0-rc and Agave 4.4 / 5.0-alpha | leave them | 2.0 is a pre-release (Kit client migration). Agave 4.4.1 is the crates.io stable as of 5 Nov 2026 and is ahead of Anchor's recommendation. |
 
@@ -183,7 +184,8 @@ Issue 1 adds a minimal `frontend/package.json` so job 4 is already green.
 
 | Risk | What we do |
 | --- | --- |
-| The mint is initialized with the wrong extensions. Extensions cannot be added afterwards. | Day-1 test asserts `DefaultAccountState` and `InterestBearingConfig` and asserts the confidential-transfer extension is absent. Reset is a new validator. |
+| The mint is initialized with the wrong extensions or the wrong length. Extensions cannot be added afterwards, and `InitializeMint` rejects any length other than `try_calculate_account_len`. | Day-1 test asserts the two extensions, asserts the confidential-transfer extension is absent, and asserts `mint.data_len()` equals the helper. A one-byte-short and a one-byte-long account fail init. Reset is a new validator. |
+| A permissionless crank is pointed at an empty account that is not the kpi PDA, or at a mint the attacker created with the bond PDA as rate authority. A miss is final, so either substitution sticks. | The kpi account must be the canonical PDA even when its data is empty. `mint.key()` must equal `bond.mint`. The token program must be Token-2022. Both negative cases are tests in issue 4, and they leave `outcome` Open and the bond mint at 500. |
 | Rate authority is permanent in Token-2022 v12 (initialize and update-rate only). | Pass the bond PDA at initialize. The day-1 test reads the extension and compares pubkeys. |
 | Judges expect the token balance to jump by 0.25% when the rate steps. Interest-bearing compounds continuously and mints nothing. A few minutes at 525 bp is invisible on the balance. | The UI's primary number is the bp rate from the bond account and from the mint extension. A side panel shows the UI-amount formula and says cash settlement is off-chain. |
 | Local validator clock and the laptop clock diverge, so a button enables too early. | The UI and the program both read the Clock sysvar. The keeper passes the deadline stored on the period. |

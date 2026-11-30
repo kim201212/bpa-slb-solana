@@ -140,12 +140,13 @@ One account per period, two slots, so a late submission cannot erase the evidenc
 | `on_time_attained_scaled` | u64 |
 | `on_time_rating` | u8 (`1` A … `5` E) |
 | `on_time_commitment` | `[u8; 32]` |
+| `on_time_signature` | `[u8; 64]` |
 | `on_time_submitted_at` | i64 |
 | `on_time_revision` | u32 |
-| `late_present` and the matching `late_*` fields | same shapes |
+| `late_present` and the matching `late_*` fields, including `late_signature: [u8; 64]` | same shapes |
 | `bump` | u8 |
 
-Rating is stored because the class society signed it. The step-up compares attained with target. It does not compare the letter.
+Rating is stored because the class society signed it. The step-up compares attained with target. It does not compare the letter. `on_time_signature` and `late_signature` are the 64 bytes copied from the ed25519 instruction at submit time. Empty slots keep a zeroed signature.
 
 ### VerifierRecord and KycRecord
 
@@ -175,12 +176,22 @@ There is no transfer hook.
 
 `bond_id: u64`, `vessel_imo: u64`, `verifier: Pubkey`, `base_rate_bps: u16`, `step_up_bps: u16`, `period_start: i64`, `period_end: i64`, `report_deadline: i64`, `target_scaled: u64`, `decimals` fixed to `0` inside the program.
 
-Mint creation, in this order, in this instruction:
+Mint creation, in this order, in this instruction. The allocated length is exact, not a hand sum of extension sizes:
 
-1. Create the mint account with space for the base mint, `DefaultAccountState`, and `InterestBearingConfig`.
+```rust
+let space = ExtensionType::try_calculate_account_len::<PodMint>(&[
+    ExtensionType::DefaultAccountState,
+    ExtensionType::InterestBearingConfig,
+])?;
+let lamports = Rent::get()?.minimum_balance(space);
+```
+
+1. Create the mint account with that `space` and at least those `lamports`.
 2. Initialize `DefaultAccountState` to `Frozen`.
 3. Initialize `InterestBearingConfig` with `rate_authority = bond PDA` and `rate = base_rate_bps as i16`.
 4. `InitializeMint` with decimals `0`, mint authority = bond PDA, freeze authority = bond PDA.
+
+`InitializeMint` (`_process_initialize_mint` in Token-2022 `program/src/processor.rs` at tag `program@v12.0.0`) requires `try_calculate_account_len::<PodMint>(&extension_types) == mint_data_len`. Any other length returns `InvalidAccountData`. The helper adds the 82-byte `PodMint`, the padding that keeps the account off the multisig length, the account-type byte, and the TLV headers. Adding `size_of` the two extensions by hand does not match that. The same function returns `NotRentExempt` when the lamports are short of rent for that length.
 
 Token-2022 requires extension initialization before `InitializeMint`, and it requires a freeze authority when the default state is frozen (otherwise nobody can ever thaw). The interest-rate authority cannot be changed later: v12's interest-bearing instruction enum is `Initialize` and `UpdateRate` only. See [Verified Solana constraints](#verified-solana-constraints).
 
@@ -204,24 +215,31 @@ Rules:
 - The previous instruction in the transaction is the ed25519 precompile check described below.
 - `clock.unix_timestamp <= period.report_deadline`: if the on-time slot is empty, any active registered verifier may write it. If it is already filled, only that same verifier pubkey may replace it. Replacement increments `on_time_revision`. A different registered key is rejected while the slot is filled.
 - `clock.unix_timestamp > period.report_deadline`: write the late slot only. Any active registered verifier may write it, and a later late submission replaces the late slot. Leave the on-time slot as it was, including when it is empty. Leave `Period.outcome` and the mint rate as they are.
-- The program stores the commitment. It does not receive the raw voyage bytes.
+- The program stores the commitment and the 64-byte signature. It copies the signature from the precompile instruction (the slice at the parsed signature offset, 64 bytes) into `on_time_signature` or `late_signature`, whichever slot this call writes. It does not receive the raw voyage bytes.
 
 The met/missed flag is **not** an argument. The crank computes it.
 
 ### crank_period
 
-Accounts: bond, period, kpi report (may be absent; pass the expected PDA and branch on whether it exists), mint, bond PDA as rate-authority signer, token program, clock.
+Accounts: bond (once; it is the rate authority), period, kpi report, mint, token program, payer. Time comes from `Clock::get()` inside the handler. There is no clock account. `Clock` implements `Sysvar`, so `Sysvar<'info, Clock>` would also compile, and an unchecked account passed off as the clock would not. `Clock::get()` removes that account.
 
-Rules:
+A miss is final, so the handler writes `outcome`, `stepped_up`, or the mint rate only after every check below holds. Anchor account constraints reject the instruction before the handler runs. A failed CPI rolls the instruction back; the case these checks exist for is a **successful** crank against the wrong accounts.
 
-- `clock.unix_timestamp > period.report_deadline`. At the deadline second, submit still counts as on-time and crank fails. One second later, crank runs.
+- `kpi_report` is `UncheckedAccount` with `seeds = [b"kpi", bond.key(), period_index.to_le_bytes()]` and the canonical bump. The address check runs when the account data is empty. Empty data at that address means no report. Any other address is an error, and the handler does not run. An on-time Met report sitting at the canonical PDA is then left unread, `outcome` stays Open, and both rates stay 500.
+- `mint.key() == bond.mint`. Anyone can create some other Token-2022 mint whose `rate_authority` pubkey is the bond PDA, because that field is only a pubkey. `UpdateRate` would succeed on that other mint, the bond PDA being a valid signer for it. If the handler then set `stepped_up`, the bond's own mint would stay at 500 for good. A mint other than `bond.mint` fails the instruction, and `bond.mint`'s `current_rate` stays 500.
+- The token program account is `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`.
+- The bond account is passed once. The `interest_bearing_mint_update_rate` call uses that same account as `rate_authority`.
+
+Rules, after those checks:
+
+- `Clock::get()?.unix_timestamp > period.report_deadline`. At the deadline second, submit still counts as on-time and crank fails. One second later, crank runs.
 - `period.outcome == Open`. A second crank returns `PeriodAlreadyClosed`.
 - If the on-time slot is present and `on_time_attained_scaled <= period.target_scaled`: outcome `Met`.
 - If the on-time slot is present and attained is greater than target: outcome `MissedAboveTarget`.
-- If the on-time slot is absent: outcome `MissedAbsent`. The late slot is ignored.
-- On either miss, if `bond.stepped_up` is false: CPI `UpdateRate` to `base_rate_bps + step_up_bps` (525 in the demo), set `current_rate_bps`, set `stepped_up`.
+- If the canonical kpi account is empty: outcome `MissedAbsent`. The late slot is ignored. A non-empty account at that address that does not deserialize as `KpiReport` is an error, not an absent report.
+- On either miss, if `bond.stepped_up` is false: CPI `UpdateRate` to `base_rate_bps + step_up_bps` (525 in the demo) on `bond.mint`, then set `current_rate_bps` and `stepped_up`.
 - On a miss when already stepped, or on Met: do not call `UpdateRate`.
-- Copy attained and commitment onto the period (zeros when absent). Set `rate_after_bps` and `cranked_at`.
+- Copy attained and commitment onto the period (zeros when absent). Set `rate_after_bps` and `cranked_at`. The signature stays on `KpiReport`.
 
 No instruction writes a lower rate. That is the "stays" rule, and issue 4 tests it with a second period whose report is inside the target.
 
@@ -287,7 +305,7 @@ data_commitment = SHA-256(canonical_json_utf8 || salt)
 
 - `canonical_json_utf8`: UTF-8 JSON, keys sorted lexicographically at every object, separators `,` and `:`, no whitespace, no trailing newline. Fuel quantities and emission factors are strings, so the hash does not depend on float formatting.
 - `salt`: 32 raw bytes appended after the JSON. Hex is display-only.
-- The raw JSON and the salt stay off-chain, in the disclosure the class society (in the demo, the fixture directory) hands to an auditor. The chain stores the 32-byte hash, the signature, the attained integer, the rating, the IMO, and the period index.
+- The raw JSON and the salt stay off-chain, in the disclosure the class society (in the demo, the fixture directory) hands to an auditor. `KpiReport` stores the 32-byte hash, the 64-byte signature, the attained integer, the rating, the IMO, and the period index. The signature is account state, so an auditor still has it after the submit transaction drops out of local validator history.
 
 Demo salt, all bytes `0xA5`:
 
@@ -348,18 +366,30 @@ The verifier CLI puts two top-level instructions in one transaction:
 1. ed25519 verify, over the 97-byte message, with the verifier pubkey and the 64-byte signature living **inside that instruction's data**.
 2. `slb_bond::submit_kpi_report` with the same fields.
 
-The program requires account `ix_sysvar: Sysvar<'info, Instructions>`, which pins the account to `Sysvar1nstructions1111111111111111111111111`. Inner CPIs are invisible to this sysvar, which is fine: the precompile has to be top-level anyway.
+The program account is an `UncheckedAccount` pinned to the sysvar id. `Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. `Instructions` is the dummy `struct Instructions()` from `solana-instructions-sysvar` 3.0.0: it implements `SysvarId` and does not implement `Sysvar`. Anchor's `Sysvar<'info, T>` also requires `DecodeSysvar`, which on the default `solana-v3` feature is `SysvarSerialize` and bincode-decodes the account (`lang/src/accounts/sysvar.rs` at tag `v1.2.2`). This sysvar is not that encoding. The [introspection docs](https://solana.com/developers/docs/core/instructions/instruction-introspection) say to use the free functions.
+
+```rust
+use solana_instructions_sysvar::get_instruction_relative;
+
+#[account(address = solana_instructions_sysvar::id())]
+pub ix_sysvar: UncheckedAccount<'info>,
+
+let prev = get_instruction_relative(-1, &ctx.accounts.ix_sysvar.to_account_info())?;
+```
+
+`programs/slb_bond/Cargo.toml` depends on `solana-instructions-sysvar = "3.0.0"` directly. That is the crate Anchor 1.2.2's default `solana-v3` feature uses (`solana-instructions-sysvar-v3` in the workspace `Cargo.toml`). `anchor_lang::solana_program::sysvar::instructions` at tag `v1.2.2` re-exports `BorrowedInstruction` and `BorrowedAccountMeta` only, not `get_instruction_relative`. Crate 4.0.0 belongs to Anchor's `solana-v4` feature; this program leaves that feature off. `get_instruction_relative` returns `UnsupportedSysvar` when the account id is wrong. The `address` constraint rejects a substituted account before the handler. Inner CPIs are invisible to this sysvar, which is fine: the precompile has to be top-level anyway. The id is `Sysvar1nstructions1111111111111111111111111`.
 
 Check, in order:
 
-1. Load the instruction at `current_index - 1` (`get_instruction_relative(-1, ...)`).
+1. Load the instruction at `current_index - 1` with `get_instruction_relative(-1, ...)`.
 2. Its program id is `Ed25519SigVerify111111111111111111111111111`.
 3. First byte (signature count) is `1`.
 4. Parse the 14-byte `Ed25519SignatureOffsets` at byte 2: signature offset, signature instruction index, pubkey offset, pubkey instruction index, message offset, message length, message instruction index.
 5. All three instruction indexes are `u16::MAX`, meaning the bytes sit in the precompile instruction itself. An index that points at another instruction in the transaction is rejected. This is the substitution bug: a real ed25519 instruction over an attacker's own key would otherwise satisfy a "some ed25519 instruction ran" check.
-6. Message length is 97.
+6. Message length is 97. Signature length is 64.
 7. The 32 pubkey bytes equal `verifier_record.verifier`, and that record is active for this bond.
 8. The 97 message bytes equal the buffer built from the instruction arguments and `bond.key()`.
+9. Copy the 64 signature bytes into `on_time_signature` or `late_signature`.
 
 The program does not verify the ed25519 math itself. If the signature is wrong, the precompile fails the transaction before `slb_bond` runs. The program's job is to bind the pubkey and the message to this bond.
 
@@ -560,6 +590,10 @@ Default frozen state, for the MVP mint: [Default Account State](https://solana.c
 ### 3. ed25519 pattern
 
 Covered in [ed25519 check](#ed25519-check). Primary pages: [precompiles](https://solana.com/developers/docs/core/programs/precompiles), [instruction introspection](https://solana.com/developers/docs/core/instructions/instruction-introspection).
+
+`Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. Confirmed from [docs.rs `solana-instructions-sysvar` 3.0.0](https://docs.rs/solana-instructions-sysvar/3.0.0/solana_instructions_sysvar/struct.Instructions.html) (`Instructions` implements `SysvarId` only) and from [`lang/src/accounts/sysvar.rs` at v1.2.2](https://github.com/otter-sec/anchor/blob/v1.2.2/lang/src/accounts/sysvar.rs) (`Sysvar<'info, T>` requires `DecodeSysvar`). The free function is `get_instruction_relative` on crate 3.0.0. [`lang/src/lib.rs` at v1.2.2](https://github.com/otter-sec/anchor/blob/v1.2.2/lang/src/lib.rs) re-exports only `BorrowedInstruction` and `BorrowedAccountMeta` from `solana_program::sysvar::instructions`. The workspace pins `solana-instructions-sysvar` 3.0.0 for the `solana-v3` cohort and 4.0.0 for `solana-v4`.
+
+Mint length, same tag: `_process_initialize_mint` returns `InvalidAccountData` unless `ExtensionType::try_calculate_account_len::<PodMint>(&extension_types)` equals the account length, and `NotRentExempt` when the lamports are short. [`program/src/processor.rs` at `program@v12.0.0`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/program/src/processor.rs), helper in [`interface/src/extension/mod.rs`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/interface/src/extension/mod.rs).
 
 ### Toolchain pins
 
