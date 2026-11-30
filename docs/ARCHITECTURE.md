@@ -467,6 +467,30 @@ Tools:
 | `make_commitment` | canonical JSON string, salt hex | commitment hex, using the rule above |
 | `ais_distance` | any | error `DEFERRED` |
 
+`tools/call` returns a JSON-RPC **result**. The tool error is not a JSON-RPC `error` object. The result is:
+
+| Field | Value |
+| --- | --- |
+| `isError` | `true` |
+| `structuredContent` | `{error, tool, message}` |
+| `content[0]` | `{"type": "text", "text": <compact JSON of that object>}` |
+
+`content[0].text` is `structuredContent` encoded with `json.dumps(..., separators=(",", ":"))`, so the keys stay in the order `error`, `tool`, `message` and there is no whitespace. Callers branch on `structuredContent.error`. `message` is not the same string for every code.
+
+Until issues 5 and 6 replace the handlers, the five tools above the `ais_distance` row return this envelope instead of the success payloads in the table:
+
+```json
+{"error":"NOT_IMPLEMENTED","tool":"compute_cii","message":"not implemented"}
+```
+
+`error` is `NOT_IMPLEMENTED` and `message` is `not implemented`. `tool` is the tool name. `ais_distance` keeps this envelope, with `error` and `message` both `DEFERRED`:
+
+```json
+{"error":"DEFERRED","tool":"ais_distance","message":"DEFERRED"}
+```
+
+`inputSchema.required`, in order: `compute_cii` is `ship_type`, `capacity`, `distance_nm`, `fuels`; `get_cii_params` is `ship_type`; `thetis_lookup` is `imo`; `thetis_search` is `name`; `make_commitment` is `canonical_json`, `salt_hex`. `ais_distance` has no required keys and accepts any arguments.
+
 THETIS runtime reads the JSON cache, not the XLSX. Issue 6 records the workbook vintage and the export command in `fixtures/thetis/SOURCE.md`. The public page is [THETIS-MRV emission reports](https://mrv.emsa.europa.eu/#public/emission-report).
 
 MarinaNet: `fixtures/marinanet/mock.json` plus a paragraph in the architecture (this section). No tool in the MVP list, no socket.
