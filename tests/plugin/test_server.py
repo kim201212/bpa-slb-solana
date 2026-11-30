@@ -16,6 +16,14 @@ EXPECTED_TOOLS = [
     "make_commitment",
     "ais_distance",
 ]
+REQUIRED_KEYS = {
+    "compute_cii": ["ship_type", "capacity", "distance_nm", "fuels"],
+    "get_cii_params": ["ship_type"],
+    "thetis_lookup": ["imo"],
+    "thetis_search": ["name"],
+    "make_commitment": ["canonical_json", "salt_hex"],
+    "ais_distance": [],
+}
 
 
 class PluginServerTest(unittest.TestCase):
@@ -37,7 +45,9 @@ class PluginServerTest(unittest.TestCase):
             self.assertEqual(names, EXPECTED_TOOLS)
             for tool in listed["tools"]:
                 self.assertIn("inputSchema", tool)
-                self.assertEqual(tool["inputSchema"]["type"], "object")
+                schema = tool["inputSchema"]
+                self.assertEqual(schema["type"], "object")
+                self.assertEqual(schema.get("required", []), REQUIRED_KEYS[tool["name"]])
 
     def test_stub_errors(self):
         with McpClient() as client:
@@ -53,17 +63,23 @@ class PluginServerTest(unittest.TestCase):
                 if name == "ais_distance":
                     continue
                 result = client.request("tools/call", {"name": name, "arguments": {}})
-                self.assertTrue(result["isError"])
-                self.assertEqual(result["structuredContent"]["error"], "NOT_IMPLEMENTED")
-                self.assertEqual(result["structuredContent"]["message"], "not implemented")
-                self.assertEqual(result["structuredContent"]["tool"], name)
+                self.assert_error_envelope(result, "NOT_IMPLEMENTED", "not implemented", name)
             deferred = client.request(
                 "tools/call",
                 {"name": "ais_distance", "arguments": {"imo": 1234567}},
             )
-            self.assertTrue(deferred["isError"])
-            self.assertEqual(deferred["structuredContent"]["error"], "DEFERRED")
-            self.assertEqual(deferred["structuredContent"]["tool"], "ais_distance")
+            self.assert_error_envelope(deferred, "DEFERRED", "DEFERRED", "ais_distance")
+
+    def assert_error_envelope(self, result, code, message, tool):
+        """tools/call puts the tool error in the JSON-RPC result."""
+        payload = {"error": code, "tool": tool, "message": message}
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["structuredContent"], payload)
+        self.assertEqual(result["content"][0]["type"], "text")
+        self.assertEqual(
+            result["content"][0]["text"],
+            json.dumps(payload, separators=(",", ":")),
+        )
 
 
 class McpClient:
