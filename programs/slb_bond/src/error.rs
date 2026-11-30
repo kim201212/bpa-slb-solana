@@ -10,4 +10,19 @@ pub enum SlbBondError {
 
     #[msg("capacity_unit must be DWT")]
     CapacityUnitNotDwt,
+
+    #[msg("period_start must be strictly before period_end")]
+    PeriodStartNotBeforeEnd,
+
+    #[msg("period_end must be at or before report_deadline")]
+    PeriodEndAfterDeadline,
+
+    #[msg("signer is not the bond admin")]
+    Unauthorized,
+
+    #[msg("KYC record is not active")]
+    KycNotActive,
+
+    #[msg("investor token account is not the Token-2022 associated token account")]
+    InvestorTokenNotAta,
 }

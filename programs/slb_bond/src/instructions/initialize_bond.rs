@@ -1,4 +1,5 @@
-//! Create the bond PDA and its Token-2022 mint in one instruction.
+//! Create the bond PDA, its Token-2022 mint, period 0, and the first
+//! verifier record in one instruction.
 //!
 //! Extension init runs before `InitializeMint`. The mint length is
 //! `ExtensionType::try_calculate_account_len::<PodMint>` for
@@ -19,7 +20,11 @@ use anchor_spl::token_2022_extensions::{
 };
 
 use crate::error::SlbBondError;
-use crate::state::{Bond, CAPACITY_UNIT_DWT};
+use crate::period::require_period_window;
+use crate::state::{
+    Bond, Period, VerifierRecord, CAPACITY_UNIT_DWT, INITIAL_PERIOD_INDEX, INITIAL_PERIOD_INDEX_LE,
+    OUTCOME_OPEN,
+};
 
 /// Token-2022 decimals. Fixed inside the program; not an instruction argument.
 const MINT_DECIMALS: u8 = 0;
@@ -30,18 +35,25 @@ const MINT_EXTENSIONS: [ExtensionType; 2] = [
     ExtensionType::InterestBearingConfig,
 ];
 
+#[allow(clippy::too_many_arguments)]
 pub fn handler(
     ctx: Context<InitializeBond>,
     _bond_id: u64,
     vessel_imo: u64,
     capacity_unit: u8,
+    verifier: Pubkey,
     base_rate_bps: u16,
     step_up_bps: u16,
+    period_start: i64,
+    period_end: i64,
+    report_deadline: i64,
+    target_scaled: u64,
 ) -> Result<()> {
     if capacity_unit != CAPACITY_UNIT_DWT {
         return err!(SlbBondError::CapacityUnitNotDwt);
     }
     let initial_rate = initial_rate(base_rate_bps, step_up_bps)?;
+    require_period_window(period_start, period_end, report_deadline)?;
 
     let bond = &mut ctx.accounts.bond;
     bond.admin = ctx.accounts.admin.key();
@@ -52,8 +64,28 @@ pub fn handler(
     bond.step_up_bps = step_up_bps;
     bond.current_rate_bps = base_rate_bps;
     bond.stepped_up = false;
-    bond.next_period_index = 0;
+    bond.next_period_index = INITIAL_PERIOD_INDEX + 1;
     bond.bump = ctx.bumps.bond;
+
+    let period = &mut ctx.accounts.period;
+    period.bond = ctx.accounts.bond.key();
+    period.index = INITIAL_PERIOD_INDEX;
+    period.period_start = period_start;
+    period.period_end = period_end;
+    period.report_deadline = report_deadline;
+    period.target_scaled = target_scaled;
+    period.outcome = OUTCOME_OPEN;
+    period.rate_after_bps = 0;
+    period.cranked_at = 0;
+    period.on_time_attained_scaled = 0;
+    period.on_time_commitment = [0; 32];
+    period.bump = ctx.bumps.period;
+
+    let verifier_record = &mut ctx.accounts.verifier_record;
+    verifier_record.bond = ctx.accounts.bond.key();
+    verifier_record.verifier = verifier;
+    verifier_record.active = true;
+    verifier_record.bump = ctx.bumps.verifier_record;
 
     // `create_account` signs for the mint PDA. Bind the seeds so the bump
     // array and the bond pubkey outlive the CPI.
@@ -130,7 +162,7 @@ fn mint_space() -> Result<usize> {
 }
 
 #[derive(Accounts)]
-#[instruction(bond_id: u64)]
+#[instruction(bond_id: u64, vessel_imo: u64, capacity_unit: u8, verifier: Pubkey)]
 pub struct InitializeBond<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
@@ -143,6 +175,24 @@ pub struct InitializeBond<'info> {
         bump,
     )]
     pub bond: Account<'info, Bond>,
+
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + Period::INIT_SPACE,
+        seeds = [b"period", bond.key().as_ref(), INITIAL_PERIOD_INDEX_LE.as_ref()],
+        bump,
+    )]
+    pub period: Account<'info, Period>,
+
+    #[account(
+        init,
+        payer = admin,
+        space = 8 + VerifierRecord::INIT_SPACE,
+        seeds = [b"verifier", bond.key().as_ref(), verifier.as_ref()],
+        bump,
+    )]
+    pub verifier_record: Account<'info, VerifierRecord>,
 
     /// CHECK: Created in this instruction as the Token-2022 mint PDA. The
     /// seeds bind the address to this bond. The handler allocates it with

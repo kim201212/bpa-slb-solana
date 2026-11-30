@@ -1,9 +1,24 @@
-//! Bond account. Period, verifier, and KYC accounts arrive in issue 2.2.
+//! Bond, period, verifier, and KYC accounts.
 
 use anchor_lang::prelude::*;
 
 /// Deadweight tonnage. `initialize_bond` rejects every other unit.
 pub const CAPACITY_UNIT_DWT: u8 = 0;
+
+/// Period index created by `initialize_bond`.
+pub const INITIAL_PERIOD_INDEX: u64 = 0;
+
+/// Little-endian bytes of [`INITIAL_PERIOD_INDEX`], used as the period PDA seed.
+pub const INITIAL_PERIOD_INDEX_LE: [u8; 8] = INITIAL_PERIOD_INDEX.to_le_bytes();
+
+/// `Period.outcome` while the period is open. Crank writes the other values.
+pub const OUTCOME_OPEN: u8 = 0;
+/// On-time attained CII was at or below the period target.
+pub const OUTCOME_MET: u8 = 1;
+/// The deadline passed with no on-time report.
+pub const OUTCOME_MISSED_ABSENT: u8 = 2;
+/// On-time attained CII was above the period target.
+pub const OUTCOME_MISSED_ABOVE_TARGET: u8 = 3;
 
 /// One shipping sustainability-linked bond.
 ///
@@ -22,7 +37,53 @@ pub struct Bond {
     /// Starts at `base_rate_bps`. Issue 4 is what moves it.
     pub current_rate_bps: u16,
     pub stepped_up: bool,
-    /// Stays `0` until issue 2.2 creates period 0 and advances it to `1`.
+    /// `1` after init creates period `0`. `open_next_period` advances it.
     pub next_period_index: u64,
+    pub bump: u8,
+}
+
+/// One reporting window for a bond.
+///
+/// Init requires `period_start < period_end <= report_deadline`.
+#[account]
+#[derive(InitSpace)]
+pub struct Period {
+    pub bond: Pubkey,
+    pub index: u64,
+    pub period_start: i64,
+    pub period_end: i64,
+    pub report_deadline: i64,
+    /// gCO2 per DWT-nm, times `1_000_000`.
+    pub target_scaled: u64,
+    /// `OUTCOME_OPEN` until crank.
+    pub outcome: u8,
+    /// Copied from the bond at crank time. `0` while open.
+    pub rate_after_bps: u16,
+    /// `0` while open.
+    pub cranked_at: i64,
+    /// Copy of the on-time report at crank. `0` while open or if absent.
+    pub on_time_attained_scaled: u64,
+    /// Copy of the on-time commitment at crank. Zeros while open or if absent.
+    pub on_time_commitment: [u8; 32],
+    pub bump: u8,
+}
+
+/// A class-society key allowed to sign KPI reports for this bond.
+#[account]
+#[derive(InitSpace)]
+pub struct VerifierRecord {
+    pub bond: Pubkey,
+    pub verifier: Pubkey,
+    pub active: bool,
+    pub bump: u8,
+}
+
+/// An investor wallet the admin has allowlisted.
+#[account]
+#[derive(InitSpace)]
+pub struct KycRecord {
+    pub bond: Pubkey,
+    pub investor: Pubkey,
+    pub active: bool,
     pub bump: u8,
 }
