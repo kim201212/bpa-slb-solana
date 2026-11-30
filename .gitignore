@@ -1,0 +1,15 @@
+.anchor
+.DS_Store
+/target/*
+!/target/deploy/
+/target/deploy/*
+!/target/deploy/slb_bond-keypair.json
+**/*.rs.bk
+node_modules
+test-ledger
+.yarn
+.surfpool
+frontend/node_modules
+frontend/dist
+__pycache__/
+*.pyc

@@ -14,4 +14,34 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 - [Architecture](docs/ARCHITECTURE.md) — accounts, instructions, the ed25519 check, privacy, and the Solana facts we verified (interest-bearing PDA, confidential transfers, precompile).
 - [Issues](docs/ISSUES.md) — the GitHub issue breakdown for days 1–4, with acceptance criteria.
 
-No program is implemented yet. Day 1 starts from those three documents.
+## Layout
+
+| Path | What lands here |
+| --- | --- |
+| `programs/slb_bond` | Anchor program. Issue 1 is a `ping` placeholder. |
+| `services/verifier` | Attestor CLI, later. |
+| `services/keeper` | One-shot crank, later. |
+| `frontend` | Demo UI, later. CI already runs `lint` and `build`. |
+| `plugin` | Stdlib MCP server. Tools are stubs. |
+| `fixtures` | Synthetic inputs, later. |
+| `tests` | Anchor localnet test and plugin unit tests. |
+| `docs` | Plan, architecture, issues. |
+
+## Toolchain
+
+Pinned in `Anchor.toml` and `rust-toolchain.toml`:
+
+- Anchor CLI **1.2.2**
+- Solana / Agave CLI **4.1.2** (platform-tools v1.57, SBPF v3)
+- Host Rust **1.89.0**
+- The program crate depends on `anchor-lang` 1.2.2 with the default `solana-v3` features. `solana-v4` stays off.
+
+`anchor test` in Anchor 1.2.2 starts surfpool unless told otherwise. This repo uses the stock `solana-test-validator` from Solana CLI 4.1.2:
+
+```bash
+NO_DNA=1 anchor test --validator legacy
+```
+
+The program id is `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5`. The matching keypair is committed at `target/deploy/slb_bond-keypair.json` so later issues keep the same address. It is a throwaway localnet key.
+
+Resolved crate versions from `Cargo.lock` are in [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md).

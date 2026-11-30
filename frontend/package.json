@@ -1,0 +1,10 @@
+{
+  "name": "slb-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Placeholder so CI can lint and build before the Vite app lands in issue 8.",
+  "scripts": {
+    "lint": "node -e \"process.exit(0)\"",
+    "build": "node -e \"process.exit(0)\""
+  }
+}
