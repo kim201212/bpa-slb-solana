@@ -2,14 +2,17 @@
 """Stdio MCP server for the shipping SLB plugin.
 
 Stdlib only. `compute_cii` and `get_cii_params` implement the IMO CII
-reference calculator. `thetis_lookup`, `thetis_search`, and `make_commitment`
-stay unimplemented until their issues. `ais_distance` is deferred.
+reference calculator. `thetis_lookup` and `thetis_search` read the committed
+THETIS-MRV extract. `make_commitment` stays unimplemented. `ais_distance`
+is deferred.
 """
 
 import json
 import sys
 
 from cii import ToolInputError, compute_cii, get_cii_params
+from thetis import lookup as thetis_lookup
+from thetis import search as thetis_search
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "slb-cii"
@@ -108,8 +111,9 @@ TOOLS = [
     {
         "name": "thetis_lookup",
         "description": (
-            "Look up one cached THETIS-MRV row by IMO. The row is a public "
-            "cross-check and is not a CII. Not implemented until issue 6."
+            "Look up one cached THETIS-MRV row by IMO. Public cross-check "
+            "only: legal_kpi_source is false and the row has no CII. "
+            "EU MRV scope is not IMO DCS."
         ),
         "inputSchema": {
             "type": "object",
@@ -118,7 +122,11 @@ TOOLS = [
             "properties": {
                 "imo": {
                     "type": "integer",
-                    "description": "Ship IMO number.",
+                    "description": "7-digit ship IMO number.",
+                },
+                "year": {
+                    "type": "integer",
+                    "description": "Optional reporting year (2018-2030). Omit to use the latest cached year for that IMO.",
                 },
             },
         },
@@ -127,7 +135,8 @@ TOOLS = [
         "name": "thetis_search",
         "description": (
             "Search cached THETIS-MRV rows by vessel-name substring. "
-            "Not implemented until issue 6."
+            "Optional year, ship type, and limit narrow the list. "
+            "Public cross-check only; the rows have no CII."
         ),
         "inputSchema": {
             "type": "object",
@@ -137,6 +146,18 @@ TOOLS = [
                 "name": {
                     "type": "string",
                     "description": "Case-insensitive substring of the vessel name.",
+                },
+                "year": {
+                    "type": "integer",
+                    "description": "Optional reporting year (2018-2030).",
+                },
+                "ship_type": {
+                    "type": "string",
+                    "description": "Optional case-insensitive substring of the published ship type.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Optional maximum rows to return (1-100). Default 20.",
                 },
             },
         },
@@ -178,8 +199,6 @@ TOOLS = [
 
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
 NOT_IMPLEMENTED = {
-    "thetis_lookup",
-    "thetis_search",
     "make_commitment",
 }
 
@@ -264,6 +283,10 @@ def call_tool(params: dict) -> dict:
             payload = compute_cii(arguments)
         elif name == "get_cii_params":
             payload = get_cii_params(arguments)
+        elif name == "thetis_lookup":
+            payload = thetis_lookup(arguments)
+        elif name == "thetis_search":
+            payload = thetis_search(arguments)
         else:
             return tool_error("NOT_IMPLEMENTED", name)
     except ToolInputError as exc:

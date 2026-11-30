@@ -462,8 +462,8 @@ Tools:
 | --- | --- | --- |
 | `compute_cii` | ship type, capacity, distance_nm, fuel lines `{type, tonnes}` | `attained_g`, `attained_scaled`, and a `regulatory` object (reference, required, rating, year, `regulatory_reference: true`, `corrections: "none"`) |
 | `get_cii_params` | ship type | the rows from `fixtures/cii/params.json` |
-| `thetis_lookup` | IMO | one cached row: fuel, CO2, time at sea, CO2/distance, verifier, reporting year, source URL. `legal_kpi_source: false`. No CII field. |
-| `thetis_search` | name substring | a list of the same row shape |
+| `thetis_lookup` | IMO, optional `year` | one cached row: fuel, CO2, time at sea, CO2/distance, transport-work intensities, verifier, reporting year, source URL, `derived_distance_nm`. `legal_kpi_source: false`. No CII field. |
+| `thetis_search` | name substring; optional `year`, `ship_type`, `limit` | `{ships, total, limit}` of the same row shape. `legal_kpi_source: false`. No CII field. |
 | `make_commitment` | canonical JSON string, salt hex | commitment hex, using the rule above |
 | `ais_distance` | any | error `DEFERRED` |
 
@@ -491,7 +491,7 @@ Until issues 5 and 6 replace the handlers, the five tools above the `ais_distanc
 
 `inputSchema.required`, in order: `compute_cii` is `ship_type`, `capacity`, `distance_nm`, `fuels`; `get_cii_params` is `ship_type`; `thetis_lookup` is `imo`; `thetis_search` is `name`; `make_commitment` is `canonical_json`, `salt_hex`. `ais_distance` has no required keys and accepts any arguments.
 
-THETIS runtime reads the JSON cache, not the XLSX. Issue 6 records the workbook vintage and the export command in `fixtures/thetis/SOURCE.md`. The public page is [THETIS-MRV emission reports](https://mrv.emsa.europa.eu/#public/emission-report).
+THETIS runtime reads the JSON cache, not the XLSX. Issue 6 records the workbook vintage and the export command in `fixtures/thetis/SOURCE.md`. The public page is [THETIS-MRV emission reports](https://mrv.emsa.europa.eu/#public/emission-report). `derived_distance_nm` is total CO2 in tonnes times 1000, divided by CO2 per distance in kg per nautical mile. The workbook has no fuel-type split and no DWT or GT, so these tools do not call `compute_cii`.
 
 MarinaNet: `fixtures/marinanet/mock.json` plus a paragraph in the architecture (this section). No tool in the MVP list, no socket.
 

@@ -1,0 +1,12 @@
+{
+  "kind": "commercial-API stand-in",
+  "vendor": "MarinaNet",
+  "public_api": false,
+  "network_calls": false,
+  "description": "Partner-shaped stub for a commercial vessel API. No tool in this plugin reads this file or opens a socket. MarinaNet has no public API.",
+  "example_vessel": {
+    "imo": null,
+    "name": null,
+    "positions": []
+  }
+}
