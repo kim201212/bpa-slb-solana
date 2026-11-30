@@ -264,9 +264,10 @@ class RequiredCiiAndRatingTest(unittest.TestCase):
     def test_rating_boundaries_follow_the_g4_worked_example(self):
         # MEPC.354(78): required CII 10 gCO2/(dwt·nm) for a bulk carrier gives
         # boundaries 8.6, 9.4, 10.6, 11.8. Attained 9 is rating B.
-        # The resolution does not print a closed inequality table. The split
-        # used here places a ship on the worse side of the superior, lower,
-        # and inferior boundaries, and keeps the upper boundary inside C:
+        # The resolution does not print a closed inequality table. Equality
+        # with the superior or lower boundary is the worse band. Equality
+        # with the upper boundary stays in C. Equality with the inferior
+        # boundary stays in D; E is only strictly above it:
         #   A: attained <  exp(d1)*required
         #   B: exp(d1)*required <= attained <  exp(d2)*required
         #   C: exp(d2)*required <= attained <= exp(d3)*required
@@ -326,7 +327,8 @@ class ParamsAndCaveatsTest(unittest.TestCase):
         self.assertEqual(resolved["a"], "1984")
         self.assertEqual(resolved["c"], "0.489")
         self.assertEqual(resolved["z"], "11")
-        self.assertEqual(resolved["d_vectors"], ["0.83", "0.94", "1.07", "1.19"])
+        self.assertEqual(resolved["exp_d"], ["0.83", "0.94", "1.07", "1.19"])
+        self.assertNotIn("d_vectors", resolved)
         self.assertEqual(resolved["capacity_rule"]["unit"], "DWT")
         self.assertEqual(resolved["capacity_rule"]["reference_capacity"], "100000")
 

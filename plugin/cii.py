@@ -229,7 +229,7 @@ def get_cii_params(arguments: dict) -> dict:
         )
         result["a"] = band["a"]
         result["c"] = band["c"]
-        result["d_vectors"] = list(band["exp_d"])
+        result["exp_d"] = list(band["exp_d"])
         result["capacity_rule"] = _capacity_rule(ship, band, capacity, reference_capacity)
     if "year" in arguments:
         year, z_text = _optional_year(arguments["year"])
@@ -243,9 +243,9 @@ def assign_rating(attained, required, exp_d) -> str:
 
     The resolution prints the four boundaries and one worked example
     (required 10, attained 9, rating B). It does not print a closed
-    inequality. Ships land on the worse side of the superior, lower, and
-    inferior boundaries. The upper boundary stays inside C, which is the
-    band that contains the reference quantile:
+    inequality. Equality with the superior or lower boundary is the worse
+    band. Equality with the upper boundary stays in C. Equality with the
+    inferior boundary stays in D; E is only strictly above it:
 
     A: attained <  exp(d1) * required
     B: exp(d1) * required <= attained <  exp(d2) * required
