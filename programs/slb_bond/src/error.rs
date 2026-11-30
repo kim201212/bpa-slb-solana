@@ -25,4 +25,54 @@ pub enum SlbBondError {
 
     #[msg("investor token account is not the Token-2022 associated token account")]
     InvestorTokenNotAta,
+
+    #[msg("vessel_imo does not match the bond")]
+    VesselImoMismatch,
+
+    #[msg("period_index does not match the period account")]
+    PeriodIndexMismatch,
+
+    #[msg("rating must be 1 through 5")]
+    RatingOutOfRange,
+
+    #[msg("the instruction before submit_kpi_report is missing")]
+    MissingEd25519Instruction,
+
+    #[msg("previous instruction is not the ed25519 precompile")]
+    Ed25519ProgramMismatch,
+
+    #[msg("ed25519 instruction must carry exactly one signature")]
+    Ed25519SignatureCount,
+
+    #[msg("ed25519 offsets must use u16::MAX instruction indexes")]
+    Ed25519IndexNotCurrent,
+
+    #[msg("ed25519 message must be 97 bytes and the signature 64")]
+    Ed25519PayloadLength,
+
+    #[msg("ed25519 instruction data is truncated")]
+    Ed25519DataTruncated,
+
+    #[msg("ed25519 pubkey is not this verifier record")]
+    VerifierPubkeyMismatch,
+
+    #[msg("verifier record is not active")]
+    VerifierInactive,
+
+    #[msg("ed25519 message does not match the report arguments")]
+    MessageMismatch,
+
+    #[msg("on-time slot is filled by a different verifier")]
+    OnTimeSlotTaken,
+
+    #[msg("report revision overflow")]
+    RevisionOverflow,
+
+    /// Issue 4 replaces this. The accounts struct is here so the kpi PDA
+    /// check and its CHECK comment exist before that instruction writes a rate.
+    #[msg("crank_period rate update is implemented in issue 4")]
+    CrankNotImplemented,
+
+    #[msg("kpi account data is not a KpiReport")]
+    KpiReportInvalid,
 }
