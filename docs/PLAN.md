@@ -112,7 +112,7 @@ The issue ids match [ISSUES.md](ISSUES.md).
 
 Issue 1, then 2.1, then 2.2.
 
-Pin the toolchain first (see below) and get `anchor test` green on an empty program before writing mint logic. The mint account has to be created with every extension in one transaction, before `InitializeMint`, and its length has to be exactly `ExtensionType::try_calculate_account_len::<PodMint>` for those two extensions. A hand-added size fails `InitializeMint` with `InvalidAccountData`.
+Pin the toolchain first (see below) and get `anchor test` green on an empty program before writing mint logic. The mint account has to be created with every extension in one transaction, before `InitializeMint`, and its length has to be exactly `ExtensionType::try_calculate_account_len::<PodMint>` for those two extensions. With a non-empty extension list that helper returns `adjust_len_for_multisig(tlv_len + Account::LEN + 1)` (`Account::LEN` is 165) and adds 2 only when that sum equals 355. It does not add the 82-byte `PodMint` as a separate term, and the value matches `try_calculate_account_len::<Mint>`, which is what `InitializeMint` compares. A hand-added size fails `InitializeMint` with `InvalidAccountData`.
 
 End of day: a localnet test mints to an allowlisted wallet and refuses a wallet that has no `KycRecord`.
 
@@ -147,7 +147,7 @@ Pin these on day 1. Record them in `Anchor.toml` / the CI workflow / a short `do
 | Anchor CLI and crates | **1.2.2** (28 Oct 2026) | Current stable. Install with `avm install 1.2.2 && avm use 1.2.2`. |
 | Solana CLI / Agave | **4.1.2**, platform-tools **v1.57**, SBPF **v3** | The version Anchor 1.2.2 names. AVM resolves it. |
 | `anchor-spl` interest helper | the 1.2.2 sources | `interest_bearing_mint_update_rate` + `InterestBearingMintUpdateRate`. |
-| `solana-instructions-sysvar` | **3.0.0**, direct dependency of `programs/slb_bond` | Anchor 1.2.2's default `solana-v3` cohort. Crate 4.0.0 is the `solana-v4` cohort. The instructions sysvar is read with `get_instruction_relative`, not `Sysvar<'info, Instructions>`. |
+| `solana-instructions-sysvar` | **3.0.0**, direct dependency of `programs/slb_bond` | Anchor 1.2.2's default `solana-v3` cohort. Crate 4.0.0 is the `solana-v4` cohort. The instructions sysvar is an `UncheckedAccount` with a `/// CHECK:` doc comment, read with `get_instruction_relative`, not `Sysvar<'info, Instructions>` and not `AccountInfo` (deprecated; clippy denies warnings). |
 | Token-2022 interface crate | whatever `anchor-spl` 1.2.2 resolves, committed in `Cargo.lock` | The on-chain program under test locally is the validator's bundled Token-2022, which supports interest-bearing and default account state. |
 | Anchor 2.0.0-rc and Agave 4.4 / 5.0-alpha | leave them | 2.0 is a pre-release (Kit client migration). Agave 4.4.1 is the crates.io stable as of 5 Nov 2026 and is ahead of Anchor's recommendation. |
 

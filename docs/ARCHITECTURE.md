@@ -191,9 +191,9 @@ let lamports = Rent::get()?.minimum_balance(space);
 3. Initialize `InterestBearingConfig` with `rate_authority = bond PDA` and `rate = base_rate_bps as i16`.
 4. `InitializeMint` with decimals `0`, mint authority = bond PDA, freeze authority = bond PDA.
 
-`InitializeMint` (`_process_initialize_mint` in Token-2022 `program/src/processor.rs` at tag `program@v12.0.0`) compares the account length to `try_calculate_account_len::<Mint>(&extension_types)`. Any other length returns `InvalidAccountData`. The same function returns `NotRentExempt` when the lamports are short of rent for the account's actual length.
+`InitializeMint` (`_process_initialize_mint` in Token-2022 `program/src/processor.rs` at tag `program@v12.0.0`) returns `InvalidAccountData` unless `try_calculate_account_len::<Mint>(&extension_types)` equals the account length. The same function returns `NotRentExempt` when the lamports are short of rent for the account's actual length.
 
-Keep the allocation call on `try_calculate_account_len::<PodMint>`. For a non-empty extension list that returns the same `usize` as `::<Mint>`. `TlvLenAccumulator::account_len` (`interface/src/extension/account_len.rs`) ignores the base-state type parameter once any extension is inserted. It returns `adjust_len_for_multisig(tlv_len + Account::LEN + 1)`. `Account::LEN` is 165: the 82-byte mint, then padding, with the account-type byte at offset 165. `adjust_len_for_multisig` adds `size_of::<ExtensionType>()` (2) only when that sum equals `Multisig::LEN` (355). An empty extension list is the case that returns `S::SIZE_OF`, and this mint is not that case. Adding `size_of` of the two extension structs by hand does not match the helper.
+Keep the allocation call on `try_calculate_account_len::<PodMint>`. For a non-empty extension list that returns the same `usize` as `::<Mint>`. `TlvLenAccumulator::account_len` (`interface/src/extension/account_len.rs`) ignores the base-state type parameter once any extension is inserted. It returns `adjust_len_for_multisig(tlv_len + Account::LEN + 1)`. It does not add the 82-byte `PodMint` as a separate term. `Account::LEN` is 165: the 82-byte mint, then padding, with the account-type byte at offset 165. `adjust_len_for_multisig` adds `size_of::<ExtensionType>()` (2) only when that sum equals `Multisig::LEN` (355). An empty extension list is the case that returns `S::SIZE_OF`, and this mint is not that case. Adding `size_of` of the two extension structs by hand does not match the helper.
 
 Token-2022 requires extension initialization before `InitializeMint`, and it requires a freeze authority when the default state is frozen (otherwise nobody can ever thaw). The interest-rate authority cannot be changed later: v12's interest-bearing instruction enum is `Initialize` and `UpdateRate` only. See [Verified Solana constraints](#verified-solana-constraints).
 
@@ -227,7 +227,20 @@ Accounts: bond (once; it is the rate authority), period, kpi report, mint, token
 
 A miss is final, so the handler writes `outcome`, `stepped_up`, or the mint rate only after every check below holds. Anchor account constraints reject the instruction before the handler runs. A failed CPI rolls the instruction back; the case these checks exist for is a **successful** crank against the wrong accounts.
 
-- `kpi_report` is `UncheckedAccount` with `seeds = [b"kpi", bond.key(), period_index.to_le_bytes()]` and the canonical bump. The field carries `/// CHECK: seeds and canonical bump pin this to the kpi PDA; empty data means no report`. Anchor's IDL build (`safety_checks`) rejects an `UncheckedAccount` whose doc comment does not contain `CHECK`. The address check runs when the account data is empty. Empty data at that address means no report. Any other address is an error, and the handler does not run. An on-time Met report sitting at the canonical PDA is then left unread, `outcome` stays Open, and both rates stay 500.
+- `kpi_report` is `UncheckedAccount` on the `#[derive(Accounts)]` struct. The field carries the `/// CHECK:` doc comment below. Anchor 1.2.2's IDL safety check fails `anchor build` without one. `AccountInfo` is not a substitute: it is deprecated in `#[derive(Accounts)]` and CI runs `cargo clippy --all-targets -- -D warnings`. The seeds and canonical bump are why the unchecked account is safe, and that address check runs when the account data is empty. Empty data at that address means no report. The handler deserializes a non-empty account as `KpiReport`. Any other address is an error, and the handler does not run. An on-time Met report sitting at the canonical PDA is then left unread, `outcome` stays Open, and both rates stay 500.
+
+```rust
+/// CHECK: The seeds and canonical bump pin this to the kpi PDA, including
+/// when its data is empty. Empty data at that address means no report. The
+/// handler deserializes a non-empty account as `KpiReport`. Any other address
+/// fails the seeds constraint before the handler.
+#[account(
+    seeds = [b"kpi", bond.key().as_ref(), &period_index.to_le_bytes()],
+    bump,
+)]
+pub kpi_report: UncheckedAccount<'info>,
+```
+
 - `mint.key() == bond.mint`. Anyone can create some other Token-2022 mint whose `rate_authority` pubkey is the bond PDA, because that field is only a pubkey. `UpdateRate` would succeed on that other mint, the bond PDA being a valid signer for it. If the handler then set `stepped_up`, the bond's own mint would stay at 500 for good. A mint other than `bond.mint` fails the instruction, and `bond.mint`'s `current_rate` stays 500.
 - The token program account is `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`.
 - The bond account is passed once. The `interest_bearing_mint_update_rate` call uses that same account as `rate_authority`.
@@ -368,19 +381,20 @@ The verifier CLI puts two top-level instructions in one transaction:
 1. ed25519 verify, over the 97-byte message, with the verifier pubkey and the 64-byte signature living **inside that instruction's data**.
 2. `slb_bond::submit_kpi_report` with the same fields.
 
-The program account is an `UncheckedAccount` pinned to the sysvar id. `Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. `Instructions` is the dummy `struct Instructions()` from `solana-instructions-sysvar` 3.0.0: it implements `SysvarId` and does not implement `Sysvar`. Anchor's `Sysvar<'info, T>` also requires `DecodeSysvar`, which on the default `solana-v3` feature is `SysvarSerialize` and bincode-decodes the account (`lang/src/accounts/sysvar.rs` at tag `v1.2.2`). This sysvar is not that encoding. The [introspection docs](https://solana.com/developers/docs/core/instructions/instruction-introspection) say to use the free functions.
+The instructions-sysvar field on the `#[derive(Accounts)]` struct is an `UncheckedAccount` pinned to the sysvar id. The field's doc comment contains `CHECK`. Without that comment, Anchor 1.2.2's IDL safety check (`CrateContext::safety_checks`, run from `anchor build`) rejects the program. `AccountInfo<'info>` is the wrong substitute: `#[derive(Accounts)]` emits `deprecated_account_info_usage()`, and CI runs `cargo clippy --all-targets -- -D warnings`. `Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. `Instructions` is the dummy `struct Instructions()` from `solana-instructions-sysvar` 3.0.0: it implements `SysvarId` and does not implement `Sysvar`. Anchor's `Sysvar<'info, T>` also requires `DecodeSysvar`, which on the default `solana-v3` feature is `SysvarSerialize` and bincode-decodes the account (`lang/src/accounts/sysvar.rs` at tag `v1.2.2`). This sysvar is not that encoding. The [introspection docs](https://solana.com/developers/docs/core/instructions/instruction-introspection) say to use the free functions.
 
 ```rust
 use solana_instructions_sysvar::get_instruction_relative;
 
-/// CHECK: address constraint pins this to the instructions sysvar
+/// CHECK: The address constraint pins this to the instructions sysvar.
+/// The program does not deserialize the account. It calls
+/// `get_instruction_relative(-1, ...)` and checks the previous instruction's
+/// program id, signature count, `u16::MAX` indexes, pubkey, and 97-byte message.
 #[account(address = solana_instructions_sysvar::id())]
 pub ix_sysvar: UncheckedAccount<'info>,
 
 let prev = get_instruction_relative(-1, &ctx.accounts.ix_sysvar.to_account_info())?;
 ```
-
-`anchor build` generates the IDL, and `safety_checks` rejects an `UncheckedAccount` or `AccountInfo` field whose doc comment does not contain `CHECK`. `AccountInfo` in a `#[derive(Accounts)]` field is also the wrong substitute: it calls `deprecated_account_info_usage()`, and this repo's CI runs clippy with `-D warnings`.
 
 `programs/slb_bond/Cargo.toml` depends on `solana-instructions-sysvar = "3.0.0"` directly. That is the crate Anchor 1.2.2's default `solana-v3` feature uses (`solana-instructions-sysvar-v3` in the workspace `Cargo.toml`). `anchor_lang::solana_program::sysvar::instructions` at tag `v1.2.2` re-exports `BorrowedInstruction` and `BorrowedAccountMeta` only, not `get_instruction_relative`. Crate 4.0.0 belongs to Anchor's `solana-v4` feature; this program leaves that feature off. `get_instruction_relative` returns `UnsupportedSysvar` when the account id is wrong. The `address` constraint rejects a substituted account before the handler. Inner CPIs are invisible to this sysvar, which is fine: the precompile has to be top-level anyway. The id is `Sysvar1nstructions1111111111111111111111111`.
 
@@ -596,9 +610,9 @@ Default frozen state, for the MVP mint: [Default Account State](https://solana.c
 
 Covered in [ed25519 check](#ed25519-check). Primary pages: [precompiles](https://solana.com/developers/docs/core/programs/precompiles), [instruction introspection](https://solana.com/developers/docs/core/instructions/instruction-introspection).
 
-`Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. Confirmed from [docs.rs `solana-instructions-sysvar` 3.0.0](https://docs.rs/solana-instructions-sysvar/3.0.0/solana_instructions_sysvar/struct.Instructions.html) (`Instructions` implements `SysvarId` only) and from [`lang/src/accounts/sysvar.rs` at v1.2.2](https://github.com/otter-sec/anchor/blob/v1.2.2/lang/src/accounts/sysvar.rs) (`Sysvar<'info, T>` requires `DecodeSysvar`). The free function is `get_instruction_relative` on crate 3.0.0. [`lang/src/lib.rs` at v1.2.2](https://github.com/otter-sec/anchor/blob/v1.2.2/lang/src/lib.rs) re-exports only `BorrowedInstruction` and `BorrowedAccountMeta` from `solana_program::sysvar::instructions`. The workspace pins `solana-instructions-sysvar` 3.0.0 for the `solana-v3` cohort and 4.0.0 for `solana-v4`.
+`Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. Confirmed from [docs.rs `solana-instructions-sysvar` 3.0.0](https://docs.rs/solana-instructions-sysvar/3.0.0/solana_instructions_sysvar/struct.Instructions.html) (`Instructions` implements `SysvarId` only) and from [`lang/src/accounts/sysvar.rs` at v1.2.2](https://github.com/otter-sec/anchor/blob/v1.2.2/lang/src/accounts/sysvar.rs) (`Sysvar<'info, T>` requires `DecodeSysvar`). The accounts field is `UncheckedAccount` with `address = solana_instructions_sysvar::id()` and a `/// CHECK:` doc comment; `safety_checks` rejects the field without one. `AccountInfo` is deprecated in `#[derive(Accounts)]` and fails `cargo clippy --all-targets -- -D warnings`. The free function is `get_instruction_relative` on crate 3.0.0. [`lang/src/lib.rs` at v1.2.2](https://github.com/otter-sec/anchor/blob/v1.2.2/lang/src/lib.rs) re-exports only `BorrowedInstruction` and `BorrowedAccountMeta` from `solana_program::sysvar::instructions`. The workspace pins `solana-instructions-sysvar` 3.0.0 for the `solana-v3` cohort and 4.0.0 for `solana-v4`. The crank's `kpi_report` field is the other `UncheckedAccount`, and its `/// CHECK:` names the seeds constraint.
 
-Mint length, same tag: `_process_initialize_mint` returns `InvalidAccountData` unless `ExtensionType::try_calculate_account_len::<Mint>(&extension_types)` equals the account length, and `NotRentExempt` when the lamports are short of rent for that length. [`program/src/processor.rs` at `program@v12.0.0`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/program/src/processor.rs). For a non-empty extension list, `try_calculate_account_len::<PodMint>` and `::<Mint>` return the same `usize`: [`TlvLenAccumulator::account_len`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/interface/src/extension/account_len.rs) ignores the base-state type and returns `adjust_len_for_multisig(tlv_len + Account::LEN + 1)`, with `Account::LEN` = 165. `adjust_len_for_multisig` adds `size_of::<ExtensionType>()` (2) only when that sum equals `Multisig::LEN` (355). Allocate with `::<PodMint>`. The day-1 test compares `mint.data_len()` to that helper call.
+Mint length, same tag: `_process_initialize_mint` returns `InvalidAccountData` unless `ExtensionType::try_calculate_account_len::<Mint>(&extension_types)` equals the account length, and `NotRentExempt` when the lamports are short of rent for the account's actual length. For a non-empty extension list, `try_calculate_account_len::<PodMint>` and `::<Mint>` return the same `usize`: [`TlvLenAccumulator::account_len`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/interface/src/extension/account_len.rs) ignores the base-state type and returns `adjust_len_for_multisig(tlv_len + Account::LEN + 1)`, with `Account::LEN` = 165. It does not add the 82-byte `PodMint` as a separate term. [`adjust_len_for_multisig`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/interface/src/extension/mod.rs) adds `size_of::<ExtensionType>()` (2) only when that sum equals `Multisig::LEN` (355). An empty list returns `S::SIZE_OF`; this mint's list is not empty. Allocate with `::<PodMint>`. The day-1 test compares `mint.data_len()` to that helper call. [`program/src/processor.rs` at `program@v12.0.0`](https://github.com/solana-program/token-2022/blob/program%40v12.0.0/program/src/processor.rs).
 
 ### Toolchain pins
 
