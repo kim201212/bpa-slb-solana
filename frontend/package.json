@@ -8,7 +8,8 @@
     "dev": "vite",
     "preview": "vite preview",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "build": "tsc -p tsconfig.json --noEmit && vite build"
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "check:bundle": "node scripts/check-bundle.mjs"
   },
   "dependencies": {
     "@anchor-lang/core": "1.2.2",
