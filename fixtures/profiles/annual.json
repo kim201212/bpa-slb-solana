@@ -1,0 +1,11 @@
+{
+  "label": "documentation only",
+  "sent_by_demo_command": false,
+  "shape": "calendar-year / 30 Jun Y+1",
+  "arguments": {
+    "period_start": "1 Jan of calendar year Y, 00:00:00Z",
+    "period_end": "31 Dec of calendar year Y, 23:59:59Z",
+    "report_deadline": "30 Jun Y+1, 23:59:59Z"
+  },
+  "note": "Production reporting window. period_start, period_end, and report_deadline are instruction arguments. The demo command passes a period of about 2.5 minutes and a deadline one minute after period end. It does not read this file."
+}
