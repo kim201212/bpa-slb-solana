@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Stdio MCP server for the shipping SLB plugin.
+
+Stdlib only. Tool bodies are stubs: `ais_distance` is deferred, and the
+other five tools return a structured not-implemented error. Issues 5 and 6
+replace those handlers. Schemas here are the contract those issues fill in.
+"""
+
+import json
+import sys
+
+PROTOCOL_VERSION = "2024-11-05"
+SERVER_NAME = "slb-cii"
+SERVER_VERSION = "0.1.0"
+
+FUEL_LINE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["type", "tonnes"],
+    "properties": {
+        "type": {
+            "type": "string",
+            "description": "Fuel type, for example HFO, MDO, MGO, LFO, LNG, or methanol.",
+        },
+        "tonnes": {
+            "type": "string",
+            "description": "Fuel quantity as a decimal string, not a JSON number.",
+        },
+    },
+}
+
+TOOLS = [
+    {
+        "name": "compute_cii",
+        "description": (
+            "Compute a reference attained CII from ship type, capacity, "
+            "distance, and fuel lines. Regulatory fields are a reference, "
+            "not the bond KPI. Not implemented until issue 5."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["ship_type", "capacity", "distance_nm", "fuels"],
+            "properties": {
+                "ship_type": {
+                    "type": "string",
+                    "description": "IMO ship type. The demo uses container and bulk.",
+                },
+                "capacity": {
+                    "type": "number",
+                    "description": "Capacity. DWT for container and bulk.",
+                },
+                "distance_nm": {
+                    "type": "number",
+                    "description": "Distance sailed, nautical miles.",
+                },
+                "fuels": {
+                    "type": "array",
+                    "items": FUEL_LINE_SCHEMA,
+                    "description": "Fuel lines of {type, tonnes}.",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_cii_params",
+        "description": (
+            "Return the CII coefficient rows for a ship type from "
+            "fixtures/cii/params.json. Not implemented until issue 5."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["ship_type"],
+            "properties": {
+                "ship_type": {
+                    "type": "string",
+                    "description": "IMO ship type whose published rows to return.",
+                },
+            },
+        },
+    },
+    {
+        "name": "thetis_lookup",
+        "description": (
+            "Look up one cached THETIS-MRV row by IMO. The row is a public "
+            "cross-check and is not a CII. Not implemented until issue 6."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["imo"],
+            "properties": {
+                "imo": {
+                    "type": "integer",
+                    "description": "Ship IMO number.",
+                },
+            },
+        },
+    },
+    {
+        "name": "thetis_search",
+        "description": (
+            "Search cached THETIS-MRV rows by vessel-name substring. "
+            "Not implemented until issue 6."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["name"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Case-insensitive substring of the vessel name.",
+                },
+            },
+        },
+    },
+    {
+        "name": "make_commitment",
+        "description": (
+            "SHA-256 of canonical JSON bytes concatenated with the raw salt. "
+            "Not implemented until the commitment helper lands with the "
+            "verifier CLI. The signature itself is services/verifier, not this tool."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["canonical_json", "salt_hex"],
+            "properties": {
+                "canonical_json": {
+                    "type": "string",
+                    "description": "UTF-8 canonical JSON. Keys sorted, no whitespace.",
+                },
+                "salt_hex": {
+                    "type": "string",
+                    "description": "32-byte salt, hex-encoded. Hex is display-only.",
+                },
+            },
+        },
+    },
+    {
+        "name": "ais_distance",
+        "description": "AIS distance is deferred. This tool always returns DEFERRED.",
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {},
+            "description": "Arguments are ignored.",
+        },
+    },
+]
+
+TOOL_NAMES = {tool["name"] for tool in TOOLS}
+NOT_IMPLEMENTED = {
+    "compute_cii",
+    "get_cii_params",
+    "thetis_lookup",
+    "thetis_search",
+    "make_commitment",
+}
+
+
+def main() -> None:
+    for line in sys.stdin:
+        if line.strip() == "":
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            send_error(None, -32700, "Parse error")
+            continue
+        if not isinstance(message, dict):
+            send_error(None, -32600, "Invalid Request")
+            continue
+        handle(message)
+
+
+def handle(message: dict) -> None:
+    method = message.get("method")
+    has_id = "id" in message
+    request_id = message.get("id")
+    if not isinstance(method, str):
+        if has_id:
+            send_error(request_id, -32600, "Invalid Request")
+        return
+
+    if method.startswith("notifications/"):
+        return
+
+    if not has_id:
+        return
+
+    params = message.get("params", {})
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        send_error(request_id, -32602, "Invalid params")
+        return
+
+    if method == "initialize":
+        send_result(request_id, initialize_result(params))
+        return
+    if method == "ping":
+        send_result(request_id, {})
+        return
+    if method == "tools/list":
+        send_result(request_id, {"tools": TOOLS})
+        return
+    if method == "tools/call":
+        send_result(request_id, call_tool(params))
+        return
+    send_error(request_id, -32601, "Method not found")
+
+
+def initialize_result(params: dict) -> dict:
+    requested = params.get("protocolVersion")
+    protocol = requested if isinstance(requested, str) and requested == PROTOCOL_VERSION else PROTOCOL_VERSION
+    return {
+        "protocolVersion": protocol,
+        "capabilities": {"tools": {"listChanged": False}},
+        "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+    }
+
+
+def call_tool(params: dict) -> dict:
+    name = params.get("name")
+    if not isinstance(name, str) or name not in TOOL_NAMES:
+        return tool_error("UNKNOWN_TOOL", name if isinstance(name, str) else "")
+    if name == "ais_distance":
+        return tool_error("DEFERRED", name)
+    if name in NOT_IMPLEMENTED:
+        return tool_error("NOT_IMPLEMENTED", name)
+    return tool_error("NOT_IMPLEMENTED", name)
+
+
+def tool_error(code: str, tool: str) -> dict:
+    if code == "DEFERRED":
+        message = "DEFERRED"
+    elif code == "NOT_IMPLEMENTED":
+        message = "not implemented"
+    else:
+        message = code
+    payload = {"error": code, "tool": tool, "message": message}
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}],
+        "isError": True,
+        "structuredContent": payload,
+    }
+
+
+def send_result(request_id, result: dict) -> None:
+    send({"jsonrpc": "2.0", "id": request_id, "result": result})
+
+
+def send_error(request_id, code: int, message: str) -> None:
+    send(
+        {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": code, "message": message},
+        }
+    )
+
+
+def send(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

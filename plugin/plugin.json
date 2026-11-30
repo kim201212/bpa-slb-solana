@@ -1,0 +1,7 @@
+{
+  "name": "slb-cii",
+  "version": "0.1.0",
+  "transport": "stdio",
+  "command": "python3",
+  "args": ["plugin/server.py"]
+}
