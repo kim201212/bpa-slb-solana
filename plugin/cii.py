@@ -340,17 +340,21 @@ def _co2_tonnes(fuels) -> Decimal:
     for index, row in enumerate(fuels):
         if not isinstance(row, dict):
             raise ToolInputError("INVALID_INPUT", f"fuels[{index}] must be an object")
-        extra = set(row) - {"type", "tonnes"}
+        extra = set(row) - {"type", "tonnes", "cf_tco2_per_t"}
         if extra:
             names = ", ".join(sorted(extra))
             raise ToolInputError(
                 "INVALID_INPUT",
-                f"fuels[{index}] only accepts type and tonnes; unknown field {names}. "
-                "CF comes from MEPC.308(73), not from the fuel line.",
+                f"fuels[{index}] only accepts type, tonnes, and an optional cf_tco2_per_t; "
+                f"unknown field {names}.",
             )
         if "type" not in row or "tonnes" not in row:
             raise ToolInputError("INVALID_INPUT", f"fuels[{index}] needs type and tonnes")
-        _fuel_name, factor = _resolve_fuel(row["type"])
+        canonical, factor = _resolve_fuel(row["type"])
+        # Voyage files carry the factor beside the tonnes. Project that field
+        # away after checking it, and always multiply by the resolution CF.
+        if "cf_tco2_per_t" in row:
+            _check_stated_factor(row["cf_tco2_per_t"], factor, canonical, index)
         total += _tonnes(row["tonnes"], index) * factor
     return total
 
@@ -367,6 +371,29 @@ def _resolve_ship(name):
             f"unsupported ship type {name!r}. MEPC.353(78) Table 1 has no reference line for it.",
         )
     return canonical, table[canonical]
+
+
+def _check_stated_factor(value, factor: Decimal, canonical: str, index: int) -> None:
+    """A stated CF must match MEPC.308(73). The arithmetic does not use it."""
+    if not isinstance(value, str):
+        raise ToolInputError(
+            "INVALID_INPUT",
+            f"fuels[{index}].cf_tco2_per_t must be a decimal string, not a JSON number",
+        )
+    try:
+        parsed = Decimal(value)
+    except InvalidOperation:
+        raise ToolInputError(
+            "INVALID_INPUT",
+            f"fuels[{index}].cf_tco2_per_t is not a decimal string",
+        ) from None
+    if parsed != factor:
+        raise ToolInputError(
+            "INVALID_INPUT",
+            f"fuels[{index}].cf_tco2_per_t {value} does not match MEPC.308(73) factor "
+            f"{_decimal_str(factor)} for {canonical}. compute_cii projects the fuel line "
+            "to type and tonnes and uses the resolution factor.",
+        )
 
 
 def _resolve_fuel(name):

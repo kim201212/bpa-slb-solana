@@ -31,6 +31,10 @@ FUEL_LINE_SCHEMA = {
             "type": "string",
             "description": "Fuel quantity as a decimal string, not a JSON number.",
         },
+        "cf_tco2_per_t": {
+            "type": "string",
+            "description": "Optional stated factor. Must match MEPC.308(73). Projected away before the arithmetic.",
+        },
     },
 }
 

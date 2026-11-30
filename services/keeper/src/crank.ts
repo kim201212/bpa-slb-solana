@@ -20,7 +20,7 @@ export class CrankTooEarlyError extends Error {
 
   constructor(clock: number, reportDeadline: number) {
     super(
-      `crank refused: clock ${clock} has not passed report_deadline ${reportDeadline}`,
+      `crank refused: clock ${clock} has not passed report_deadline ${reportDeadline} (DeadlineNotReached 6022)`,
     );
     this.name = "CrankTooEarlyError";
     this.clock = clock;

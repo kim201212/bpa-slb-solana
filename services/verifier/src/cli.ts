@@ -1,43 +1,63 @@
-import * as fs from "fs";
 import { PublicKey } from "@solana/web3.js";
-import { commitDocument, fixtureReport, parseSalt } from "./commitment";
+import { formatCliError } from "./cli-error";
+import { commitDocument, parseSalt } from "./commitment";
 import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
+import { prepareReport } from "./report";
 import { ratingByte, signReport, verifySignature } from "./sign";
 import { DEFAULT_IDL, defaultPayerPath, defaultRpcUrl, submitKpiReport } from "./submit";
+import { readFixture, validateVoyage } from "./voyage";
 
 const USAGE = `usage:
   verifier commit --fixture <file> --salt <hex>
-  verifier sign --fixture <file> --salt <hex> --attained-scaled <u64> --rating <A-E> --bond <pubkey> [--period <u64>] [--keypair <file>]
-  verifier submit --fixture <file> --salt <hex> --attained-scaled <u64> --rating <A-E> --bond <pubkey> [--period <u64>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]
+  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>]
+  verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]
   verifier verify-local --pubkey <base58> --message <hex> --signature <hex>
 `;
+
+const SIGN_FLAGS = [
+  "fixture",
+  "salt",
+  "attained-scaled",
+  "rating",
+  "bond",
+  "period",
+  "keypair",
+  "allow-mismatch",
+];
+
+const COMMANDS: Record<string, { flags: Set<string>; booleanFlags: Set<string> }> = {
+  commit: { flags: new Set(["fixture", "salt"]), booleanFlags: new Set() },
+  sign: { flags: new Set(SIGN_FLAGS), booleanFlags: new Set(["allow-mismatch"]) },
+  submit: {
+    flags: new Set([...SIGN_FLAGS, "url", "payer", "idl"]),
+    booleanFlags: new Set(["allow-mismatch"]),
+  },
+  "verify-local": {
+    flags: new Set(["pubkey", "message", "signature"]),
+    booleanFlags: new Set(),
+  },
+};
 
 export async function main(argv: string[]): Promise<void> {
   const { command, flags } = parseArgs(argv);
   if (command === "commit") {
     const document = readFixture(required(flags, "fixture"));
+    validateVoyage(document, true);
     const { canonical, commitment } = commitDocument(document, parseSalt(required(flags, "salt")));
     process.stdout.write(`${canonical}\n${commitment.toString("hex")}\n`);
     return;
   }
   if (command === "sign") {
-    const document = readFixture(required(flags, "fixture"));
-    const voyage = fixtureReport(document);
-    const { commitment } = commitDocument(document, parseSalt(required(flags, "salt")));
-    const attainedScaled = parseU64(required(flags, "attained-scaled"), "attained-scaled");
-    const rating = ratingByte(required(flags, "rating"));
-    const bond = new PublicKey(required(flags, "bond"));
-    const periodIndex =
-      flags.period === undefined ? voyage.periodIndex : parseU64(flags.period, "period");
+    const prepared = prepareFromFlags(flags);
     const keypair = loadKeypair(flags.keypair ?? DEFAULT_VERIFIER_KEYPAIR);
     const signed = signReport({
       secretKey: keypair.secretKey,
-      bond,
-      vesselImo: voyage.imo,
-      periodIndex,
-      attainedScaled,
-      rating,
-      dataCommitment: commitment,
+      bond: parsePubkey(required(flags, "bond"), "bond"),
+      vesselImo: prepared.imo,
+      periodIndex: prepared.periodIndex,
+      attainedScaled: prepared.attainedScaled,
+      rating: prepared.rating,
+      dataCommitment: prepared.commitment,
     });
     process.stdout.write(
       `message: ${signed.message.toString("hex")}\nsignature: ${signed.signature.toString("hex")}\n`,
@@ -45,17 +65,22 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
   if (command === "submit") {
-    const attainedScaled = parseU64(required(flags, "attained-scaled"), "attained-scaled");
-    const rating = ratingByte(required(flags, "rating"));
+    const url = flags.url ?? defaultRpcUrl();
+    if (/mainnet/i.test(url)) {
+      throw new Error(
+        "refusing mainnet: the demo verifier key is public and must not be funded on mainnet",
+      );
+    }
     const sent = await submitKpiReport({
       fixturePath: required(flags, "fixture"),
       salt: parseSalt(required(flags, "salt")),
-      attainedScaled,
-      rating,
-      bond: new PublicKey(required(flags, "bond")),
+      attainedScaled: flag(flags, "attained-scaled"),
+      allowMismatch: flags["allow-mismatch"] === "true",
+      rating: ratingByte(required(flags, "rating")),
+      bond: parsePubkey(required(flags, "bond"), "bond"),
       periodIndex: flags.period === undefined ? undefined : parseU64(flags.period, "period"),
       keypairPath: flags.keypair ?? DEFAULT_VERIFIER_KEYPAIR,
-      url: flags.url ?? defaultRpcUrl(),
+      url,
       payerPath: flags.payer ?? defaultPayerPath(),
       idlPath: flags.idl ?? DEFAULT_IDL,
     });
@@ -71,11 +96,11 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
   if (command === "verify-local") {
-    const pubkey = new PublicKey(required(flags, "pubkey"));
+    const pubkey = parsePubkey(required(flags, "pubkey"), "pubkey");
     const message = parseHex(required(flags, "message"), "message", 97);
     const signature = parseHex(required(flags, "signature"), "signature", 64);
     if (!verifySignature(pubkey.toBytes(), message, signature)) {
-      throw new Error("bad signature");
+      throw new Error("signature does not match this pubkey and message");
     }
     process.stdout.write("ok\n");
     return;
@@ -83,15 +108,30 @@ export async function main(argv: string[]): Promise<void> {
   throw new Error(USAGE.trim());
 }
 
-function readFixture(file: string): unknown {
-  return JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+function prepareFromFlags(flags: Record<string, string>) {
+  return prepareReport({
+    document: readFixture(required(flags, "fixture")),
+    salt: parseSalt(required(flags, "salt")),
+    period: flags.period === undefined ? undefined : parseU64(flags.period, "period"),
+    attainedScaled: flag(flags, "attained-scaled"),
+    allowMismatch: flags["allow-mismatch"] === "true",
+    rating: ratingByte(required(flags, "rating")),
+  });
+}
+
+function flag(flags: Record<string, string>, name: string): number | undefined {
+  if (flags[name] === undefined) {
+    return undefined;
+  }
+  return parseU64(flags[name], name);
 }
 
 function parseArgs(argv: string[]): { command: string; flags: Record<string, string> } {
   const [command, ...rest] = argv;
-  if (command === undefined || command.startsWith("-")) {
+  if (command === undefined || command.startsWith("-") || COMMANDS[command] === undefined) {
     throw new Error(USAGE.trim());
   }
+  const spec = COMMANDS[command];
   const flags: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i];
@@ -100,15 +140,30 @@ function parseArgs(argv: string[]): { command: string; flags: Record<string, str
     }
     const body = token.slice(2);
     const eq = body.indexOf("=");
+    const name = eq === -1 ? body : body.slice(0, eq);
+    if (name === "" || !spec.flags.has(name)) {
+      throw new Error(`unknown flag --${name}`);
+    }
+    if (flags[name] !== undefined) {
+      throw new Error(`duplicate flag --${name}`);
+    }
+    if (spec.booleanFlags.has(name)) {
+      const value = eq === -1 ? "true" : body.slice(eq + 1);
+      if (value !== "true") {
+        throw new Error(`--${name} is a flag and does not take a value`);
+      }
+      flags[name] = "true";
+      continue;
+    }
     if (eq !== -1) {
-      flags[body.slice(0, eq)] = body.slice(eq + 1);
+      flags[name] = body.slice(eq + 1);
       continue;
     }
     const value = rest[i + 1];
     if (value === undefined || value.startsWith("--")) {
-      throw new Error(`missing value for --${body}`);
+      throw new Error(`missing value for --${name}`);
     }
-    flags[body] = value;
+    flags[name] = value;
     i += 1;
   }
   return { command, flags };
@@ -133,6 +188,14 @@ function parseU64(text: string, name: string): number {
   return value;
 }
 
+function parsePubkey(text: string, name: string): PublicKey {
+  try {
+    return new PublicKey(text);
+  } catch {
+    throw new Error(`${name} must be a base58 public key`);
+  }
+}
+
 function parseHex(text: string, name: string, bytes: number): Buffer {
   const cleaned = text.startsWith("0x") || text.startsWith("0X") ? text.slice(2) : text;
   if (!/^[0-9a-fA-F]+$/.test(cleaned) || cleaned.length !== bytes * 2) {
@@ -143,8 +206,7 @@ function parseHex(text: string, name: string, bytes: number): Buffer {
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`${message}\n`);
+    process.stderr.write(`${formatCliError(err)}\n`);
     process.exit(1);
   });
 }
