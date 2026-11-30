@@ -13,3 +13,6 @@ frontend/node_modules
 frontend/dist
 __pycache__/
 *.pyc
+
+# Devnet rehearsal verifier. The committed fixtures/keys/verifier.json is a public demo key.
+fixtures/keys/devnet.json

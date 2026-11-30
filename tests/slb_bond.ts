@@ -30,6 +30,8 @@ import {
   Transaction,
 } from "@solana/web3.js";
 import { SlbBond } from "../target/types/slb_bond";
+import { loadKeypair } from "../services/verifier/src/keypair";
+import { encodeKpiMessage, KPI_MESSAGE_LEN } from "../services/verifier/src/message";
 
 // Demo coupon and target from the architecture doc. The program does not read
 // an IMO reduction factor; these numbers are the init arguments.
@@ -107,7 +109,9 @@ describe("slb_bond", () => {
   it("initializes the mint, period 0, and the first verifier, and reads the demo terms back", async () => {
     const bondId = 0;
     const now = await chainUnixTime();
-    const verifier = Keypair.generate().publicKey;
+    const verifier = loadKeypair(
+      path.join(__dirname, "../fixtures/keys/verifier.json"),
+    ).publicKey;
     const window = demoWindow(now, verifier);
     const bond = bondPda(bondId);
     const mint = mintPda(bond);
@@ -758,6 +762,32 @@ describe("slb_bond", () => {
       assert.include(text, "Unauthorized", text);
     }
   }
+});
+
+describe("kpi message", () => {
+  it("matches the Rust encoder on the met fixture", () => {
+    const vector = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../fixtures/kpi/message-vector.json"), "utf8"),
+    ) as {
+      bond_hex: string;
+      vessel_imo: number;
+      period_index: number;
+      attained_scaled: number;
+      rating: number;
+      commitment_hex: string;
+      message_hex: string;
+    };
+    const message = encodeKpiMessage({
+      bond: Buffer.from(vector.bond_hex, "hex"),
+      vesselImo: vector.vessel_imo,
+      periodIndex: vector.period_index,
+      attainedScaled: vector.attained_scaled,
+      rating: vector.rating,
+      dataCommitment: Buffer.from(vector.commitment_hex, "hex"),
+    });
+    assert.equal(message.length, KPI_MESSAGE_LEN);
+    assert.equal(message.toString("hex"), vector.message_hex);
+  });
 });
 
 function readProgramSources(): string {

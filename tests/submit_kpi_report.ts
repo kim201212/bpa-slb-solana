@@ -4,6 +4,7 @@ import { assert } from "chai";
 import * as fs from "fs";
 import * as path from "path";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import { spawnSync } from "child_process";
 import {
   ComputeBudgetProgram,
   Ed25519Program,
@@ -15,6 +16,8 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
+import { loadKeypair } from "../services/verifier/src/keypair";
+import { signReport } from "../services/verifier/src/sign";
 import { SlbBond } from "../target/types/slb_bond";
 import {
   encodeKpiMessage,
@@ -384,6 +387,102 @@ describe("submit_kpi_report", () => {
       const text = errorText(err);
       assert.match(text, /ConstraintSeeds|seeds constraint/i, text);
     }
+  });
+
+  it("submits the signature sign writes for the demo verifier key", async () => {
+    const verifier = loadKeypair(path.join(__dirname, "../fixtures/keys/verifier.json"));
+    const opened = await openBond(50, verifier.publicKey, "future");
+    const signed = signReport({
+      secretKey: verifier.secretKey,
+      bond: opened.bond,
+      vesselImo: DEMO_VESSEL_IMO.toNumber(),
+      periodIndex: 0,
+      attainedScaled: MET_ATTAINED_SCALED,
+      rating: MET_RATING,
+      dataCommitment: MET_COMMITMENT,
+    });
+    const ed25519 = Ed25519Program.createInstructionWithPublicKey({
+      publicKey: verifier.publicKey.toBytes(),
+      message: signed.message,
+      signature: signed.signature,
+    });
+    const submitIx = await program.methods
+      .submitKpiReport(
+        DEMO_VESSEL_IMO,
+        new anchor.BN(0),
+        new anchor.BN(MET_ATTAINED_SCALED),
+        MET_RATING,
+        Array.from(MET_COMMITMENT),
+      )
+      .accounts({
+        payer: admin.publicKey,
+        bond: opened.bond,
+        period: opened.period,
+        verifierRecord: opened.verifierRecord,
+        kpiReport: opened.kpi,
+        ixSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+    const tx = new Transaction().add(ed25519, submitIx);
+    assert.equal(tx.instructions.length, 2);
+    assert.ok(tx.instructions[0].programId.equals(Ed25519Program.programId));
+    await provider.sendAndConfirm(tx);
+    const report = await program.account.kpiReport.fetch(opened.kpi);
+    assert.equal(report.onTimePresent, true);
+    assert.ok(report.onTimeVerifier.equals(verifier.publicKey));
+    assert.ok(report.onTimeAttainedScaled.eq(new anchor.BN(MET_ATTAINED_SCALED)));
+    assert.equal(report.onTimeRating, MET_RATING);
+    assert.equal(Buffer.from(report.onTimeCommitment).toString("hex"), MET_COMMITMENT_HEX);
+    assert.deepEqual(Buffer.from(report.onTimeSignature), signed.signature);
+  });
+
+  it("submit sends the two-instruction transaction and the on-time slot matches", async () => {
+    const verifier = loadKeypair(path.join(__dirname, "../fixtures/keys/verifier.json"));
+    const opened = await openBond(51, verifier.publicKey, "future");
+    const result = spawnSync(
+      path.join(__dirname, "../node_modules/.bin/ts-node"),
+      [
+        "-P",
+        "tsconfig.json",
+        "--transpile-only",
+        "services/verifier/src/cli.ts",
+        "submit",
+        "--fixture",
+        "fixtures/dcs/container-met.json",
+        "--salt",
+        "a5".repeat(32),
+        "--attained-scaled",
+        String(MET_ATTAINED_SCALED),
+        "--rating",
+        "A",
+        "--bond",
+        opened.bond.toBase58(),
+      ],
+      { cwd: path.join(__dirname, ".."), encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
+    const txLine = result.stdout.split("\n").find((line) => line.startsWith("transaction: "));
+    assert.isString(txLine);
+    const signature = txLine?.slice("transaction: ".length) ?? "";
+    const sent = await provider.connection.getTransaction(signature, {
+      commitment: "confirmed",
+    });
+    if (sent === null) {
+      assert.fail(`missing transaction ${signature}`);
+    }
+    const instructions = sent.transaction.message.instructions;
+    assert.equal(instructions.length, 2);
+    const keys = sent.transaction.message.accountKeys;
+    assert.ok(keys[instructions[0].programIdIndex].equals(Ed25519Program.programId));
+    assert.ok(keys[instructions[1].programIdIndex].equals(program.programId));
+    const report = await program.account.kpiReport.fetch(opened.kpi);
+    assert.equal(report.onTimePresent, true);
+    assert.ok(report.onTimeVerifier.equals(verifier.publicKey));
+    assert.ok(report.onTimeAttainedScaled.eq(new anchor.BN(MET_ATTAINED_SCALED)));
+    assert.equal(report.onTimeRating, MET_RATING);
+    assert.equal(Buffer.from(report.onTimeCommitment).toString("hex"), MET_COMMITMENT_HEX);
+    assert.equal(Buffer.from(report.onTimeSignature).length, 64);
   });
 
   it("fails when the rating is outside 1 through 5", async () => {

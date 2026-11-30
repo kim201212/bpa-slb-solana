@@ -19,7 +19,7 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 | Path | What lands here |
 | --- | --- |
 | `programs/slb_bond` | Anchor program. Issue 1 is a `ping` placeholder. |
-| `services/verifier` | Attestor CLI, later. |
+| `services/verifier` | Attestor CLI: `commit`, `sign`, and `submit`. |
 | `services/keeper` | One-shot crank, later. |
 | `frontend` | Demo UI, later. CI already runs `lint` and `build`. |
 | `plugin` | Stdlib MCP server. Tools are stubs. |
