@@ -50,7 +50,7 @@ class PluginServerTest(unittest.TestCase):
                 self.assertEqual(schema.get("required", []), REQUIRED_KEYS[tool["name"]])
 
     def test_stub_errors(self):
-        implemented = {"compute_cii", "get_cii_params"}
+        implemented = {"compute_cii", "get_cii_params", "thetis_lookup", "thetis_search"}
         with McpClient() as client:
             client.request(
                 "initialize",
@@ -65,6 +65,12 @@ class PluginServerTest(unittest.TestCase):
                     continue
                 result = client.request("tools/call", {"name": name, "arguments": {}})
                 self.assert_error_envelope(result, "NOT_IMPLEMENTED", "not implemented", name)
+            for name in ("thetis_lookup", "thetis_search"):
+                missing = client.request("tools/call", {"name": name, "arguments": {}})
+                self.assertTrue(missing["isError"])
+                self.assertEqual(missing["structuredContent"]["error"], "INVALID_INPUT")
+                self.assertEqual(missing["structuredContent"]["tool"], name)
+                self.assertIn("missing", missing["structuredContent"]["message"])
             deferred = client.request(
                 "tools/call",
                 {"name": "ais_distance", "arguments": {"imo": 1234567}},
@@ -186,6 +192,82 @@ class PluginServerTest(unittest.TestCase):
             self.assertNotIn("d_vectors", body)
             self.assertEqual(body["row"]["capacity_unit"], "DWT")
             self.assertEqual(body["capacity_rule"]["reference_capacity"], "80000")
+
+    def test_thetis_lookup_and_search_over_stdio(self):
+        snapshot = json.loads(
+            (ROOT / "fixtures" / "thetis" / "snapshot.json").read_text(encoding="utf-8")
+        )
+        ship = next(
+            row
+            for row in snapshot["ships"]
+            if row["ship_type"] == "Container ship" and row["co2_per_distance_kg_per_nm"]
+        )
+        with McpClient() as client:
+            client.request(
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "slb-test", "version": "0"},
+                },
+            )
+            listed = client.request("tools/list")
+            lookup = next(tool for tool in listed["tools"] if tool["name"] == "thetis_lookup")
+            search = next(tool for tool in listed["tools"] if tool["name"] == "thetis_search")
+            self.assertEqual(lookup["inputSchema"]["required"], ["imo"])
+            self.assertEqual(search["inputSchema"]["required"], ["name"])
+            self.assertIn("year", lookup["inputSchema"]["properties"])
+            self.assertIn("ship_type", search["inputSchema"]["properties"])
+            self.assertIn("limit", search["inputSchema"]["properties"])
+            found = client.request(
+                "tools/call",
+                {"name": "thetis_lookup", "arguments": {"imo": ship["imo"], "year": 2024}},
+            )
+            self.assertFalse(found["isError"])
+            body = found["structuredContent"]
+            self.assertEqual(body["imo"], ship["imo"])
+            self.assertEqual(body["fuel_tonnes"], ship["fuel_tonnes"])
+            self.assertEqual(body["co2_tonnes"], ship["co2_tonnes"])
+            self.assertEqual(body["time_at_sea_hours"], ship["time_at_sea_hours"])
+            self.assertEqual(body["verifier"], ship["verifier"])
+            self.assertEqual(body["year"], 2024)
+            self.assertIs(body["legal_kpi_source"], False)
+            self.assertIsNotNone(body["derived_distance_nm"])
+            self.assertNotIn("cii", json.dumps(list(body.keys())).lower())
+            self.assertEqual(json.loads(found["content"][0]["text"])["imo"], ship["imo"])
+            token = next(
+                part
+                for part in ship["name"].split()
+                if len(part) >= 4
+                and sum(part.lower() in row["name"].lower() for row in snapshot["ships"]) == 1
+            )
+            searched = client.request(
+                "tools/call",
+                {
+                    "name": "thetis_search",
+                    "arguments": {"name": token, "year": 2024, "ship_type": "container", "limit": 5},
+                },
+            )
+            self.assertFalse(searched["isError"])
+            rows = searched["structuredContent"]["ships"]
+            self.assertIn(ship["imo"], [row["imo"] for row in rows])
+            self.assertIs(searched["structuredContent"]["legal_kpi_source"], False)
+            missing = client.request(
+                "tools/call",
+                {"name": "thetis_lookup", "arguments": {"imo": 1234567, "year": 2024}},
+            )
+            self.assert_error_envelope(
+                missing,
+                "NOT_FOUND",
+                missing["structuredContent"]["message"],
+                "thetis_lookup",
+            )
+            self.assertIn("1234567", missing["structuredContent"]["message"])
+            deferred = client.request(
+                "tools/call",
+                {"name": "ais_distance", "arguments": {"imo": ship["imo"]}},
+            )
+            self.assert_error_envelope(deferred, "DEFERRED", "DEFERRED", "ais_distance")
 
 
 class McpClient:
