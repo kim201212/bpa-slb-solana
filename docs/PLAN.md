@@ -1,0 +1,218 @@
+# Shipping SLB — development plan
+
+Busan Blockchain Hackathon 2026, Track 01 Busan RWA. DSRV.
+
+A tokenized shipping sustainability-linked bond (해운 지속가능연계채권, SLB) on Solana. A class society signs the fleet's attained CII for the period. After the report deadline, anyone may crank the period. If the signed attained CII is above the bond's own target, or if no on-time report exists, the Token-2022 interest rate steps from 500 bp to 525 bp and stays there.
+
+This document is the schedule, the scope line, and the risk list. Account layouts, PDA seeds, and the verified Solana constraints live in [ARCHITECTURE.md](ARCHITECTURE.md). GitHub issue text lives in [ISSUES.md](ISSUES.md).
+
+Checked against Solana and Token-2022 sources on 30 Nov 2026. The three verification answers are summarized under [Verified constraints](#verified-constraints) and written out in the architecture doc.
+
+## Goal
+
+Show, on a local validator, a KYC-gated Token-2022 bond whose coupon rate changes because a program checked a class-society signature and a deadline. The number on the screen moves from **500 bp to 525 bp** when the KPI is missed or unreported, and stays **500 bp** when the on-time report is inside the target.
+
+The demo is a hackathon prototype. It is an illustration of the operational gap (manual KPI checks, manual coupon fixes, manual disclosure). It is an issuance only in the story told to the judges.
+
+## User story
+
+Four seats, one bond.
+
+1. **Investor.** A KYC'd wallet holds bond units. New token accounts start frozen, so an unknown wallet cannot receive the bond. The wallet's displayed coupon follows the mint's interest rate.
+2. **Securities firm (admin).** One demo key is the account manager. It allowlists wallets, mints units, and registers the verifier key. Under the Korean token-securities framing this is the phase-1 institutional private-bond account-manager role. The on-chain role is a single admin pubkey.
+3. **Class society (verifier).** A demo ed25519 key plays DNV or 한국선급. It signs the attained CII, the rating, and a salted commitment to the raw voyage file. The raw file never lands on-chain.
+4. **Anyone, including a regulator.** After the deadline they crank the period. They can recompute the commitment from the disclosed file and salt, and they can read the verifier registry, the report, and the crank outcome.
+
+KOBC in Busan already buys shipping SLBs whose coupon moves with CII, and that check is manual. Hapag-Lloyd's EUR bond due 2028 steps the coupon 25 bp if the target is missed. This demo automates that 25 bp step for one container-fleet fixture: 500 bp becomes 525 bp.
+
+## Decisions
+
+These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
+
+| Topic | Decision |
+| --- | --- |
+| KPI | Bond-specific yearly trajectory. The program compares signed `attained` with the period's `target`. Met means `attained <= target`. The target is one integer per period, in gCO2 per DWT-nm, scaled by 10^6. How the issuer picked the target stays off-chain. The program does not read IMO reduction factors. Demo targets are illustrative. Confirmed by Hyunggi. |
+| Why a custom target | ICMA SLB Principles ask for ambition beyond the regulatory floor. The plugin may print the MEPC required CII beside the bond target. That printout is a reference. It is a different number from the target stored on the period. |
+| Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo passes a period of about 2.5 minutes and a deadline one minute after period end, so both outcomes run live on the same code. |
+| Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
+| Ships | Container fleet is the demo, with one synthetic ship (IMO 1234567, name BUSAN DEMO) standing in for a one-ship fleet. Bulk carrier is a second fixture and a second calculator golden test. It is optional on the demo screen. |
+| Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
+| Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
+| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. |
+
+Illustrative demo target, chosen so the two fixtures land on opposite sides of it, and so the number is tighter than the 2026 regulatory required CII of this sample ship (about 6.338 gCO2/DWT-nm; see the architecture doc):
+
+- Target: **5.000 gCO2/DWT-nm** (`target_scaled = 5_000_000`).
+- Met fixture: 1,000 t HFO → attained **3.114** (`3_114_000`).
+- Miss fixture: 2,000 t HFO → attained **6.228** (`6_228_000`).
+
+## MVP, fakes, and roadmap
+
+### In the MVP (real on-chain behavior)
+
+- Token-2022 mint. `DefaultAccountState = Frozen`. `InterestBearingConfig` with the bond PDA as rate authority. The program thaws only wallets that have an allowlist account. Transfer hooks stay out.
+- Accounts: `Bond`, `Period`, `KpiReport`, `VerifierRecord`, `KycRecord`.
+- `submit_kpi_report` checks an ed25519 precompile instruction in the same transaction and stores the commitment.
+- The program computes met/missed from `attained <= target`. The rating is stored and is disclosure, and the comparison ignores it.
+- `crank_period` is permissionless, runs only after the deadline, and is the only instruction that changes the interest rate.
+- One step, 500 → 525, then the rate stays.
+- A small web UI that polls the rate and shows 500 or 525.
+- Verifier CLI and a one-shot keeper.
+- Offline CII calculator and a cached THETIS-MRV snapshot, as cross-checks. They are public data tools. They are the legal KPI source for nothing.
+
+### Fakes, labeled as fakes in the UI and the README
+
+- The verifier is a demo keypair in `fixtures/keys/`. It is a stand-in for DNV Veracity or a 한국선급 API, which are partner-only.
+- Voyage data is synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- KYC is the admin writing an allowlist account. There is no identity provider.
+- Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
+- THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
+- MarinaNet is a committed mock. AIS is a deferred tool name.
+
+### Roadmap (not in the 12.1–12.15 build)
+
+- **Follow-on: Confidential Balances** on a second mint, on devnet. Verdict and the mint-creation constraint are in the architecture doc. Short version: the feature is live again on Solana clusters, and it stays out of this hackathon build.
+- **Later: Groth16 "CII met"** verified with `sol_alt_bn128_group_op`. A circuit, a trusted setup, and a compute budget. Research, after the hackathon.
+- Rejected for this design: Arcium C-SPL (too early) and Elusiv (shut down).
+
+## Milestone calendar
+
+Dev days are 1–4 Dec 2026. Online prelim is 9 Dec. Demo day is 15 Dec.
+
+| When | What has to be true |
+| --- | --- |
+| Mon 1 Dec (day 1) | Issues 1, 2.1, 2.2. Workspace builds, CI is green, one localnet test inits a frozen interest-bearing mint, registers a verifier, allowlists a wallet, and mints units. |
+| Tue 2 Dec (day 2) | Issues 3 and 7. A test submits a signed report. Wrong signer, wrong message, and a tampered commitment fail. The CLI can sign and submit the met fixture. |
+| Wed 3 Dec (day 3) | Issues 4 and 5. Crank keeps 500 on the met fixture and moves 500 → 525 on the miss fixture and on a missing report. A later period does not move 525. Calculator golden tests pass, including the bulk fixture. |
+| Thu 4 Dec (day 4) | Issue 8, then issue 6. The UI shows the rate change live for both paths. THETIS lookup works from the cache. If the UI is still open at the end of the day, THETIS moves to 5–8 Dec and the UI stays on day 4. |
+| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration, optional devnet deploy. No new account or instruction. |
+| Wed 9 Dec | Prelims. Submit the repo, the local demo script, and a short recording if the form allows. |
+| Thu 10 – Mon 14 Dec | Rehearse on a clean validator. Freeze the fixture files. Prepare a fallback: a second machine with the validator already running and the met report already submitted, so a bad network minute does not eat the deadline. |
+| Tue 15 Dec | Demo day. |
+
+### Demo script (same code, both outcomes)
+
+Times are the demo arguments, not constants in the program.
+
+1. Start a clean local validator and run init. Period length **150 seconds**. Report window **60 seconds**. Deadline = period end + 60 seconds. Target scaled `5_000_000`. Rate **500**.
+2. Allowlist the investor wallet, mint units, show the frozen-by-default behavior with a second wallet that was never allowlisted.
+3. **Met path.** Verifier CLI submits the 1,000 t fixture (attained 3.114). UI shows the report and still shows 500, because the rate moves at crank time.
+4. Wait until the UI, which reads the Clock sysvar, says the deadline has passed. Crank. UI stays **500**. Outcome on the period account is Met.
+5. Admin opens the next period with the same short durations.
+6. **Miss path.** Either submit the 2,000 t fixture, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525.
+7. Optional beat: submit a late report and crank again. The late report is visible. The rate stays 525. The second crank fails as already closed.
+
+Wall clock for both paths is about eight minutes plus clicks. If the slot is shorter, skip step 4's wait by initializing the met period with a deadline 30 seconds ahead, and spend the stage time on the miss.
+
+## Day-by-day build order
+
+The issue ids match [ISSUES.md](ISSUES.md).
+
+### Day 1 — scaffold, mint, bond
+
+Issue 1, then 2.1, then 2.2.
+
+Pin the toolchain first (see below) and get `anchor test` green on an empty program before writing mint logic. The mint account has to be created with every extension in one transaction, before `InitializeMint`, and its length has to be exactly `ExtensionType::try_calculate_account_len::<PodMint>` for those two extensions. With a non-empty extension list that helper returns `adjust_len_for_multisig(tlv_len + Account::LEN + 1)` (`Account::LEN` is 165) and adds 2 only when that sum equals 355. It does not add the 82-byte `PodMint` as a separate term, and the value matches `try_calculate_account_len::<Mint>`, which is what `InitializeMint` compares. A hand-added size fails `InitializeMint` with `InvalidAccountData`.
+
+End of day: a localnet test mints to an allowlisted wallet and refuses a wallet that has no `KycRecord`.
+
+### Day 2 — signature and the CLI
+
+Issue 3 first, issue 7 against that instruction.
+
+The CLI accepts an explicit attained scaled integer so this day does not wait for the calculator. The canonical 97-byte message and the commitment rule are specified in the architecture doc; the CLI and the program both follow that section, via one TypeScript encoder at `services/verifier/src/message.ts`.
+
+End of day: the met fixture can be committed, signed, and submitted. A flipped bit in the message fails the transaction.
+
+### Day 3 — crank, then the calculator
+
+Issue 4 is the demo. Finish it before issue 5.
+
+The crank tests set deadlines in the past and in the future when they initialize the period. They sleep for nothing and they warp nothing. A past deadline proves the miss and the absent paths. A future deadline proves crank-too-early. The short 150-second periods are for the live UI, and the tests cover the same branches with timestamps relative to `Clock`.
+
+Issue 5 locks the golden CII vectors, including bulk. After that, the CLI's attained argument for the two demo fixtures must match `compute_cii` on those files.
+
+### Day 4 — UI, then THETIS
+
+Issue 8 polls `Bond.current_rate_bps` and the mint extension's `current_rate`, and they have to agree. The big type on the page is the basis-point rate.
+
+Issue 6 reads `fixtures/thetis/snapshot.json`. It does not download from EMSA during the demo. The page can show a "public cross-check, no CII in this source" line if the UI is already done.
+
+## Toolchain to pin
+
+Pin these on day 1. Record them in `Anchor.toml` / the CI workflow / a short `docs` snippet only as the versions the lockfile resolved. Do not chase newer releases during the week.
+
+| Piece | Pin | Why |
+| --- | --- | --- |
+| Anchor CLI and crates | **1.2.2** (28 Oct 2026) | Current stable. Install with `avm install 1.2.2 && avm use 1.2.2`. |
+| Solana CLI / Agave | **4.1.2**, platform-tools **v1.57**, SBPF **v3** | The version Anchor 1.2.2 names. AVM resolves it. |
+| `anchor-spl` interest helper | the 1.2.2 sources | `interest_bearing_mint_update_rate` + `InterestBearingMintUpdateRate`. |
+| `solana-instructions-sysvar` | **3.0.0**, direct dependency of `programs/slb_bond` | Anchor 1.2.2's default `solana-v3` cohort. Crate 4.0.0 is the `solana-v4` cohort. The instructions sysvar is an `UncheckedAccount` with a `/// CHECK:` doc comment, read with `get_instruction_relative`, not `Sysvar<'info, Instructions>` and not `AccountInfo` (deprecated; clippy denies warnings). |
+| Token-2022 interface crate | whatever `anchor-spl` 1.2.2 resolves, committed in `Cargo.lock` | The on-chain program under test locally is the validator's bundled Token-2022, which supports interest-bearing and default account state. |
+| Anchor 2.0.0-rc and Agave 4.4 / 5.0-alpha | leave them | 2.0 is a pre-release (Kit client migration). Agave 4.4.1 is the crates.io stable as of 5 Nov 2026 and is ahead of Anchor's recommendation. |
+
+CI sets `NO_DNA=1` so Anchor does not wait on a prompt.
+
+## Repo layout
+
+```
+programs/slb_bond/          Anchor program
+services/verifier/          attestor CLI and the one message encoder
+services/keeper/            one-shot crank
+frontend/                   Vite + React demo
+plugin/                     zero-dependency stdio MCP server and skills
+fixtures/                   synthetic DCS, THETIS cache, CII params, demo key
+tests/                      Anchor tests and plugin unit tests
+docs/                       PLAN, ARCHITECTURE, ISSUES
+.github/workflows/ci.yml    created with issue 1
+```
+
+## CI
+
+One GitHub Actions workflow, from issue 1, on push and pull request:
+
+1. `anchor build`
+2. `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
+3. `NO_DNA=1 anchor test` against the local validator
+4. Frontend `npm ci`, lint, and production build
+5. `cargo audit`, failing the job on a direct-dependency advisory. A transitive advisory that cannot be bumped during the week is recorded in the workflow with a one-line reason.
+6. From issue 5 onward: `python3 -m unittest discover -s tests/plugin`
+
+Issue 1 adds a minimal `frontend/package.json` so job 4 is already green.
+
+## Risks and mitigations
+
+| Risk | What we do |
+| --- | --- |
+| The mint is initialized with the wrong extensions or the wrong length. Extensions cannot be added afterwards, and `InitializeMint` rejects any length other than `try_calculate_account_len`. | Day-1 test asserts the two extensions, asserts the confidential-transfer extension is absent, and asserts `mint.data_len()` equals the helper. A one-byte-short and a one-byte-long account fail init. Reset is a new validator. |
+| A permissionless crank is pointed at an empty account that is not the kpi PDA, or at a mint the attacker created with the bond PDA as rate authority. A miss is final, so either substitution sticks. | The kpi account must be the canonical PDA even when its data is empty. `mint.key()` must equal `bond.mint`. The token program must be Token-2022. Both negative cases are tests in issue 4, and they leave `outcome` Open and the bond mint at 500. |
+| Rate authority is permanent in Token-2022 v12 (initialize and update-rate only). | Pass the bond PDA at initialize. The day-1 test reads the extension and compares pubkeys. |
+| Judges expect the token balance to jump by 0.25% when the rate steps. Interest-bearing compounds continuously and mints nothing. A few minutes at 525 bp is invisible on the balance. | The UI's primary number is the bp rate from the bond account and from the mint extension. A side panel shows the UI-amount formula and says cash settlement is off-chain. |
+| Local validator clock and the laptop clock diverge, so a button enables too early. | The UI and the program both read the Clock sysvar. The keeper passes the deadline stored on the period. |
+| The timed demo overruns and the deadline expires mid-sentence. | Init takes the deadlines as "now + N" at the moment the command runs. The fallback machine has a validator already up. Reset is a clean validator, scripted, about five minutes. |
+| ed25519 instruction is present but signs someone else's message. | The program parses offsets, requires every data index to be `u16::MAX`, and compares pubkey and message bytes to the registry and the instruction arguments. |
+| Admin removes the verifier after a good report to force a step-up. | Crank trusts the on-time report that was checked at submit time. Removal blocks later signatures only. |
+| A late report overwrites the on-time evidence. | Two slots on `KpiReport`: `on_time_*` and `late_*`. The late path never writes the on-time slot. |
+| Confidential transfers get pulled into day 1 "so the mint is ready". The stock `solana-test-validator` binary rejects confidential balance movement. | Demo mint omits the extension. Follow-on is a new mint on devnet. |
+| CII floats make golden tests flake. | Fuel tonnes and emission factors are decimal strings. The two demo attained values are exact at scale 10^6. The reference-line power function is checked with a relative tolerance of 10^-9. |
+| THETIS is treated as the KPI. | Tool responses include `legal_kpi_source: false` and omit any CII field. |
+| Demo keypair gets funded on a public cluster and is already in git. | The fixture README forbids funding it. Devnet rehearsal uses a new key that is gitignored. |
+| Scope past the crank. | Days 5–8 Dec take bugfixes and rehearsal. New accounts and new instructions stop on 3 Dec. |
+
+## Verified constraints
+
+Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-solana-constraints).
+
+1. **Rate authority can be a PDA, and an Anchor program can update the rate by CPI.** Token-2022 `InterestBearingMintInstruction::UpdateRate` requires the stored rate authority to sign. Anchor 1.2.2's `interest_bearing_mint_update_rate` sends that CPI with `invoke_signed`, so the bond PDA signs with its seeds. The rate is an `i16` in basis points; 500 and 525 fit. v12 has no instruction that rotates the rate authority, so the PDA is set at mint initialization.
+2. **Confidential transfer, interest-bearing, and default-frozen may share a mint. The stretch is a no-go for this hackathon.** `check_for_invalid_mint_extension_combinations` in Token-2022 `program@v12.0.0` allows the three together. The [project status page](https://www.solana-program.com/docs/token-2022/status) says all clusters currently have confidential transfers deployed. They were disabled after the June 2025 ZK ElGamal vulnerability and were back by late June 2026 (tracking issue and the Solana docs commit; the status page itself has no date). Client proofs need `@solana/zk-sdk` (equality, ciphertext validity, range). The local validator binary does not run those transfers. Interest UI math uses the public token amount. **Hackathon verdict: no-go.** Follow-on, second mint, devnet, after demo day.
+3. **ed25519 is a top-level precompile plus an Instructions-sysvar check.** Programs cannot CPI the precompile. The transaction is `[ed25519 verify, slb_bond::submit_kpi_report]`. The program loads the previous instruction, checks the program id `Ed25519SigVerify111111111111111111111111111`, binds the pubkey to the verifier registry, and binds the message bytes to the report arguments.
+
+## Open questions
+
+Strategy questions on the KPI, the deadline, the cure window, and the ship types are decided, including Hyunggi's confirmation of the trajectory target.
+
+One non-blocking display choice, with a default so day 4 does not wait:
+
+- **Screen title.** Default issuer label `Demo issuer`, default title `해운 지속가능연계채권 (demo)`. Say if the pitch deck already has a name.
+
+Everything else needed to start on 1 Dec is decided in the table above.
