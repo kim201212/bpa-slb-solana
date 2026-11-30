@@ -1,4 +1,4 @@
-//! Bond, period, verifier, and KYC accounts.
+//! Bond, period, KPI report, verifier, and KYC accounts.
 
 use anchor_lang::prelude::*;
 
@@ -65,6 +65,34 @@ pub struct Period {
     pub on_time_attained_scaled: u64,
     /// Copy of the on-time commitment at crank. Zeros while open or if absent.
     pub on_time_commitment: [u8; 32],
+    pub bump: u8,
+}
+
+/// One report account per period. The on-time slot is what the crank reads.
+/// A late submission writes `late_*` and leaves `on_time_*` unchanged.
+#[account]
+#[derive(InitSpace)]
+pub struct KpiReport {
+    pub bond: Pubkey,
+    pub period_index: u64,
+    pub vessel_imo: u64,
+    pub on_time_present: bool,
+    pub on_time_verifier: Pubkey,
+    pub on_time_attained_scaled: u64,
+    /// `1` A through `5` E. Stored because the verifier signed it.
+    pub on_time_rating: u8,
+    pub on_time_commitment: [u8; 32],
+    pub on_time_signature: [u8; 64],
+    pub on_time_submitted_at: i64,
+    pub on_time_revision: u32,
+    pub late_present: bool,
+    pub late_verifier: Pubkey,
+    pub late_attained_scaled: u64,
+    pub late_rating: u8,
+    pub late_commitment: [u8; 32],
+    pub late_signature: [u8; 64],
+    pub late_submitted_at: i64,
+    pub late_revision: u32,
     pub bump: u8,
 }
 

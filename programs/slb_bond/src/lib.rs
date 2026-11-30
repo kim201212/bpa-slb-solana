@@ -5,22 +5,29 @@
 //! mint authority, the freeze authority, and the interest-rate authority.
 //! Admin instructions maintain the verifier registry and the KYC allowlist.
 //! `mint_to_investor` thaws and mints only for an active KYC record.
+//! `submit_kpi_report` stores a class-society report after an ed25519
+//! precompile instruction. `crank_period` pins the kpi PDA; the rate update
+//! lands in issue 4.
 
 use anchor_lang::prelude::*;
 
 declare_id!("6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5");
 
+pub mod ed25519;
 pub mod error;
 pub mod instructions;
+pub mod message;
 pub mod period;
 pub mod state;
 
 use instructions::add_kyc::AddKyc;
 use instructions::add_verifier::AddVerifier;
+use instructions::crank_period::CrankPeriod;
 use instructions::deactivate_kyc::DeactivateKyc;
 use instructions::deactivate_verifier::DeactivateVerifier;
 use instructions::initialize_bond::InitializeBond;
 use instructions::mint_to_investor::MintToInvestor;
+use instructions::submit_kpi_report::SubmitKpiReport;
 
 // `#[program]` re-exports these from the crate root. `#[derive(Accounts)]`
 // emits them next to the struct, which lives in the instruction module.
@@ -32,6 +39,10 @@ pub use instructions::add_kyc::__cpi_client_accounts_add_kyc;
 pub use instructions::add_verifier::__client_accounts_add_verifier;
 #[doc(hidden)]
 pub use instructions::add_verifier::__cpi_client_accounts_add_verifier;
+#[doc(hidden)]
+pub use instructions::crank_period::__client_accounts_crank_period;
+#[doc(hidden)]
+pub use instructions::crank_period::__cpi_client_accounts_crank_period;
 #[doc(hidden)]
 pub use instructions::deactivate_kyc::__client_accounts_deactivate_kyc;
 #[doc(hidden)]
@@ -48,6 +59,10 @@ pub use instructions::initialize_bond::__cpi_client_accounts_initialize_bond;
 pub use instructions::mint_to_investor::__client_accounts_mint_to_investor;
 #[doc(hidden)]
 pub use instructions::mint_to_investor::__cpi_client_accounts_mint_to_investor;
+#[doc(hidden)]
+pub use instructions::submit_kpi_report::__client_accounts_submit_kpi_report;
+#[doc(hidden)]
+pub use instructions::submit_kpi_report::__cpi_client_accounts_submit_kpi_report;
 
 #[program]
 pub mod slb_bond {
@@ -116,5 +131,33 @@ pub mod slb_bond {
     /// Thaw and mint to an investor who has an active KYC record. Admin only.
     pub fn mint_to_investor(ctx: Context<MintToInvestor>, bond_id: u64, amount: u64) -> Result<()> {
         instructions::mint_to_investor::handler(ctx, bond_id, amount)
+    }
+
+    /// Write the on-time slot, or the late slot after the deadline.
+    ///
+    /// The previous instruction must be the ed25519 precompile over the
+    /// 97-byte message for these arguments. The verifier does not sign this
+    /// instruction; the precompile carries the signature.
+    pub fn submit_kpi_report(
+        ctx: Context<SubmitKpiReport>,
+        vessel_imo: u64,
+        period_index: u64,
+        attained_scaled: u64,
+        rating: u8,
+        data_commitment: [u8; 32],
+    ) -> Result<()> {
+        instructions::submit_kpi_report::handler(
+            ctx,
+            vessel_imo,
+            period_index,
+            attained_scaled,
+            rating,
+            data_commitment,
+        )
+    }
+
+    /// Pin the kpi PDA. The rate update is issue 4.
+    pub fn crank_period(ctx: Context<CrankPeriod>, period_index: u64) -> Result<()> {
+        instructions::crank_period::handler(ctx, period_index)
     }
 }

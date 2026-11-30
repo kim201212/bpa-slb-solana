@@ -1,0 +1,66 @@
+// The only TypeScript encoder of the 97-byte KPI message.
+// Issue 7 adds the CLI on top of this file. Anchor tests import it.
+
+import { PublicKey } from "@solana/web3.js";
+
+export const KPI_MESSAGE_LEN = 97;
+export const KPI_DOMAIN = Buffer.from("SLBKPI_1", "ascii");
+
+/** gCO2 per DWT-nm, times 1_000_000. Met fixture: 1,000 t HFO. */
+export const MET_ATTAINED_SCALED = 3_114_000;
+/** Miss fixture: 2,000 t HFO. */
+export const MISS_ATTAINED_SCALED = 6_228_000;
+
+/** Class letter A. The bond stores the letter; the crank ignores it. */
+export const MET_RATING = 1;
+/** Class letter E. */
+export const MISS_RATING = 5;
+
+export const MET_COMMITMENT_HEX =
+  "3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b";
+export const MISS_COMMITMENT_HEX =
+  "4dfeb54ed7c81516a341f20883fbce3092822d26ed245c26735bed9e28db7870";
+
+export const MET_COMMITMENT = Buffer.from(MET_COMMITMENT_HEX, "hex");
+export const MISS_COMMITMENT = Buffer.from(MISS_COMMITMENT_HEX, "hex");
+
+export function encodeKpiMessage(fields: {
+  bond: PublicKey | Uint8Array;
+  vesselImo: number;
+  periodIndex: number;
+  attainedScaled: number;
+  rating: number;
+  dataCommitment: Uint8Array;
+}): Buffer {
+  const bond =
+    fields.bond instanceof PublicKey
+      ? Buffer.from(fields.bond.toBytes())
+      : Buffer.from(fields.bond);
+  const commitment = Buffer.from(fields.dataCommitment);
+  if (bond.length !== 32) {
+    throw new Error("bond must be 32 bytes");
+  }
+  if (commitment.length !== 32) {
+    throw new Error("data commitment must be 32 bytes");
+  }
+  const out = Buffer.alloc(KPI_MESSAGE_LEN);
+  KPI_DOMAIN.copy(out, 0);
+  bond.copy(out, 8);
+  writeU64LE(out, fields.vesselImo, 40);
+  writeU64LE(out, fields.periodIndex, 48);
+  writeU64LE(out, fields.attainedScaled, 56);
+  out.writeUInt8(fields.rating, 64);
+  commitment.copy(out, 65);
+  return out;
+}
+
+function writeU64LE(buf: Buffer, value: number, offset: number) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("u64 must be a non-negative safe integer");
+  }
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const low = value >>> 0;
+  const high = Math.floor(value / 0x100000000);
+  view.setUint32(offset, low, true);
+  view.setUint32(offset + 4, high, true);
+}

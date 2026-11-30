@@ -20,8 +20,11 @@ custom-heap = []
 custom-panic = []
 
 [dependencies]
-anchor-lang = "1.2.2"
+anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }
 anchor-spl = "1.2.2"
+# 3.0.0 is Cargo's ^3.0.0 (the v3 line Anchor 1.2.2 already resolves to 3.0.1).
+# 4.0.0 is the solana-v4 crate and does not satisfy this requirement.
+solana-instructions-sysvar = "3.0.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
