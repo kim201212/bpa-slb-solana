@@ -1,0 +1,134 @@
+:root {
+  color: #1c1915;
+  background: #f6f1e8;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  line-height: 1.45;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+h1 {
+  font-size: 1.8rem;
+  line-height: 1.25;
+  margin: 0.2rem 0 0.6rem;
+}
+
+h2 {
+  font-size: 1rem;
+  margin: 0.8rem 0 0.2rem;
+}
+
+.issuer {
+  margin: 0;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+
+.step-up {
+  font-size: 1.05rem;
+}
+
+.disclaimer,
+.hint,
+.side-note,
+.clock {
+  color: #3f3a33;
+}
+
+.panel,
+.rate,
+.actions {
+  background: #fffdf8;
+  border: 1px solid #e4d9c8;
+  border-radius: 12px;
+  padding: 1rem 1.1rem;
+  margin: 0.8rem 0;
+}
+
+.facts p {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem;
+  margin: 0.35rem 0;
+}
+
+.facts span {
+  color: #6b6256;
+}
+
+.rate-label {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+}
+
+.rate-figure {
+  font-size: 5.5rem;
+  line-height: 0.95;
+  margin: 0.2rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-figure span {
+  font-size: 1.4rem;
+}
+
+.rate-error {
+  background: #fff1f0;
+  border-color: #b42318;
+}
+
+.error {
+  color: #b42318;
+  font-weight: 700;
+  white-space: pre-wrap;
+}
+
+code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  word-break: break-all;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+button {
+  font: inherit;
+  background: #1c1915;
+  color: #fffdf8;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.55rem 0.95rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  background: #cfc6b8;
+  color: #6b6256;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .rate-figure {
+    font-size: 3.6rem;
+  }
+
+  .facts p {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+}

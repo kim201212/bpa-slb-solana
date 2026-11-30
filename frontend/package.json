@@ -2,9 +2,29 @@
   "name": "slb-frontend",
   "private": true,
   "version": "0.0.0",
-  "description": "Placeholder so CI can lint and build before the Vite app lands in issue 8.",
+  "type": "module",
+  "description": "Local demo page for the shipping sustainability-linked bond.",
   "scripts": {
-    "lint": "node -e \"process.exit(0)\"",
-    "build": "node -e \"process.exit(0)\""
+    "dev": "vite",
+    "preview": "vite preview",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "check:bundle": "node scripts/check-bundle.mjs"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.98.4",
+    "buffer": "^6.0.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.6"
   }
 }

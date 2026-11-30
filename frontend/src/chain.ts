@@ -1,0 +1,594 @@
+import {
+  AnchorProvider,
+  BN,
+  Program,
+  type Idl,
+  Wallet,
+} from "@anchor-lang/core";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
+  createAssociatedTokenAccountInstruction,
+  getAccount,
+  getAssociatedTokenAddressSync,
+  getInterestBearingMintConfigState,
+  unpackMint,
+} from "@solana/spl-token";
+import {
+  Connection,
+  Ed25519Program,
+  Keypair,
+  PublicKey,
+  SYSVAR_CLOCK_PUBKEY,
+  SYSVAR_INSTRUCTIONS_PUBKEY,
+  SystemProgram,
+  Transaction,
+  type TransactionInstruction,
+} from "@solana/web3.js";
+import {
+  MET_ATTAINED_SCALED,
+  MET_COMMITMENT,
+  MET_RATING,
+  MISS_ATTAINED_SCALED,
+  MISS_COMMITMENT,
+  MISS_RATING,
+  encodeKpiMessage,
+} from "../../services/verifier/src/message";
+import verifierSecret from "../../fixtures/keys/verifier.json";
+import idl from "./idl/slb_bond.json";
+
+export const RPC_URL = import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8899";
+export const POLL_MS = 2_000;
+export const BOND_ID = 0;
+export const VESSEL_IMO = 1_234_567;
+export const TARGET_SCALED = 5_000_000;
+export const BASE_RATE_BPS = 500;
+export const STEP_UP_BPS = 25;
+export const MINT_AMOUNT = 1_000;
+/** Short enough that both paths run in one sitting. The page reads the stored deadline. */
+export const DEMO_WINDOW_SECONDS = 40;
+
+const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
+const OUTCOME_OPEN = 0;
+
+const OUTCOME_LABELS = ["Open", "Met", "MissedAbsent", "MissedAboveTarget"] as const;
+const RATING_LETTERS = ["", "A", "B", "C", "D", "E"] as const;
+
+export interface ReportSlot {
+  attainedLabel: string;
+  ratingLetter: string;
+  verifier: string;
+  submittedAt: number;
+}
+
+export interface WalletBeat {
+  pubkey: string;
+  exists: boolean;
+  amount: string;
+  frozen: boolean;
+}
+
+export interface DemoView {
+  bond: string;
+  mint: string;
+  vesselImo: string;
+  currentRateBps: number;
+  mintRate: number;
+  ratesDiffer: boolean;
+  steppedUp: boolean;
+  periodIndex: number;
+  outcome: number;
+  outcomeLabel: string;
+  reportDeadline: number;
+  targetLabel: string;
+  clock: number;
+  crankEnabled: boolean;
+  onTime: ReportSlot | null;
+  late: ReportSlot | null;
+  investor: WalletBeat;
+  outsider: WalletBeat;
+}
+
+interface Builder {
+  accounts(accounts: Record<string, PublicKey>): Builder;
+  rpc(): Promise<string>;
+  instruction(): Promise<TransactionInstruction>;
+}
+
+interface BondAccount {
+  mint: PublicKey;
+  vesselImo: BN;
+  currentRateBps: number;
+  steppedUp: boolean;
+  nextPeriodIndex: BN;
+}
+
+interface PeriodAccount {
+  index: BN;
+  reportDeadline: BN;
+  targetScaled: BN;
+  outcome: number;
+}
+
+interface KpiAccount {
+  onTimePresent: boolean;
+  onTimeVerifier: PublicKey;
+  onTimeAttainedScaled: BN;
+  onTimeRating: number;
+  onTimeSubmittedAt: BN;
+  latePresent: boolean;
+  lateVerifier: PublicKey;
+  lateAttainedScaled: BN;
+  lateRating: number;
+  lateSubmittedAt: BN;
+}
+
+interface SlbMethods {
+  initializeBond(
+    bondId: BN,
+    vesselImo: BN,
+    capacityUnit: number,
+    verifier: PublicKey,
+    baseRateBps: number,
+    stepUpBps: number,
+    periodStart: BN,
+    periodEnd: BN,
+    reportDeadline: BN,
+    targetScaled: BN,
+  ): Builder;
+  addKyc(bondId: BN): Builder;
+  mintToInvestor(bondId: BN, amount: BN): Builder;
+  submitKpiReport(
+    vesselImo: BN,
+    periodIndex: BN,
+    attainedScaled: BN,
+    rating: number,
+    dataCommitment: number[],
+  ): Builder;
+  crankPeriod(bondId: BN, periodIndex: BN): Builder;
+  openNextPeriod(
+    bondId: BN,
+    periodIndex: BN,
+    periodStart: BN,
+    periodEnd: BN,
+    reportDeadline: BN,
+    targetScaled: BN,
+  ): Builder;
+}
+
+interface SlbProgram {
+  programId: PublicKey;
+  methods: SlbMethods;
+  account: {
+    bond: { fetch: (address: PublicKey) => Promise<BondAccount> };
+    period: { fetch: (address: PublicKey) => Promise<PeriodAccount> };
+    kpiReport: { fetch: (address: PublicKey) => Promise<KpiAccount> };
+  };
+}
+
+export function demoAdmin(): Keypair {
+  return seedKey("slb-demo-admin");
+}
+
+export function demoInvestor(): Keypair {
+  return seedKey("slb-demo-investor");
+}
+
+export function demoOutsider(): Keypair {
+  return seedKey("slb-demo-outsider");
+}
+
+export function demoVerifier(): Keypair {
+  return Keypair.fromSecretKey(Uint8Array.from(verifierSecret));
+}
+
+export function formatScaled(scaled: number): string {
+  const whole = Math.floor(scaled / 1_000_000);
+  const fraction = String(scaled % 1_000_000).padStart(6, "0").slice(0, 3);
+  return `${whole}.${fraction}`;
+}
+
+export function crankAllowed(clock: number, reportDeadline: number, outcome: number): boolean {
+  return clock > reportDeadline && outcome === OUTCOME_OPEN;
+}
+
+export async function readClock(connection: Connection): Promise<number> {
+  const info = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY);
+  if (info === null) {
+    throw new Error("clock sysvar missing");
+  }
+  return Number(info.data.readBigInt64LE(CLOCK_UNIX_TIMESTAMP_OFFSET));
+}
+
+export async function loadDemo(connection: Connection): Promise<DemoView | null> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const bond = bondPda(program.programId, admin.publicKey, BOND_ID);
+  const bondInfo = await connection.getAccountInfo(bond);
+  if (bondInfo === null) {
+    return null;
+  }
+  const bondAccount = await program.account.bond.fetch(bond);
+  const periodIndex = bondAccount.nextPeriodIndex.toNumber() - 1;
+  const period = periodPda(program.programId, bond, periodIndex);
+  const periodAccount = await program.account.period.fetch(period);
+  const clock = await readClock(connection);
+  const mintRate = await readMintRate(connection, bondAccount.mint);
+  const kpi = await readKpi(connection, program, kpiPda(program.programId, bond, periodIndex));
+  const investor = demoInvestor().publicKey;
+  const outsider = demoOutsider().publicKey;
+  const target = periodAccount.targetScaled.toNumber();
+  const deadline = periodAccount.reportDeadline.toNumber();
+  const outcome = periodAccount.outcome;
+  return {
+    bond: bond.toBase58(),
+    mint: bondAccount.mint.toBase58(),
+    vesselImo: bondAccount.vesselImo.toString(),
+    currentRateBps: bondAccount.currentRateBps,
+    mintRate,
+    ratesDiffer: bondAccount.currentRateBps !== mintRate,
+    steppedUp: bondAccount.steppedUp,
+    periodIndex,
+    outcome,
+    outcomeLabel: OUTCOME_LABELS[outcome] ?? `outcome ${outcome}`,
+    reportDeadline: deadline,
+    targetLabel: `${formatScaled(target)} gCO2/DWT-nm`,
+    clock,
+    crankEnabled: crankAllowed(clock, deadline, outcome),
+    onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
+    late: kpi?.latePresent ? slotFrom(kpi, "late") : null,
+    investor: await readWallet(connection, bondAccount.mint, investor),
+    outsider: await readWallet(connection, bondAccount.mint, outsider),
+  };
+}
+
+export async function startDemo(connection: Connection): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  await airdrop(connection, admin.publicKey);
+  const bond = bondPda(program.programId, admin.publicKey, BOND_ID);
+  if ((await connection.getAccountInfo(bond)) !== null) {
+    throw new Error("demo bond already exists on this validator");
+  }
+  const clock = await readClock(connection);
+  const { start, end, deadline } = windowFrom(clock);
+  const verifier = demoVerifier().publicKey;
+  const mint = mintPda(program.programId, bond);
+  await program.methods
+    .initializeBond(
+      new BN(BOND_ID),
+      new BN(VESSEL_IMO),
+      0,
+      verifier,
+      BASE_RATE_BPS,
+      STEP_UP_BPS,
+      new BN(start),
+      new BN(end),
+      new BN(deadline),
+      new BN(TARGET_SCALED),
+    )
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      mint,
+      period: periodPda(program.programId, bond, 0),
+      verifierRecord: verifierPda(program.programId, bond, verifier),
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+
+  const investor = demoInvestor().publicKey;
+  const kyc = kycPda(program.programId, bond, investor);
+  await program.methods
+    .addKyc(new BN(BOND_ID))
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      investor,
+      kyc,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+
+  const investorToken = tokenAccount(mint, investor);
+  await program.methods
+    .mintToInvestor(new BN(BOND_ID), new BN(MINT_AMOUNT))
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      mint,
+      investor,
+      kyc,
+      investorToken,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+
+  const outsider = demoOutsider().publicKey;
+  const outsiderToken = tokenAccount(mint, outsider);
+  const createOutsider = createAssociatedTokenAccountInstruction(
+    admin.publicKey,
+    outsiderToken,
+    outsider,
+    mint,
+    TOKEN_2022_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  await send(connection, admin, [createOutsider]);
+  return bond.toBase58();
+}
+
+export async function submitReport(connection: Connection, kind: "met" | "miss"): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const view = await requireDemo(connection);
+  const attained = kind === "met" ? MET_ATTAINED_SCALED : MISS_ATTAINED_SCALED;
+  const rating = kind === "met" ? MET_RATING : MISS_RATING;
+  const commitment = kind === "met" ? MET_COMMITMENT : MISS_COMMITMENT;
+  const bond = new PublicKey(view.bond);
+  const verifier = demoVerifier();
+  const message = encodeKpiMessage({
+    bond,
+    vesselImo: VESSEL_IMO,
+    periodIndex: view.periodIndex,
+    attainedScaled: attained,
+    rating,
+    dataCommitment: commitment,
+  });
+  const ed25519 = Ed25519Program.createInstructionWithPrivateKey({
+    privateKey: verifier.secretKey,
+    message,
+  });
+  const submitIx = await program.methods
+    .submitKpiReport(
+      new BN(VESSEL_IMO),
+      new BN(view.periodIndex),
+      new BN(attained),
+      rating,
+      Array.from(commitment),
+    )
+    .accounts({
+      payer: admin.publicKey,
+      bond,
+      period: periodPda(program.programId, bond, view.periodIndex),
+      verifierRecord: verifierPda(program.programId, bond, verifier.publicKey),
+      kpiReport: kpiPda(program.programId, bond, view.periodIndex),
+      ixSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+  return send(connection, admin, [ed25519, submitIx]);
+}
+
+export async function crankPeriod(connection: Connection): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const clock = await readClock(connection);
+  const view = await requireDemo(connection);
+  if (!crankAllowed(clock, view.reportDeadline, view.outcome)) {
+    throw new Error(
+      `crank refused: clock ${clock} has not passed report_deadline ${view.reportDeadline}`,
+    );
+  }
+  const bond = new PublicKey(view.bond);
+  return program.methods
+    .crankPeriod(new BN(BOND_ID), new BN(view.periodIndex))
+    .accounts({
+      payer: admin.publicKey,
+      bond,
+      period: periodPda(program.programId, bond, view.periodIndex),
+      kpiReport: kpiPda(program.programId, bond, view.periodIndex),
+      mint: new PublicKey(view.mint),
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+    })
+    .rpc();
+}
+
+export async function openNextPeriod(connection: Connection): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const view = await requireDemo(connection);
+  const clock = await readClock(connection);
+  const { start, end, deadline } = windowFrom(clock);
+  const bond = new PublicKey(view.bond);
+  const nextIndex = view.periodIndex + 1;
+  return program.methods
+    .openNextPeriod(
+      new BN(BOND_ID),
+      new BN(nextIndex),
+      new BN(start),
+      new BN(end),
+      new BN(deadline),
+      new BN(TARGET_SCALED),
+    )
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      previousPeriod: periodPda(program.programId, bond, view.periodIndex),
+      period: periodPda(program.programId, bond, nextIndex),
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+}
+
+export function errorText(err: unknown): string {
+  if (err instanceof Error) {
+    const logs = (err as Error & { logs?: string[] }).logs ?? [];
+    const tail = logs.slice(-6).join("\n");
+    return tail === "" ? err.message : `${err.message}\n${tail}`;
+  }
+  return String(err);
+}
+
+function seedKey(label: string): Keypair {
+  const seed = new Uint8Array(32);
+  const encoded = new TextEncoder().encode(label);
+  if (encoded.length > 32) {
+    throw new Error("demo seed label is longer than 32 bytes");
+  }
+  seed.set(encoded);
+  return Keypair.fromSeed(seed);
+}
+
+function client(connection: Connection): SlbProgram {
+  const provider = new AnchorProvider(connection, new Wallet(demoAdmin()), {
+    commitment: "confirmed",
+    preflightCommitment: "confirmed",
+  });
+  return new Program(idl as Idl, provider) as unknown as SlbProgram;
+}
+
+function connectionOf(url: string): Connection {
+  return new Connection(url, "confirmed");
+}
+
+export function demoConnection(): Connection {
+  return connectionOf(RPC_URL);
+}
+
+async function requireDemo(connection: Connection): Promise<DemoView> {
+  const view = await loadDemo(connection);
+  if (view === null) {
+    throw new Error("demo bond is not on this validator yet");
+  }
+  return view;
+}
+
+function windowFrom(clock: number): { start: number; end: number; deadline: number } {
+  return {
+    start: clock - 60,
+    end: clock + DEMO_WINDOW_SECONDS,
+    deadline: clock + DEMO_WINDOW_SECONDS,
+  };
+}
+
+async function readMintRate(connection: Connection, mint: PublicKey): Promise<number> {
+  const info = await connection.getAccountInfo(mint);
+  if (info === null) {
+    throw new Error("mint account missing");
+  }
+  const state = unpackMint(mint, info, TOKEN_2022_PROGRAM_ID);
+  const interest = getInterestBearingMintConfigState(state);
+  if (interest === null) {
+    throw new Error("interest-bearing extension missing");
+  }
+  return interest.currentRate;
+}
+
+async function readKpi(
+  connection: Connection,
+  program: SlbProgram,
+  kpi: PublicKey,
+): Promise<KpiAccount | null> {
+  const info = await connection.getAccountInfo(kpi);
+  if (info === null) {
+    return null;
+  }
+  return program.account.kpiReport.fetch(kpi);
+}
+
+function slotFrom(kpi: KpiAccount, which: "onTime" | "late"): ReportSlot {
+  const attained = which === "onTime" ? kpi.onTimeAttainedScaled : kpi.lateAttainedScaled;
+  const rating = which === "onTime" ? kpi.onTimeRating : kpi.lateRating;
+  const verifier = which === "onTime" ? kpi.onTimeVerifier : kpi.lateVerifier;
+  const submittedAt = which === "onTime" ? kpi.onTimeSubmittedAt : kpi.lateSubmittedAt;
+  return {
+    attainedLabel: `${formatScaled(attained.toNumber())} gCO2/DWT-nm`,
+    ratingLetter: RATING_LETTERS[rating] ?? String(rating),
+    verifier: verifier.toBase58(),
+    submittedAt: submittedAt.toNumber(),
+  };
+}
+
+async function readWallet(
+  connection: Connection,
+  mint: PublicKey,
+  owner: PublicKey,
+): Promise<WalletBeat> {
+  const address = tokenAccount(mint, owner);
+  const info = await connection.getAccountInfo(address);
+  if (info === null) {
+    return { pubkey: owner.toBase58(), exists: false, amount: "0", frozen: false };
+  }
+  const account = await getAccount(connection, address, "confirmed", TOKEN_2022_PROGRAM_ID);
+  return {
+    pubkey: owner.toBase58(),
+    exists: true,
+    amount: account.amount.toString(),
+    frozen: account.isFrozen,
+  };
+}
+
+async function airdrop(connection: Connection, pubkey: PublicKey): Promise<void> {
+  const signature = await connection.requestAirdrop(pubkey, 2_000_000_000);
+  const latest = await connection.getLatestBlockhash();
+  await connection.confirmTransaction({
+    signature,
+    blockhash: latest.blockhash,
+    lastValidBlockHeight: latest.lastValidBlockHeight,
+  });
+}
+
+async function send(
+  connection: Connection,
+  payer: Keypair,
+  instructions: TransactionInstruction[],
+): Promise<string> {
+  const tx = new Transaction().add(...instructions);
+  const provider = new AnchorProvider(connection, new Wallet(payer), {
+    commitment: "confirmed",
+  });
+  return provider.sendAndConfirm(tx, [payer]);
+}
+
+function bondPda(programId: PublicKey, admin: PublicKey, bondId: number): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("bond"), admin.toBuffer(), new BN(bondId).toArrayLike(Buffer, "le", 8)],
+    programId,
+  )[0];
+}
+
+function mintPda(programId: PublicKey, bond: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("mint"), bond.toBuffer()], programId)[0];
+}
+
+function periodPda(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("period"), bond.toBuffer(), new BN(index).toArrayLike(Buffer, "le", 8)],
+    programId,
+  )[0];
+}
+
+function verifierPda(programId: PublicKey, bond: PublicKey, verifier: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("verifier"), bond.toBuffer(), verifier.toBuffer()],
+    programId,
+  )[0];
+}
+
+function kpiPda(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("kpi"), bond.toBuffer(), new BN(index).toArrayLike(Buffer, "le", 8)],
+    programId,
+  )[0];
+}
+
+function kycPda(programId: PublicKey, bond: PublicKey, investor: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("kyc"), bond.toBuffer(), investor.toBuffer()],
+    programId,
+  )[0];
+}
+
+function tokenAccount(mint: PublicKey, owner: PublicKey): PublicKey {
+  return getAssociatedTokenAddressSync(
+    mint,
+    owner,
+    false,
+    TOKEN_2022_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+}

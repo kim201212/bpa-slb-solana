@@ -32,10 +32,10 @@ export function encodeKpiMessage(fields: {
   rating: number;
   dataCommitment: Uint8Array;
 }): Buffer {
-  const bond =
-    fields.bond instanceof PublicKey
-      ? Buffer.from(fields.bond.toBytes())
-      : Buffer.from(fields.bond);
+  // Rebuild with this module's PublicKey. A key from another bundled copy
+  // of @solana/web3.js is not `instanceof PublicKey`, and Buffer.from then
+  // throws "Received type object".
+  const bond = Buffer.from(new PublicKey(fields.bond).toBytes());
   const commitment = Buffer.from(fields.dataCommitment);
   if (bond.length !== 32) {
     throw new Error("bond must be 32 bytes");
