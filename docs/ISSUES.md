@@ -63,7 +63,8 @@ Issue 2 is split into 2.1 and 2.2 so the mint transaction can be reviewed on its
 **Done when:**
 
 - [ ] The transaction is exactly two top-level instructions: ed25519 verify, then `submit_kpi_report`. A test that omits the precompile fails. A test that puts the precompile after the program instruction fails.
-- [ ] The instructions account is `UncheckedAccount` with `address = solana_instructions_sysvar::id()`. The program calls `solana_instructions_sysvar::get_instruction_relative(-1, ...)`. `programs/slb_bond` depends on `solana-instructions-sysvar` 3.0.0. The account is not `Sysvar<'info, Instructions>`, and the crate is not 4.0.0.
+- [ ] The instructions account is `UncheckedAccount` with `address = solana_instructions_sysvar::id()` and a doc comment `/// CHECK: address constraint pins this to the instructions sysvar`. The program calls `solana_instructions_sysvar::get_instruction_relative(-1, ...)`. `programs/slb_bond` depends on `solana-instructions-sysvar` 3.0.0. The account is not `Sysvar<'info, Instructions>` and not `AccountInfo`, and the crate is not 4.0.0. `anchor build` fails if the `CHECK` comment is missing.
+- [ ] The crank `kpi_report` field is `UncheckedAccount` with the canonical seeds and a doc comment `/// CHECK: seeds and canonical bump pin this to the kpi PDA; empty data means no report`. `anchor build` fails if that `CHECK` comment is missing. The negative tests for a forged account and a substitute mint are in issue 4.
 - [ ] The loaded instruction's program id is `Ed25519SigVerify111111111111111111111111111`, the signature count is 1, and every offset's instruction index is `u16::MAX`.
 - [ ] A test signs a valid ed25519 message with a key that is **not** the registered verifier and fails. A test signs the registered key over a message with one flipped attained byte and fails.
 - [ ] The stored on-time commitment equals the argument, and the 97-byte message the precompile verified matches `message.rs` for that argument set (domain `SLBKPI_1`, bond, IMO, period, attained, rating, commitment).
@@ -93,7 +94,7 @@ Issue 2 is split into 2.1 and 2.2 so the mint transaction can be reviewed on its
 **Done when:**
 
 - [ ] `crank_period` reads time with `Clock::get()`. It fails when `clock <= report_deadline`, and fails with `PeriodAlreadyClosed` on a second call. Tests initialize deadlines in the past or the future; they do not sleep and they do not warp slots.
-- [ ] Crank with an empty account that is not the `["kpi", bond, period_index_le]` PDA fails. `outcome` stays Open and both rates stay 500, while a real on-time Met report sits on the canonical PDA.
+- [ ] `kpi_report` is `UncheckedAccount` with seeds `["kpi", bond, period_index_le]` and the doc comment `/// CHECK: seeds and canonical bump pin this to the kpi PDA; empty data means no report`. Crank with an empty account that is not that PDA fails. `outcome` stays Open and both rates stay 500, while a real on-time Met report sits on the canonical PDA.
 - [ ] Crank with any mint other than `bond.mint` fails, and that bond mint's `current_rate` stays 500. Crank whose token-program account is not `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb` fails the same way. The bond account is the rate authority and is passed once.
 - [ ] On-time attained `3_114_000` with target `5_000_000` cranks to outcome Met. `current_rate_bps` stays 500. The mint extension `current_rate` stays 500. No `UpdateRate` is required in this path; the test reads both accounts.
 - [ ] On-time attained `6_228_000` with the same target cranks to `MissedAboveTarget`. Bond rate and mint `current_rate` are 525. `stepped_up` is true.
