@@ -1,0 +1,7 @@
+# Transitive via spl-token-2022-interface 2.1.0 (solana-zk-sdk 4.0.0), which
+# anchor-spl 1.2.2 pulls in. The patched curve25519-dalek is 5.1.0 and does
+# not unify with that graph. The advisory is the AVX-512 backend; the sbf
+# program build does not enable it.
+
+[advisories]
+ignore = ["RUSTSEC-2026-0620"]
