@@ -1,29 +1,122 @@
-//! Account constraints for `crank_period`.
+//! Permissionless crank. After the report deadline, once, close the period.
 //!
-//! Issue 3 pins the kpi PDA. Issue 4 is the rate update: `Clock::get()`, the
-//! met/missed comparison, and the `UpdateRate` CPI. Until then this handler
-//! only checks that a non-empty account at the PDA deserializes as `KpiReport`,
-//! then returns [`crate::error::SlbBondError::CrankNotImplemented`].
+//! A miss (no on-time report, or an on-time report above the target) steps
+//! the Token-2022 interest rate from `base_rate_bps` to `base + step` the
+//! first time. Later periods leave that rate where it is. Met does not call
+//! `UpdateRate`. The late slot is ignored.
 
 use anchor_lang::prelude::*;
+use anchor_spl::token_2022::Token2022;
+use anchor_spl::token_2022_extensions::{
+    interest_bearing_mint_update_rate, InterestBearingMintUpdateRate,
+};
 
 use crate::error::SlbBondError;
-use crate::state::{Bond, KpiReport};
+use crate::period::{classify_on_time_report, clock_after_deadline};
+use crate::state::{Bond, KpiReport, Period, OUTCOME_MET, OUTCOME_OPEN};
 
-pub fn handler(ctx: Context<CrankPeriod>, _period_index: u64) -> Result<()> {
-    let data = ctx.accounts.kpi_report.try_borrow_data()?;
-    if !data.is_empty() {
-        let mut slice: &[u8] = &data;
-        KpiReport::try_deserialize(&mut slice)
-            .map_err(|_| error!(SlbBondError::KpiReportInvalid))?;
+pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> Result<()> {
+    // Time comes from the sysvar. There is no clock account on this instruction.
+    let now = Clock::get()?.unix_timestamp;
+    if !clock_after_deadline(now, ctx.accounts.period.report_deadline) {
+        return err!(SlbBondError::DeadlineNotReached);
     }
-    err!(SlbBondError::CrankNotImplemented)
+    if ctx.accounts.period.outcome != OUTCOME_OPEN {
+        return err!(SlbBondError::PeriodAlreadyClosed);
+    }
+
+    let target = ctx.accounts.period.target_scaled;
+    let report = load_kpi_report(&ctx.accounts.kpi_report)?;
+    let (outcome, attained, commitment) = match report.as_ref() {
+        Some(report) if report.on_time_present => (
+            classify_on_time_report(true, report.on_time_attained_scaled, target),
+            report.on_time_attained_scaled,
+            report.on_time_commitment,
+        ),
+        _ => (classify_on_time_report(false, 0, target), 0, [0u8; 32]),
+    };
+
+    // A miss is final. Write the bond and the period only after the CPI, so a
+    // rejected mint or token program leaves both rates at the pre-crank value.
+    if outcome != OUTCOME_MET && !ctx.accounts.bond.stepped_up {
+        let stepped = stepped_rate(
+            ctx.accounts.bond.base_rate_bps,
+            ctx.accounts.bond.step_up_bps,
+        )?;
+        let admin = ctx.accounts.bond.admin;
+        let bond_id_le = bond_id.to_le_bytes();
+        let bump = [ctx.accounts.bond.bump];
+        // Same seeds `initialize_bond` used for the bond PDA. `UpdateRate`
+        // succeeds only when this signature matches the mint's rate authority.
+        let signer: &[&[u8]] = &[b"bond", admin.as_ref(), &bond_id_le, &bump];
+        interest_bearing_mint_update_rate(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                InterestBearingMintUpdateRate {
+                    token_program_id: ctx.accounts.token_program.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    rate_authority: ctx.accounts.bond.to_account_info(),
+                },
+                &[signer],
+            ),
+            i16::try_from(stepped).map_err(|_| error!(SlbBondError::RateDoesNotFitI16))?,
+        )?;
+        let bond = &mut ctx.accounts.bond;
+        bond.current_rate_bps = stepped;
+        bond.stepped_up = true;
+    }
+
+    let rate_after = ctx.accounts.bond.current_rate_bps;
+    let period = &mut ctx.accounts.period;
+    period.outcome = outcome;
+    period.rate_after_bps = rate_after;
+    period.cranked_at = now;
+    period.on_time_attained_scaled = attained;
+    period.on_time_commitment = commitment;
+    Ok(())
+}
+
+/// `base + step` is the only rate this program writes onto the mint.
+fn stepped_rate(base_rate_bps: u16, step_up_bps: u16) -> Result<u16> {
+    let sum = u32::from(base_rate_bps) + u32::from(step_up_bps);
+    let as_i16 = i16::try_from(sum).map_err(|_| error!(SlbBondError::RateDoesNotFitI16))?;
+    u16::try_from(as_i16).map_err(|_| error!(SlbBondError::RateDoesNotFitI16))
+}
+
+/// Empty data at the kpi PDA means no report. Anything else must be a
+/// `KpiReport`. A late-only report is still a report; the caller ignores the
+/// late slot by reading `on_time_present`.
+fn load_kpi_report(account: &UncheckedAccount) -> Result<Option<KpiReport>> {
+    let data = account.try_borrow_data()?;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let mut slice: &[u8] = &data;
+    KpiReport::try_deserialize(&mut slice)
+        .map(Some)
+        .map_err(|_| error!(SlbBondError::KpiReportInvalid))
 }
 
 #[derive(Accounts)]
-#[instruction(period_index: u64)]
+#[instruction(bond_id: u64, period_index: u64)]
 pub struct CrankPeriod<'info> {
+    pub payer: Signer<'info>,
+
+    /// The rate authority. Passed once; the CPI signs this same account.
+    #[account(
+        mut,
+        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        bump = bond.bump,
+    )]
     pub bond: Account<'info, Bond>,
+
+    #[account(
+        mut,
+        seeds = [b"period", bond.key().as_ref(), &period_index.to_le_bytes()],
+        bump = period.bump,
+        constraint = period.index == period_index @ SlbBondError::PeriodIndexMismatch,
+    )]
+    pub period: Account<'info, Period>,
 
     /// CHECK: The seeds and canonical bump pin this to the kpi PDA, including when its data is empty. Empty data at that address means no report. The handler deserializes a non-empty account as KpiReport. Any other address fails the seeds constraint before the handler.
     #[account(
@@ -31,4 +124,15 @@ pub struct CrankPeriod<'info> {
         bump,
     )]
     pub kpi_report: UncheckedAccount<'info>,
+
+    /// CHECK: Token-2022 mint. The constraint rejects every mint except
+    /// `bond.mint`, including a mint whose stored rate authority is this bond.
+    /// `UpdateRate` writes the interest-bearing extension on this account.
+    #[account(
+        mut,
+        constraint = mint.key() == bond.mint @ SlbBondError::MintMismatch,
+    )]
+    pub mint: UncheckedAccount<'info>,
+
+    pub token_program: Program<'info, Token2022>,
 }

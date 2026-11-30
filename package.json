@@ -3,7 +3,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "test": "ts-mocha -p ./tsconfig.json -t 1000000 \"tests/**/*.ts\"",
-    "verifier": "ts-node -P tsconfig.json --transpile-only services/verifier/src/cli.ts"
+    "verifier": "ts-node -P tsconfig.json --transpile-only services/verifier/src/cli.ts",
+    "keeper": "ts-node -P tsconfig.json --transpile-only services/keeper/src/cli.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "1.2.2"
