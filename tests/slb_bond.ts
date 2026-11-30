@@ -4,12 +4,17 @@ import { assert } from "chai";
 import * as fs from "fs";
 import * as path from "path";
 import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
   AccountState,
   ExtensionType,
   TOKEN_2022_PROGRAM_ID,
+  createAssociatedTokenAccountInstruction,
   createInitializeDefaultAccountStateInstruction,
   createInitializeInterestBearingMintInstruction,
   createInitializeMint2Instruction,
+  createThawAccountInstruction,
+  getAccount,
+  getAssociatedTokenAddressSync,
   getDefaultAccountState,
   getExtensionData,
   getExtensionTypes,
@@ -20,17 +25,21 @@ import {
 import {
   Keypair,
   PublicKey,
+  SYSVAR_CLOCK_PUBKEY,
   SystemProgram,
   Transaction,
 } from "@solana/web3.js";
 import { SlbBond } from "../target/types/slb_bond";
 
-// Demo coupon from the architecture doc. The program does not read an IMO
-// reduction factor; these two numbers are the init arguments.
+// Demo coupon and target from the architecture doc. The program does not read
+// an IMO reduction factor; these numbers are the init arguments.
 const DEMO_BASE_RATE_BPS = 500;
 const DEMO_STEP_UP_BPS = 25;
 const DEMO_VESSEL_IMO = new anchor.BN(1_234_567);
+const DEMO_TARGET_SCALED = new anchor.BN(5_000_000);
 const CAPACITY_UNIT_DWT = 0;
+const MINT_AMOUNT = new anchor.BN(42);
+const SECOND_MINT_AMOUNT = new anchor.BN(8);
 
 // `getMintLen` is the client of `ExtensionType::try_calculate_account_len`:
 // TLV length + Account::LEN (165) + the account-type byte, plus 2 only when
@@ -64,28 +73,55 @@ describe("slb_bond", () => {
       program.programId,
     )[0];
 
-  it("initializes a Token-2022 mint frozen by default with the bond PDA as every authority", async () => {
+  const periodPda = (bond: PublicKey, index = 0): PublicKey =>
+    PublicKey.findProgramAddressSync(
+      [
+        Buffer.from("period"),
+        bond.toBuffer(),
+        new anchor.BN(index).toArrayLike(Buffer, "le", 8),
+      ],
+      program.programId,
+    )[0];
+
+  const verifierPda = (bond: PublicKey, verifier: PublicKey): PublicKey =>
+    PublicKey.findProgramAddressSync(
+      [Buffer.from("verifier"), bond.toBuffer(), verifier.toBuffer()],
+      program.programId,
+    )[0];
+
+  const kycPda = (bond: PublicKey, investor: PublicKey): PublicKey =>
+    PublicKey.findProgramAddressSync(
+      [Buffer.from("kyc"), bond.toBuffer(), investor.toBuffer()],
+      program.programId,
+    )[0];
+
+  const investorAta = (mint: PublicKey, investor: PublicKey): PublicKey =>
+    getAssociatedTokenAddressSync(
+      mint,
+      investor,
+      false,
+      TOKEN_2022_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+
+  it("initializes the mint, period 0, and the first verifier, and reads the demo terms back", async () => {
     const bondId = 0;
+    const now = await chainUnixTime();
+    const verifier = Keypair.generate().publicKey;
+    const window = demoWindow(now, verifier);
     const bond = bondPda(bondId);
     const mint = mintPda(bond);
+    const period = periodPda(bond);
+    const verifierRecord = verifierPda(bond, verifier);
     const helperLen = getMintLen(MINT_EXTENSIONS);
 
-    await program.methods
-      .initializeBond(
-        new anchor.BN(bondId),
-        DEMO_VESSEL_IMO,
-        CAPACITY_UNIT_DWT,
-        DEMO_BASE_RATE_BPS,
-        DEMO_STEP_UP_BPS,
-      )
-      .accounts({
-        admin: admin.publicKey,
-        bond,
-        mint,
-        tokenProgram: TOKEN_2022_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
-      .rpc();
+    await sendInitialize(
+      bondId,
+      DEMO_BASE_RATE_BPS,
+      DEMO_STEP_UP_BPS,
+      CAPACITY_UNIT_DWT,
+      window,
+    );
 
     const bondAccount = await program.account.bond.fetch(bond);
     assert.ok(bondAccount.admin.equals(admin.publicKey));
@@ -96,7 +132,7 @@ describe("slb_bond", () => {
     assert.equal(bondAccount.stepUpBps, DEMO_STEP_UP_BPS);
     assert.equal(bondAccount.currentRateBps, DEMO_BASE_RATE_BPS);
     assert.equal(bondAccount.steppedUp, false);
-    assert.ok(bondAccount.nextPeriodIndex.eq(new anchor.BN(0)));
+    assert.ok(bondAccount.nextPeriodIndex.eq(new anchor.BN(1)));
 
     const info = await provider.connection.getAccountInfo(mint);
     if (info === null) {
@@ -133,6 +169,73 @@ describe("slb_bond", () => {
     assert.isNull(
       getExtensionData(ExtensionType.ConfidentialTransferMint, mintState.tlvData),
     );
+
+    const periodAccount = await program.account.period.fetch(period);
+    assert.ok(periodAccount.bond.equals(bond));
+    assert.ok(periodAccount.index.eq(new anchor.BN(0)));
+    assert.ok(periodAccount.periodStart.eq(window.start));
+    assert.ok(periodAccount.periodEnd.eq(window.end));
+    assert.ok(periodAccount.reportDeadline.eq(window.deadline));
+    assert.ok(periodAccount.targetScaled.eq(DEMO_TARGET_SCALED));
+    assert.equal(periodAccount.outcome, 0);
+    assert.equal(periodAccount.rateAfterBps, 0);
+    assert.ok(periodAccount.crankedAt.eq(new anchor.BN(0)));
+    assert.ok(periodAccount.onTimeAttainedScaled.eq(new anchor.BN(0)));
+    assert.deepEqual(Array.from(periodAccount.onTimeCommitment), new Array(32).fill(0));
+
+    const after = await chainUnixTime();
+    assert.isAbove(
+      periodAccount.reportDeadline.toNumber(),
+      after,
+      "report deadline must still be in the future",
+    );
+
+    const record = await program.account.verifierRecord.fetch(verifierRecord);
+    assert.ok(record.bond.equals(bond));
+    assert.ok(record.verifier.equals(verifier));
+    assert.equal(record.active, true);
+  });
+
+  it("rejects a period window that is empty or whose deadline precedes period end", async () => {
+    await expectWindowRejects(
+      10,
+      new anchor.BN(1_000),
+      new anchor.BN(1_000),
+      new anchor.BN(2_000),
+      "PeriodStartNotBeforeEnd",
+    );
+    await expectWindowRejects(
+      11,
+      new anchor.BN(1_500),
+      new anchor.BN(1_000),
+      new anchor.BN(2_000),
+      "PeriodStartNotBeforeEnd",
+    );
+    await expectWindowRejects(
+      12,
+      new anchor.BN(1_000),
+      new anchor.BN(2_000),
+      new anchor.BN(1_999),
+      "PeriodEndAfterDeadline",
+    );
+  });
+
+  it("accepts a report deadline equal to period end", async () => {
+    const now = await chainUnixTime();
+    const bondId = 4;
+    const verifier = Keypair.generate().publicKey;
+    const window = demoWindow(now, verifier, 150);
+    await sendInitialize(
+      bondId,
+      DEMO_BASE_RATE_BPS,
+      DEMO_STEP_UP_BPS,
+      CAPACITY_UNIT_DWT,
+      window,
+    );
+    const period = await program.account.period.fetch(periodPda(bondPda(bondId)));
+    assert.ok(period.periodEnd.eq(period.reportDeadline));
+    assert.ok(period.periodStart.lt(period.periodEnd));
+    assert.ok(period.targetScaled.eq(DEMO_TARGET_SCALED));
   });
 
   it("rejects a Token-2022 init of the same two extensions at helper-1 and helper+1", async () => {
@@ -200,6 +303,267 @@ describe("slb_bond", () => {
     );
   });
 
+  it("lets only the bond admin add and deactivate verifiers and KYC records", async () => {
+    const bondId = 5;
+    const now = await chainUnixTime();
+    const firstVerifier = Keypair.generate().publicKey;
+    await sendInitialize(
+      bondId,
+      DEMO_BASE_RATE_BPS,
+      DEMO_STEP_UP_BPS,
+      CAPACITY_UNIT_DWT,
+      demoWindow(now, firstVerifier),
+    );
+    const bond = bondPda(bondId);
+    const stranger = Keypair.generate();
+    await fund(stranger.publicKey);
+
+    const verifier = Keypair.generate().publicKey;
+    const verifierRecord = verifierPda(bond, verifier);
+    await expectUnauthorized(
+      program.methods
+        .addVerifier(new anchor.BN(bondId))
+        .accounts({
+          admin: stranger.publicKey,
+          bond,
+          verifier,
+          verifierRecord,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([stranger])
+        .rpc(),
+    );
+
+    await program.methods
+      .addVerifier(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        verifier,
+        verifierRecord,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+    let record = await program.account.verifierRecord.fetch(verifierRecord);
+    assert.equal(record.active, true);
+    assert.ok(record.verifier.equals(verifier));
+    assert.ok(record.bond.equals(bond));
+
+    await expectUnauthorized(
+      program.methods
+        .deactivateVerifier(new anchor.BN(bondId))
+        .accounts({
+          admin: stranger.publicKey,
+          bond,
+          verifier,
+          verifierRecord,
+        })
+        .signers([stranger])
+        .rpc(),
+    );
+    record = await program.account.verifierRecord.fetch(verifierRecord);
+    assert.equal(record.active, true);
+
+    await program.methods
+      .deactivateVerifier(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        verifier,
+        verifierRecord,
+      })
+      .rpc();
+    record = await program.account.verifierRecord.fetch(verifierRecord);
+    assert.equal(record.active, false);
+
+    const investor = Keypair.generate().publicKey;
+    const kyc = kycPda(bond, investor);
+    await expectUnauthorized(
+      program.methods
+        .addKyc(new anchor.BN(bondId))
+        .accounts({
+          admin: stranger.publicKey,
+          bond,
+          investor,
+          kyc,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([stranger])
+        .rpc(),
+    );
+
+    await program.methods
+      .addKyc(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        investor,
+        kyc,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+    let kycAccount = await program.account.kycRecord.fetch(kyc);
+    assert.equal(kycAccount.active, true);
+    assert.ok(kycAccount.investor.equals(investor));
+    assert.ok(kycAccount.bond.equals(bond));
+
+    await expectUnauthorized(
+      program.methods
+        .deactivateKyc(new anchor.BN(bondId))
+        .accounts({
+          admin: stranger.publicKey,
+          bond,
+          investor,
+          kyc,
+        })
+        .signers([stranger])
+        .rpc(),
+    );
+    kycAccount = await program.account.kycRecord.fetch(kyc);
+    assert.equal(kycAccount.active, true);
+
+    await program.methods
+      .deactivateKyc(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        investor,
+        kyc,
+      })
+      .rpc();
+    kycAccount = await program.account.kycRecord.fetch(kyc);
+    assert.equal(kycAccount.active, false);
+  });
+
+  it("thaws and mints only for an active KYC record, and a direct admin thaw fails", async () => {
+    const bondId = 6;
+    const now = await chainUnixTime();
+    const verifier = Keypair.generate().publicKey;
+    await sendInitialize(
+      bondId,
+      DEMO_BASE_RATE_BPS,
+      DEMO_STEP_UP_BPS,
+      CAPACITY_UNIT_DWT,
+      demoWindow(now, verifier),
+    );
+    const bond = bondPda(bondId);
+    const mint = mintPda(bond);
+
+    const outsider = Keypair.generate();
+    const outsiderAta = investorAta(mint, outsider.publicKey);
+    await provider.sendAndConfirm(
+      new Transaction().add(
+        createAssociatedTokenAccountInstruction(
+          admin.publicKey,
+          outsiderAta,
+          outsider.publicKey,
+          mint,
+          TOKEN_2022_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        ),
+      ),
+    );
+    await assertFrozenZero(outsiderAta, "after create");
+
+    try {
+      await provider.sendAndConfirm(
+        new Transaction().add(
+          createThawAccountInstruction(
+            outsiderAta,
+            mint,
+            admin.publicKey,
+            [],
+            TOKEN_2022_PROGRAM_ID,
+          ),
+        ),
+      );
+      assert.fail("Token-2022 thaw with the admin key should fail");
+    } catch (err) {
+      const text = errorText(err);
+      assert.match(
+        text,
+        /owner does not match|OwnerMismatch|custom program error: 0x4/i,
+        text,
+      );
+    }
+    await assertFrozenZero(outsiderAta, "after admin thaw");
+
+    try {
+      await mintToInvestor(bondId, outsider.publicKey, outsiderAta, MINT_AMOUNT);
+      assert.fail("mint without a KYC record should fail");
+    } catch (err) {
+      const text = errorText(err);
+      assert.match(text, /AccountNotInitialized/, text);
+    }
+    await assertFrozenZero(outsiderAta, "after mint without kyc");
+
+    const investor = Keypair.generate();
+    const investorToken = investorAta(mint, investor.publicKey);
+    const kyc = kycPda(bond, investor.publicKey);
+    await program.methods
+      .addKyc(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        investor: investor.publicKey,
+        kyc,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+
+    const stranger = Keypair.generate();
+    await fund(stranger.publicKey);
+    await expectUnauthorized(
+      mintToInvestor(
+        bondId,
+        investor.publicKey,
+        investorToken,
+        MINT_AMOUNT,
+        stranger,
+      ),
+    );
+
+    await mintToInvestor(bondId, investor.publicKey, investorToken, MINT_AMOUNT);
+    let held = await readToken(investorToken, "after first mint");
+    assert.isFalse(held.isFrozen);
+    assert.equal(held.amount, BigInt(MINT_AMOUNT.toString()));
+
+    await mintToInvestor(
+      bondId,
+      investor.publicKey,
+      investorToken,
+      SECOND_MINT_AMOUNT,
+    );
+    held = await readToken(investorToken, "after second mint");
+    assert.equal(
+      held.amount,
+      BigInt(MINT_AMOUNT.add(SECOND_MINT_AMOUNT).toString()),
+    );
+
+    await program.methods
+      .deactivateKyc(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        investor: investor.publicKey,
+        kyc,
+      })
+      .rpc();
+    try {
+      await mintToInvestor(bondId, investor.publicKey, investorToken, new anchor.BN(1));
+      assert.fail("mint with an inactive KYC record should fail");
+    } catch (err) {
+      assert.include(errorText(err), "KycNotActive", errorText(err));
+    }
+    held = await readToken(investorToken, "after deactivated kyc");
+    assert.equal(
+      held.amount,
+      BigInt(MINT_AMOUNT.add(SECOND_MINT_AMOUNT).toString()),
+    );
+
+    await assertFrozenZero(outsiderAta, "outsider at end");
+  });
+
   it("does not hard-code a MEPC reduction factor in the program", () => {
     const source = readProgramSources();
     assert.include(source, "try_calculate_account_len::<PodMint>");
@@ -208,6 +572,74 @@ describe("slb_bond", () => {
     assert.notMatch(source, /0\.489/);
   });
 
+  async function chainUnixTime(): Promise<number> {
+    const info = await provider.connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY);
+    if (info === null) {
+      throw new Error("clock sysvar missing");
+    }
+    return Number(info.data.readBigInt64LE(32));
+  }
+
+  function demoWindow(
+    now: number,
+    verifier: PublicKey,
+    deadlineOffset = 210,
+  ): {
+    start: anchor.BN;
+    end: anchor.BN;
+    deadline: anchor.BN;
+    target: anchor.BN;
+    verifier: PublicKey;
+  } {
+    return {
+      start: new anchor.BN(now),
+      end: new anchor.BN(now + 150),
+      deadline: new anchor.BN(now + deadlineOffset),
+      target: DEMO_TARGET_SCALED,
+      verifier,
+    };
+  }
+
+  async function sendInitialize(
+    bondId: number,
+    baseRateBps: number,
+    stepUpBps: number,
+    capacityUnit: number,
+    window: {
+      start: anchor.BN;
+      end: anchor.BN;
+      deadline: anchor.BN;
+      target: anchor.BN;
+      verifier: PublicKey;
+    },
+  ) {
+    const bond = bondPda(bondId);
+    const mint = mintPda(bond);
+    await program.methods
+      .initializeBond(
+        new anchor.BN(bondId),
+        DEMO_VESSEL_IMO,
+        capacityUnit,
+        window.verifier,
+        baseRateBps,
+        stepUpBps,
+        window.start,
+        window.end,
+        window.deadline,
+        window.target,
+      )
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        mint,
+        period: periodPda(bond),
+        verifierRecord: verifierPda(bond, window.verifier),
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  }
+
   async function expectInitRejects(
     bondId: number,
     baseRateBps: number,
@@ -215,29 +647,115 @@ describe("slb_bond", () => {
     capacityUnit: number,
     code: string,
   ) {
-    const bond = bondPda(bondId);
-    const mint = mintPda(bond);
+    const verifier = Keypair.generate().publicKey;
     try {
-      await program.methods
-        .initializeBond(
-          new anchor.BN(bondId),
-          DEMO_VESSEL_IMO,
-          capacityUnit,
-          baseRateBps,
-          stepUpBps,
-        )
-        .accounts({
-          admin: admin.publicKey,
-          bond,
-          mint,
-          tokenProgram: TOKEN_2022_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .rpc();
+      await sendInitialize(
+        bondId,
+        baseRateBps,
+        stepUpBps,
+        capacityUnit,
+        {
+          start: new anchor.BN(1_000),
+          end: new anchor.BN(2_000),
+          deadline: new anchor.BN(3_000),
+          target: DEMO_TARGET_SCALED,
+          verifier,
+        },
+      );
       assert.fail(`initialize_bond should have failed with ${code}`);
     } catch (err) {
       const text = errorText(err);
       assert.include(text, code, text);
+    }
+  }
+
+  async function expectWindowRejects(
+    bondId: number,
+    start: anchor.BN,
+    end: anchor.BN,
+    deadline: anchor.BN,
+    code: string,
+  ) {
+    try {
+      await sendInitialize(bondId, DEMO_BASE_RATE_BPS, DEMO_STEP_UP_BPS, CAPACITY_UNIT_DWT, {
+        start,
+        end,
+        deadline,
+        target: DEMO_TARGET_SCALED,
+        verifier: Keypair.generate().publicKey,
+      });
+      assert.fail(`initialize_bond should have failed with ${code}`);
+    } catch (err) {
+      const text = errorText(err);
+      assert.include(text, code, text);
+    }
+  }
+
+  async function mintToInvestor(
+    bondId: number,
+    investor: PublicKey,
+    tokenAccount: PublicKey,
+    amount: anchor.BN,
+    signer: Keypair | null = null,
+  ) {
+    const bond = bondPda(bondId);
+    const builder = program.methods
+      .mintToInvestor(new anchor.BN(bondId), amount)
+      .accounts({
+        admin: signer === null ? admin.publicKey : signer.publicKey,
+        bond,
+        mint: mintPda(bond),
+        investor,
+        kyc: kycPda(bond, investor),
+        investorToken: tokenAccount,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      });
+    if (signer !== null) {
+      builder.signers([signer]);
+    }
+    await builder.rpc();
+  }
+
+  async function readToken(tokenAccount: PublicKey, label: string) {
+    // Match the provider commitment. A stricter commitment than the one
+    // `sendAndConfirm` waited for can miss an account that already landed.
+    const info = await provider.connection.getAccountInfo(tokenAccount);
+    if (info === null) {
+      throw new Error(`missing token account (${label}): ${tokenAccount.toBase58()}`);
+    }
+    return getAccount(
+      provider.connection,
+      tokenAccount,
+      provider.connection.commitment,
+      TOKEN_2022_PROGRAM_ID,
+    );
+  }
+
+  async function assertFrozenZero(tokenAccount: PublicKey, label: string) {
+    const account = await readToken(tokenAccount, label);
+    assert.isTrue(account.isFrozen, "token account should stay frozen");
+    assert.equal(account.amount, 0n);
+  }
+
+  async function fund(pubkey: PublicKey) {
+    const signature = await provider.connection.requestAirdrop(pubkey, 1_000_000_000);
+    const latest = await provider.connection.getLatestBlockhash();
+    await provider.connection.confirmTransaction({
+      signature,
+      blockhash: latest.blockhash,
+      lastValidBlockHeight: latest.lastValidBlockHeight,
+    });
+  }
+
+  async function expectUnauthorized(pending: Promise<string>) {
+    try {
+      await pending;
+      assert.fail("instruction should have failed with Unauthorized");
+    } catch (err) {
+      const text = errorText(err);
+      assert.include(text, "Unauthorized", text);
     }
   }
 });
