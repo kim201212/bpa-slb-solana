@@ -6,6 +6,7 @@
   "description": "Local demo page for the shipping sustainability-linked bond.",
   "scripts": {
     "dev": "vite",
+    "preview": "vite preview",
     "lint": "tsc -p tsconfig.json --noEmit",
     "build": "tsc -p tsconfig.json --noEmit && vite build"
   },
