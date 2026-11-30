@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Stdio MCP server for the shipping SLB plugin.
 
-Stdlib only. Tool bodies are stubs: `ais_distance` is deferred, and the
-other five tools return a structured not-implemented error. Issues 5 and 6
-replace those handlers. Schemas here are the contract those issues fill in.
+Stdlib only. `compute_cii` and `get_cii_params` implement the IMO CII
+reference calculator. `thetis_lookup`, `thetis_search`, and `make_commitment`
+stay unimplemented until their issues. `ais_distance` is deferred.
 """
 
 import json
 import sys
+
+from cii import ToolInputError, compute_cii, get_cii_params
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "slb-cii"
@@ -35,7 +37,7 @@ TOOLS = [
         "description": (
             "Compute a reference attained CII from ship type, capacity, "
             "distance, and fuel lines. Regulatory fields are a reference, "
-            "not the bond KPI. Not implemented until issue 5."
+            "not the bond KPI. G5 corrections are not applied."
         ),
         "inputSchema": {
             "type": "object",
@@ -48,7 +50,16 @@ TOOLS = [
                 },
                 "capacity": {
                     "type": "number",
-                    "description": "Capacity. DWT for container and bulk.",
+                    "description": "Ship capacity. DWT, or GT for ro-ro and cruise passenger ships.",
+                },
+                "capacity_unit": {
+                    "type": "string",
+                    "enum": ["DWT", "GT"],
+                    "description": "Optional check. Must match the ship type in MEPC.352(78).",
+                },
+                "year": {
+                    "type": "integer",
+                    "description": "Calendar year for reduction factor Z (2023-2030). Omit to skip required CII and the rating.",
                 },
                 "distance_nm": {
                     "type": "number",
@@ -56,8 +67,13 @@ TOOLS = [
                 },
                 "fuels": {
                     "type": "array",
+                    "minItems": 1,
                     "items": FUEL_LINE_SCHEMA,
-                    "description": "Fuel lines of {type, tonnes}.",
+                    "description": "Fuel lines of {type, tonnes}. tonnes is a decimal string.",
+                },
+                "apply_g5": {
+                    "type": "boolean",
+                    "description": "MEPC.355(78) corrections are not implemented. true still returns the uncorrected CII and a caveat.",
                 },
             },
         },
@@ -66,7 +82,8 @@ TOOLS = [
         "name": "get_cii_params",
         "description": (
             "Return the CII coefficient rows for a ship type from "
-            "fixtures/cii/params.json. Not implemented until issue 5."
+            "fixtures/cii/params.json. Optional capacity and year select "
+            "the reference-line band and the Z factor."
         ),
         "inputSchema": {
             "type": "object",
@@ -76,6 +93,14 @@ TOOLS = [
                 "ship_type": {
                     "type": "string",
                     "description": "IMO ship type whose published rows to return.",
+                },
+                "capacity": {
+                    "type": "number",
+                    "description": "Optional capacity used to select the MEPC.353(78) size band.",
+                },
+                "year": {
+                    "type": "integer",
+                    "description": "Optional calendar year (2023-2030) whose Z factor to return.",
                 },
             },
         },
@@ -153,8 +178,6 @@ TOOLS = [
 
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
 NOT_IMPLEMENTED = {
-    "compute_cii",
-    "get_cii_params",
     "thetis_lookup",
     "thetis_search",
     "make_commitment",
@@ -227,20 +250,39 @@ def call_tool(params: dict) -> dict:
     name = params.get("name")
     if not isinstance(name, str) or name not in TOOL_NAMES:
         return tool_error("UNKNOWN_TOOL", name if isinstance(name, str) else "")
+    arguments = params.get("arguments", {})
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return tool_error("INVALID_INPUT", name, "arguments must be an object")
     if name == "ais_distance":
         return tool_error("DEFERRED", name)
     if name in NOT_IMPLEMENTED:
         return tool_error("NOT_IMPLEMENTED", name)
-    return tool_error("NOT_IMPLEMENTED", name)
+    try:
+        if name == "compute_cii":
+            payload = compute_cii(arguments)
+        elif name == "get_cii_params":
+            payload = get_cii_params(arguments)
+        else:
+            return tool_error("NOT_IMPLEMENTED", name)
+    except ToolInputError as exc:
+        return tool_error(exc.code, name, exc.message)
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}],
+        "isError": False,
+        "structuredContent": payload,
+    }
 
 
-def tool_error(code: str, tool: str) -> dict:
-    if code == "DEFERRED":
-        message = "DEFERRED"
-    elif code == "NOT_IMPLEMENTED":
-        message = "not implemented"
-    else:
-        message = code
+def tool_error(code: str, tool: str, message: str | None = None) -> dict:
+    if message is None:
+        if code == "DEFERRED":
+            message = "DEFERRED"
+        elif code == "NOT_IMPLEMENTED":
+            message = "not implemented"
+        else:
+            message = code
     payload = {"error": code, "tool": tool, "message": message}
     return {
         "content": [{"type": "text", "text": json.dumps(payload, separators=(",", ":"))}],

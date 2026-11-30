@@ -1,0 +1,331 @@
+{
+  "cf": {
+    "resolution": "MEPC.308(73)",
+    "amended_by": "MEPC.364(79)",
+    "paragraph": "2.2.1",
+    "unit": "t-CO2/t-Fuel",
+    "note": "CF is a mass ratio, so t-CO2/t-Fuel equals g-CO2/g-Fuel. MEPC.352(78) takes fuel mass in grams. Ethane 2.927 was added by MEPC.364(79); every other factor below is unchanged from MEPC.308(73).",
+    "factors": {
+      "HFO": "3.114",
+      "LFO": "3.151",
+      "MDO": "3.206",
+      "MGO": "3.206",
+      "LNG": "2.750",
+      "methanol": "1.375",
+      "LPG_propane": "3.000",
+      "LPG_butane": "3.030",
+      "ethanol": "1.913",
+      "ethane": "2.927"
+    }
+  },
+  "z": {
+    "resolution": "MEPC.338(76)",
+    "amended_by": "MEPC.400(83)",
+    "unit": "percent",
+    "formula": "(1 - Z/100) * CII_ref",
+    "by_year": {
+      "2023": "5",
+      "2024": "7",
+      "2025": "9",
+      "2026": "11",
+      "2027": "13.625",
+      "2028": "16.250",
+      "2029": "18.875",
+      "2030": "21.500"
+    }
+  },
+  "g1": "MEPC.352(78)",
+  "g5": {
+    "resolution": "MEPC.355(78)",
+    "applied": false
+  },
+  "ship_types": {
+    "bulk": {
+      "name": "Bulk carrier",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "279,000 DWT and above",
+          "min_inclusive": "279000",
+          "max_exclusive": null,
+          "reference_capacity": "279000",
+          "a": "4745",
+          "c": "0.622",
+          "exp_d": ["0.86", "0.94", "1.06", "1.18"]
+        },
+        {
+          "label": "less than 279,000 DWT",
+          "min_inclusive": null,
+          "max_exclusive": "279000",
+          "reference_capacity": null,
+          "a": "4745",
+          "c": "0.622",
+          "exp_d": ["0.86", "0.94", "1.06", "1.18"]
+        }
+      ]
+    },
+    "gas_carrier": {
+      "name": "Gas carrier",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "65,000 DWT and above",
+          "min_inclusive": "65000",
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "144050000000",
+          "a_pdf": "14405E7",
+          "c": "2.071",
+          "exp_d": ["0.81", "0.91", "1.12", "1.44"]
+        },
+        {
+          "label": "less than 65,000 DWT",
+          "min_inclusive": null,
+          "max_exclusive": "65000",
+          "reference_capacity": null,
+          "a": "8104",
+          "c": "0.639",
+          "exp_d": ["0.85", "0.95", "1.06", "1.25"]
+        }
+      ]
+    },
+    "tanker": {
+      "name": "Tanker",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "5247",
+          "c": "0.610",
+          "exp_d": ["0.82", "0.93", "1.08", "1.28"]
+        }
+      ]
+    },
+    "container": {
+      "name": "Container ship",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "1984",
+          "c": "0.489",
+          "exp_d": ["0.83", "0.94", "1.07", "1.19"]
+        }
+      ]
+    },
+    "general_cargo": {
+      "name": "General cargo ship",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "20,000 DWT and above",
+          "min_inclusive": "20000",
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "31948",
+          "c": "0.792",
+          "exp_d": ["0.83", "0.94", "1.06", "1.19"]
+        },
+        {
+          "label": "less than 20,000 DWT",
+          "min_inclusive": null,
+          "max_exclusive": "20000",
+          "reference_capacity": null,
+          "a": "588",
+          "c": "0.3885",
+          "exp_d": ["0.83", "0.94", "1.06", "1.19"]
+        }
+      ]
+    },
+    "refrigerated_cargo": {
+      "name": "Refrigerated cargo carrier",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "4600",
+          "c": "0.557",
+          "exp_d": ["0.78", "0.91", "1.07", "1.20"]
+        }
+      ]
+    },
+    "combination_carrier": {
+      "name": "Combination carrier",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "5119",
+          "c": "0.622",
+          "exp_d": ["0.87", "0.96", "1.06", "1.14"]
+        }
+      ]
+    },
+    "lng_carrier": {
+      "name": "LNG carrier",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "DWT",
+      "bands": [
+        {
+          "label": "100,000 DWT and above",
+          "min_inclusive": "100000",
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "9.827",
+          "c": "0.000",
+          "exp_d": ["0.89", "0.98", "1.06", "1.13"]
+        },
+        {
+          "label": "65,000 DWT and above, but less than 100,000 DWT",
+          "min_inclusive": "65000",
+          "max_exclusive": "100000",
+          "reference_capacity": null,
+          "a": "144790000000000",
+          "a_pdf": "14479E10",
+          "c": "2.673",
+          "exp_d": ["0.78", "0.92", "1.10", "1.37"]
+        },
+        {
+          "label": "less than 65,000 DWT",
+          "min_inclusive": null,
+          "max_exclusive": "65000",
+          "reference_capacity": "65000",
+          "a": "147790000000000",
+          "a_pdf": "14779E10",
+          "c": "2.673",
+          "exp_d": ["0.78", "0.92", "1.10", "1.37"]
+        }
+      ]
+    },
+    "roro_vehicle": {
+      "name": "Ro-ro cargo ship (vehicle carrier)",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "GT",
+      "bands": [
+        {
+          "label": "57,700 GT and above",
+          "min_inclusive": "57700",
+          "max_exclusive": null,
+          "reference_capacity": "57700",
+          "a": "3627",
+          "c": "0.590",
+          "exp_d": ["0.86", "0.94", "1.06", "1.16"]
+        },
+        {
+          "label": "30,000 GT and above, but less than 57,700 GT",
+          "min_inclusive": "30000",
+          "max_exclusive": "57700",
+          "reference_capacity": null,
+          "a": "3627",
+          "c": "0.590",
+          "exp_d": ["0.86", "0.94", "1.06", "1.16"]
+        },
+        {
+          "label": "less than 30,000 GT",
+          "min_inclusive": null,
+          "max_exclusive": "30000",
+          "reference_capacity": null,
+          "a": "330",
+          "c": "0.329",
+          "exp_d": ["0.86", "0.94", "1.06", "1.16"]
+        }
+      ]
+    },
+    "roro_cargo": {
+      "name": "Ro-ro cargo ship",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "GT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "1967",
+          "c": "0.485",
+          "exp_d": ["0.76", "0.89", "1.08", "1.27"]
+        }
+      ]
+    },
+    "roro_passenger": {
+      "name": "Ro-ro passenger ship",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "GT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "2023",
+          "c": "0.460",
+          "exp_d": ["0.76", "0.92", "1.14", "1.30"]
+        }
+      ]
+    },
+    "roro_passenger_hs": {
+      "name": "Ro-ro passenger ship, high-speed craft designed to SOLAS chapter X",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "GT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "4196",
+          "c": "0.460",
+          "exp_d": ["0.76", "0.92", "1.14", "1.30"]
+        }
+      ]
+    },
+    "cruise_passenger": {
+      "name": "Cruise passenger ship",
+      "g2": "MEPC.353(78)",
+      "g4": "MEPC.354(78)",
+      "capacity_unit": "GT",
+      "bands": [
+        {
+          "label": "all sizes",
+          "min_inclusive": null,
+          "max_exclusive": null,
+          "reference_capacity": null,
+          "a": "930",
+          "c": "0.383",
+          "exp_d": ["0.87", "0.95", "1.06", "1.16"]
+        }
+      ]
+    }
+  }
+}

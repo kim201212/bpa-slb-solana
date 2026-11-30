@@ -40,6 +40,7 @@ class PluginServerTest(unittest.TestCase):
                 self.assertEqual(tool["inputSchema"]["type"], "object")
 
     def test_stub_errors(self):
+        implemented = {"compute_cii", "get_cii_params"}
         with McpClient() as client:
             client.request(
                 "initialize",
@@ -50,7 +51,7 @@ class PluginServerTest(unittest.TestCase):
                 },
             )
             for name in EXPECTED_TOOLS:
-                if name == "ais_distance":
+                if name == "ais_distance" or name in implemented:
                     continue
                 result = client.request("tools/call", {"name": name, "arguments": {}})
                 self.assertTrue(result["isError"])
@@ -64,6 +65,110 @@ class PluginServerTest(unittest.TestCase):
             self.assertTrue(deferred["isError"])
             self.assertEqual(deferred["structuredContent"]["error"], "DEFERRED")
             self.assertEqual(deferred["structuredContent"]["tool"], "ais_distance")
+
+    def test_compute_cii_over_stdio(self):
+        # 1000 t HFO * 3.114 * 1e6 grams / (100000 DWT * 10000 nm) = 3.114.
+        # attained_scaled = 3,114,000. 2026 required CII is about 6.338, so
+        # 3.114 is below the superior boundary and the rating is A.
+        met = json.loads((ROOT / "fixtures" / "dcs" / "container-met.json").read_text(encoding="utf-8"))
+        with McpClient() as client:
+            client.request(
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "slb-test", "version": "0"},
+                },
+            )
+            listed = client.request("tools/list")
+            compute = next(tool for tool in listed["tools"] if tool["name"] == "compute_cii")
+            self.assertEqual(
+                compute["inputSchema"]["required"],
+                ["ship_type", "capacity", "distance_nm", "fuels"],
+            )
+            self.assertIn("year", compute["inputSchema"]["properties"])
+            result = client.request(
+                "tools/call",
+                {
+                    "name": "compute_cii",
+                    "arguments": {
+                        "ship_type": met["ship_type"],
+                        "capacity": met["capacity_dwt"],
+                        "distance_nm": met["distance_nm"],
+                        "year": 2026,
+                        "fuels": [
+                            {"type": row["type"], "tonnes": row["tonnes"]}
+                            for row in met["fuels"]
+                        ],
+                    },
+                },
+            )
+            self.assertFalse(result["isError"])
+            body = result["structuredContent"]
+            self.assertEqual(body["attained_scaled"], 3114000)
+            self.assertEqual(body["attained_g"], "3.114")
+            self.assertTrue(body["regulatory"]["regulatory_reference"])
+            self.assertEqual(body["regulatory"]["corrections"], "none")
+            self.assertEqual(body["regulatory"]["rating"], "A")
+            self.assertIn("MEPC.352(78)", body["method_refs"])
+            text = result["content"][0]["text"]
+            self.assertEqual(json.loads(text)["attained_scaled"], 3114000)
+
+    def test_tool_validation_errors_over_stdio(self):
+        with McpClient() as client:
+            client.request(
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "slb-test", "version": "0"},
+                },
+            )
+            missing = client.request("tools/call", {"name": "compute_cii", "arguments": {}})
+            self.assertTrue(missing["isError"])
+            self.assertEqual(missing["structuredContent"]["error"], "INVALID_INPUT")
+            self.assertIn("missing", missing["structuredContent"]["message"])
+            unknown = client.request(
+                "tools/call",
+                {
+                    "name": "compute_cii",
+                    "arguments": {
+                        "ship_type": "yacht",
+                        "capacity": 1000,
+                        "distance_nm": 100,
+                        "fuels": [{"type": "HFO", "tonnes": "1"}],
+                    },
+                },
+            )
+            self.assertTrue(unknown["isError"])
+            self.assertEqual(unknown["structuredContent"]["error"], "UNSUPPORTED_SHIP_TYPE")
+            self.assertIn("yacht", unknown["structuredContent"]["message"])
+
+    def test_get_cii_params_over_stdio(self):
+        with McpClient() as client:
+            client.request(
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "slb-test", "version": "0"},
+                },
+            )
+            result = client.request(
+                "tools/call",
+                {
+                    "name": "get_cii_params",
+                    "arguments": {"ship_type": "bulk", "capacity": 80000, "year": 2026},
+                },
+            )
+            self.assertFalse(result["isError"])
+            body = result["structuredContent"]
+            self.assertEqual(body["a"], "4745")
+            self.assertEqual(body["c"], "0.622")
+            self.assertEqual(body["z"], "11")
+            self.assertEqual(body["d_vectors"], ["0.86", "0.94", "1.06", "1.18"])
+            self.assertEqual(body["row"]["capacity_unit"], "DWT")
+            self.assertEqual(body["capacity_rule"]["reference_capacity"], "80000")
 
 
 class McpClient:
