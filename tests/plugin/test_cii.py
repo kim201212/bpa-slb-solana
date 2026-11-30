@@ -64,6 +64,46 @@ class AttainedCiiTest(unittest.TestCase):
         self.assertEqual(result["regulatory"]["corrections"], "none")
         self.assertTrue(any("MEPC.355(78)" in item for item in result["caveats"]))
 
+    def test_fixture_fuel_line_is_projected_before_the_arithmetic(self):
+        # The canonical document stores cf_tco2_per_t next to tonnes.
+        # compute_cii checks that factor and then uses {type, tonnes} only.
+        doc = load(MET_PATH)
+        result = cii.compute_cii(
+            {
+                "ship_type": doc["ship_type"],
+                "capacity": doc["capacity_dwt"],
+                "distance_nm": doc["distance_nm"],
+                "capacity_unit": "DWT",
+                "fuels": doc["fuels"],
+            }
+        )
+        self.assertEqual(result["attained_scaled"], 3114000)
+
+    def test_stated_fuel_factor_must_match_the_resolution(self):
+        with self.assertRaises(cii.ToolInputError) as caught:
+            cii.compute_cii(
+                {
+                    "ship_type": "container",
+                    "capacity": 100000,
+                    "distance_nm": 10000,
+                    "fuels": [{"type": "HFO", "tonnes": "1000", "cf_tco2_per_t": "3.000"}],
+                }
+            )
+        self.assertIn("cf_tco2_per_t", caught.exception.message)
+        self.assertEqual(caught.exception.code, "INVALID_INPUT")
+
+    def test_unknown_fuel_field_is_still_rejected(self):
+        with self.assertRaises(cii.ToolInputError) as caught:
+            cii.compute_cii(
+                {
+                    "ship_type": "container",
+                    "capacity": 100000,
+                    "distance_nm": 10000,
+                    "fuels": [{"type": "HFO", "tonnes": "1000", "note": "extra"}],
+                }
+            )
+        self.assertIn("unknown field", caught.exception.message)
+
     def test_container_miss_fixture_is_exact(self):
         # 2000 t * 3.114 = 6228 t CO2 = 6,228,000,000 g.
         # attained = 6,228,000,000 / 1,000,000,000 = 6.228.

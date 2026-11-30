@@ -358,6 +358,8 @@ describe("crank_period", () => {
     ]);
     assert.notEqual(refused.status, 0, refused.stdout);
     assert.include(refused.stderr, "has not passed report_deadline");
+    assert.include(refused.stderr, "DeadlineNotReached");
+    assert.include(refused.stderr, "6022");
     assert.include(refused.stderr, String(early.deadline));
     assert.notInclude(refused.stdout, "transaction:");
     await assertStillOpen(early, DEMO_BASE_RATE_BPS);
@@ -379,6 +381,20 @@ describe("crank_period", () => {
     assert.equal(period.outcome, OUTCOME_MISSED_ABSENT);
     assert.equal((await program.account.bond.fetch(opened.bond)).currentRateBps, STEPPED_RATE_BPS);
     assert.equal(await mintRate(opened.mint), STEPPED_RATE_BPS);
+
+    const again = runKeeper([
+      "crank",
+      "--bond",
+      opened.bond.toBase58(),
+      "--period",
+      "0",
+      "--bond-id",
+      "91",
+    ]);
+    assert.notEqual(again.status, 0, again.stdout);
+    assert.match(again.stderr, /PeriodAlreadyClosed/);
+    assert.match(again.stderr, /6023/);
+    assert.equal((await program.account.period.fetch(opened.period)).outcome, OUTCOME_MISSED_ABSENT);
   });
 
   interface Opened {

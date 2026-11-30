@@ -90,3 +90,23 @@ pub enum SlbBondError {
     #[msg("period_index is not the bond's next period")]
     NextPeriodIndexMismatch,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anchor_lang::error::ERROR_CODE_OFFSET;
+
+    #[test]
+    fn crank_error_numbers_stay_put() {
+        // The keeper CLI prints these numbers. Inserting a variant above
+        // DeadlineNotReached would renumber them.
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::DeadlineNotReached as u32),
+            6022
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::PeriodAlreadyClosed as u32),
+            6023
+        );
+    }
+}

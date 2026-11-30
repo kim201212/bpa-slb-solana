@@ -310,7 +310,7 @@ The exact helper source is linked in the verification section. This snippet is t
 
 ## Signed message and commitment
 
-One encoder, `services/verifier/src/message.ts`, imported by the CLI, the Anchor tests, and the frontend's submit buttons. The Rust program builds the same bytes. A test vector in `fixtures/cii/golden.json` locks both.
+One encoder, `services/verifier/src/message.ts`, imported by the CLI, the Anchor tests, and the frontend's submit buttons. The Rust program builds the same bytes. A test vector in `fixtures/kpi/message-vector.json` locks both. The layout is still `SLBKPI_1`, 97 bytes.
 
 ### Commitment
 
@@ -460,7 +460,7 @@ Tools:
 
 | Tool | Input | Output |
 | --- | --- | --- |
-| `compute_cii` | ship type, capacity, distance_nm, fuel lines `{type, tonnes}` | `attained_g`, `attained_scaled`, and a `regulatory` object (reference, required, rating, year, `regulatory_reference: true`, `corrections: "none"`) |
+| `compute_cii` | ship type, capacity, distance_nm, fuel lines `{type, tonnes}` and an optional `cf_tco2_per_t` that is checked against MEPC.308(73) and then projected away | `attained_g`, `attained_scaled`, and a `regulatory` object (reference, required, rating, year, `regulatory_reference: true`, `corrections: "none"`) |
 | `get_cii_params` | ship type | the rows from `fixtures/cii/params.json` |
 | `thetis_lookup` | IMO, optional `year` | one cached row (keys below). Decimal quantities are strings. `legal_kpi_source: false`. No CII field. |
 | `thetis_search` | name substring; optional `year`, `ship_type`, `limit` | `{legal_kpi_source: false, total, limit, ships, caveats}`. `ships` is the lookup row. `total` is the match count before `limit`. |
@@ -526,13 +526,19 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 | Command | Behavior |
 | --- | --- |
 | `commit --fixture <file> --salt <hex>` | print canonical JSON and commitment |
-| `sign --fixture <file> --attained-scaled <u64> --rating <A-E>` | print the 97-byte message and the signature |
-| `submit ...` | build `[ed25519 ix, submit_kpi_report]` and send |
-| `verify-local` | recompute the message and check the signature with the same pubkey, for humans; the chain does its own check |
+| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>]` | print the 97-byte message and the signature. `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set |
+| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]` | build `[ed25519 ix, submit_kpi_report]` and send |
+| `verify-local --pubkey <base58> --message <hex> --signature <hex>` | check that signature against that pubkey and that exact message. It does not rebuild the message from a fixture. A wrong pubkey, a tampered message, or any other mismatch exits non-zero. The chain does its own check |
 
-On day 2, `--attained-scaled` is typed. On day 3 it must equal `compute_cii` for that fixture; the CLI can shell out to the plugin or call the same Python function. Tests assert equality for the two container fixtures.
+`--period`, when set, replaces `period_index` on a copy of the fixture before the commitment is hashed, and writes that same index into the 97-byte message. The fixture file on disk is left as it is.
 
-`services/keeper crank --bond <pubkey> --period <index>` sends `crank_period`. It reads the deadline from the period account and exits with a clear message if the clock is not there yet.
+`capacity_unit` on a voyage file is the string `DWT` or `GT` (the bond account's field is a separate `u8`, `0` for DWT, and init rejects anything else). When the string is omitted, `capacity_dwt` means DWT and `capacity_gt` means GT. It has to match the ship type in MEPC.352(78): container and bulk use DWT. A fuel line may include `cf_tco2_per_t`. `compute_cii` projects the line to `{type, tonnes}` and refuses a factor that disagrees with MEPC.308(73).
+
+`sign` and `submit` call `compute_cii` on that projected input. With no `--attained-scaled`, the met fixture signs `3114000` and the miss fixture signs `6228000`. An override that disagrees is refused unless `--allow-mismatch` is passed. The demo does not pass that flag.
+
+`fixtures/dcs/container-miss-period-1.json` is the miss document with `period_index` 1. After a met crank on period 0 leaves the coupon at 500, an on-time submit of this file and a crank on period 1 step the coupon to 525.
+
+`services/keeper crank --bond <pubkey> --period <index> [--bond-id <u64>] [--url <rpc>] [--payer <file>] [--idl <file>]` sends `crank_period`. It reads the deadline from the period account and exits non-zero, naming program error `DeadlineNotReached` (6022), when the clock is not past it. A second crank fails with `PeriodAlreadyClosed` (6023).
 
 ## Privacy
 
@@ -587,10 +593,11 @@ plugin/
   skills/thetis-mrv-lookup/SKILL.md
 fixtures/
   cii/params.json
-  cii/golden.json
   dcs/container-met.json
   dcs/container-miss.json
+  dcs/container-miss-period-1.json
   dcs/bulk-carrier.json
+  kpi/message-vector.json
   thetis/snapshot.json
   thetis/SOURCE.md
   marinanet/mock.json

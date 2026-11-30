@@ -17,9 +17,10 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
-import { commitDocument, fixtureReport } from "./commitment";
 import { loadKeypair } from "./keypair";
+import { prepareReport } from "./report";
 import { signReport } from "./sign";
+import { readFixture } from "./voyage";
 
 export const DEFAULT_IDL = "target/idl/slb_bond.json";
 
@@ -71,7 +72,8 @@ interface SubmitClient {
 export async function submitKpiReport(options: {
   fixturePath: string;
   salt: Buffer;
-  attainedScaled: number;
+  attainedScaled?: number;
+  allowMismatch?: boolean;
   rating: number;
   bond: PublicKey;
   periodIndex?: number;
@@ -85,19 +87,23 @@ export async function submitKpiReport(options: {
       "refusing mainnet: the demo verifier key is public and must not be funded on mainnet",
     );
   }
-  const document: unknown = JSON.parse(fs.readFileSync(options.fixturePath, "utf8"));
-  const voyage = fixtureReport(document);
-  const periodIndex = options.periodIndex ?? voyage.periodIndex;
-  const { commitment } = commitDocument(document, options.salt);
+  const prepared = prepareReport({
+    document: readFixture(options.fixturePath),
+    salt: options.salt,
+    period: options.periodIndex,
+    attainedScaled: options.attainedScaled,
+    allowMismatch: options.allowMismatch ?? false,
+    rating: options.rating,
+  });
   const verifier = loadKeypair(options.keypairPath);
   const signed = signReport({
     secretKey: verifier.secretKey,
     bond: options.bond,
-    vesselImo: voyage.imo,
-    periodIndex,
-    attainedScaled: options.attainedScaled,
-    rating: options.rating,
-    dataCommitment: commitment,
+    vesselImo: prepared.imo,
+    periodIndex: prepared.periodIndex,
+    attainedScaled: prepared.attainedScaled,
+    rating: prepared.rating,
+    dataCommitment: prepared.commitment,
   });
   const ed25519 = Ed25519Program.createInstructionWithPublicKey({
     publicKey: verifier.publicKey.toBytes(),
@@ -113,7 +119,7 @@ export async function submitKpiReport(options: {
     { commitment: "confirmed", preflightCommitment: "confirmed" },
   );
   const program = new Program(idl, provider) as unknown as SubmitClient;
-  const indexLe = new BN(periodIndex).toArrayLike(Buffer, "le", 8);
+  const indexLe = new BN(prepared.periodIndex).toArrayLike(Buffer, "le", 8);
   const period = derive(program.programId, [
     Buffer.from("period"),
     options.bond.toBuffer(),
@@ -131,11 +137,11 @@ export async function submitKpiReport(options: {
   ]);
   const submitIx = await program.methods
     .submitKpiReport(
-      new BN(voyage.imo),
-      new BN(periodIndex),
-      new BN(options.attainedScaled),
-      options.rating,
-      Array.from(commitment),
+      new BN(prepared.imo),
+      new BN(prepared.periodIndex),
+      new BN(prepared.attainedScaled),
+      prepared.rating,
+      Array.from(prepared.commitment),
     )
     .accounts({
       payer: payer.publicKey,
@@ -155,18 +161,18 @@ export async function submitKpiReport(options: {
   const report = await program.account.kpiReport.fetch(kpiReport);
   assertOnTime(report, {
     verifier: verifier.publicKey,
-    attainedScaled: options.attainedScaled,
-    rating: options.rating,
-    commitment,
+    attainedScaled: prepared.attainedScaled,
+    rating: prepared.rating,
+    commitment: prepared.commitment,
     signature: signed.signature,
   });
   return {
     transaction,
     message: signed.message,
     signature: signed.signature,
-    commitment,
-    attainedScaled: options.attainedScaled,
-    rating: options.rating,
+    commitment: prepared.commitment,
+    attainedScaled: prepared.attainedScaled,
+    rating: prepared.rating,
   };
 }
 
@@ -213,7 +219,7 @@ function assertOnTime(
     throw new Error("on-time verifier does not match the signing key");
   }
   if (report.onTimeAttainedScaled.toString() !== String(expected.attainedScaled)) {
-    throw new Error("on-time attained does not match --attained-scaled");
+    throw new Error("on-time attained does not match the signed attained CII");
   }
   if (report.onTimeRating !== expected.rating) {
     throw new Error("on-time rating does not match");

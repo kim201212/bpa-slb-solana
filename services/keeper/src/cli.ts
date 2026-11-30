@@ -1,4 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
+import { formatCliError } from "../../verifier/src/cli-error";
 import { DEFAULT_IDL, crankPeriod, defaultPayerPath, defaultRpcUrl } from "./crank";
 
 const USAGE = `usage:
@@ -79,8 +80,7 @@ function parseU64(text: string, name: string): number {
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`${message}\n`);
+    process.stderr.write(`${formatCliError(err)}\n`);
     process.exit(1);
   });
 }
