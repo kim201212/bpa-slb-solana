@@ -462,12 +462,16 @@ Tools:
 | --- | --- | --- |
 | `compute_cii` | ship type, capacity, distance_nm, fuel lines `{type, tonnes}` | `attained_g`, `attained_scaled`, and a `regulatory` object (reference, required, rating, year, `regulatory_reference: true`, `corrections: "none"`) |
 | `get_cii_params` | ship type | the rows from `fixtures/cii/params.json` |
-| `thetis_lookup` | IMO, optional `year` | one cached row: fuel, CO2, time at sea, CO2/distance, transport-work intensities, verifier, reporting year, source URL, `derived_distance_nm`. `legal_kpi_source: false`. No CII field. |
-| `thetis_search` | name substring; optional `year`, `ship_type`, `limit` | `{ships, total, limit}` of the same row shape. `legal_kpi_source: false`. No CII field. |
+| `thetis_lookup` | IMO, optional `year` | one cached row (keys below). Decimal quantities are strings. `legal_kpi_source: false`. No CII field. |
+| `thetis_search` | name substring; optional `year`, `ship_type`, `limit` | `{legal_kpi_source: false, total, limit, ships, caveats}`. `ships` is the lookup row. `total` is the match count before `limit`. |
 | `make_commitment` | canonical JSON string, salt hex | commitment hex, using the rule above |
 | `ais_distance` | any | error `DEFERRED` |
 
-`tools/call` returns a JSON-RPC **result**. The tool error is not a JSON-RPC `error` object. The result is:
+`tools/call` returns a JSON-RPC **result**, never a JSON-RPC `error` object, for both success and failure. `content[0].text` is `structuredContent` encoded with `json.dumps(..., separators=(",", ":"))`.
+
+Success (`compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`) is `isError: false`. `structuredContent` is the payload. `content[0].text` is that object as compact JSON.
+
+A tool failure is:
 
 | Field | Value |
 | --- | --- |
@@ -475,23 +479,33 @@ Tools:
 | `structuredContent` | `{error, tool, message}` |
 | `content[0]` | `{"type": "text", "text": <compact JSON of that object>}` |
 
-`content[0].text` is `structuredContent` encoded with `json.dumps(..., separators=(",", ":"))`, so the keys stay in the order `error`, `tool`, `message` and there is no whitespace. Callers branch on `structuredContent.error`. `message` is not the same string for every code.
+On a failure the compact JSON keeps the keys in the order `error`, `tool`, `message`, with no whitespace. Callers branch on `structuredContent.error`. `message` is not the same string for every code.
 
-Until issues 5 and 6 replace the handlers, the five tools above the `ais_distance` row return this envelope instead of the success payloads in the table:
+`compute_cii` and `get_cii_params` are live (issue 5, GitHub #11, and the #25 follow-up). `thetis_lookup` and `thetis_search` are live (issue 6, GitHub #12). `make_commitment` is the only tool that still returns `NOT_IMPLEMENTED`, with `message` `not implemented`:
 
 ```json
-{"error":"NOT_IMPLEMENTED","tool":"compute_cii","message":"not implemented"}
+{"error":"NOT_IMPLEMENTED","tool":"make_commitment","message":"not implemented"}
 ```
 
-`error` is `NOT_IMPLEMENTED` and `message` is `not implemented`. `tool` is the tool name. `ais_distance` keeps this envelope, with `error` and `message` both `DEFERRED`:
+`ais_distance` keeps this envelope, with `error` and `message` both `DEFERRED`:
 
 ```json
 {"error":"DEFERRED","tool":"ais_distance","message":"DEFERRED"}
 ```
 
-`inputSchema.required`, in order: `compute_cii` is `ship_type`, `capacity`, `distance_nm`, `fuels`; `get_cii_params` is `ship_type`; `thetis_lookup` is `imo`; `thetis_search` is `name`; `make_commitment` is `canonical_json`, `salt_hex`. `ais_distance` has no required keys and accepts any arguments.
+`inputSchema.required`, in order: `compute_cii` is `ship_type`, `capacity`, `distance_nm`, `fuels`; `get_cii_params` is `ship_type`; `thetis_lookup` is `imo`; `thetis_search` is `name`; `make_commitment` is `canonical_json`, `salt_hex`. `ais_distance` has no required keys and accepts any arguments. Optional THETIS fields are additive: `year` (2018–2030) on both tools, and `ship_type` plus `limit` (integer 1–100, default 20) on `thetis_search`.
 
-THETIS runtime reads the JSON cache, not the XLSX. Issue 6 records the workbook vintage and the export command in `fixtures/thetis/SOURCE.md`. The public page is [THETIS-MRV emission reports](https://mrv.emsa.europa.eu/#public/emission-report). `derived_distance_nm` is total CO2 in tonnes times 1000, divided by CO2 per distance in kg per nautical mile. The workbook has no fuel-type split and no DWT or GT, so these tools do not call `compute_cii`.
+A `thetis_lookup` row, and each object in `thetis_search.ships`, has these keys: `imo`, `name`, `ship_type`, `year`, `fuel_tonnes`, `co2_tonnes`, `time_at_sea_hours`, `co2_per_distance_kg_per_nm`, `transport_work`, `derived_distance_nm`, `verifier`, `source_url`, `legal_kpi_source`, `caveats`. `transport_work` has `co2_per_mass_g_per_t_nm`, `co2_per_volume_g_per_m3_nm`, `co2_per_dwt_carried_g_per_dwt_nm`, `co2_per_pax_g_per_pax_nm`, and `co2_per_freight_g_per_t_nm`. `fuel_tonnes`, `co2_tonnes`, `time_at_sea_hours`, `co2_per_distance_kg_per_nm`, the transport-work intensities, and `derived_distance_nm` are decimal strings, or null when the workbook cell is missing or not numeric. `legal_kpi_source` is false. There is no CII, AER, or rating key.
+
+`derived_distance_nm` is total CO2 in tonnes times 1000, divided by CO2 per distance in kg per nautical mile, rounded half up to 6 decimal places, with trailing zeros removed. It is null when CO2 per distance is missing or not numeric.
+
+`caveats` is on every row. The four strings always present are `public cross-check, this source has no CII.`, `EU MRV scope is not IMO DCS. This row is not the bond KPI.`, `The workbook has no fuel-type split and no deadweight or gross tonnage, so compute_cii is not applied.`, and `derived_distance_nm is total CO2 in tonnes times 1000, divided by CO2 per distance in kg per nautical mile. It is not an IMO DCS distance.` When `derived_distance_nm` is null, a fifth sentence is `CO2 per distance is missing or not numeric, so distance was not derived.`
+
+`thetis_search` returns `{legal_kpi_source: false, total, limit, ships, caveats}`. `total` is the match count before `limit`. Its `caveats` are `public cross-check, this source has no CII.` and `EU MRV scope is not IMO DCS. These rows are not the bond KPI.`
+
+`INVALID_INPUT` names the field. Lookup of a valid IMO that is not in the cache, including the synthetic demo IMO 1234567, is `NOT_FOUND`. A search with no matches is a success (`isError: false`) with `ships: []` and `total: 0`.
+
+THETIS runtime reads the JSON cache, not the XLSX. Issue 6 records the workbook vintage and the export command in `fixtures/thetis/SOURCE.md`. The public page is [THETIS-MRV emission reports](https://mrv.emsa.europa.eu/#public/emission-report). The workbook has no fuel-type split and no DWT or GT, so these tools do not call `compute_cii`.
 
 MarinaNet: `fixtures/marinanet/mock.json` plus a paragraph in the architecture (this section). No tool in the MVP list, no socket.
 
