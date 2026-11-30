@@ -5,6 +5,7 @@
 use anchor_lang::prelude::*;
 
 use crate::error::SlbBondError;
+use crate::state::{OUTCOME_MET, OUTCOME_MISSED_ABOVE_TARGET, OUTCOME_MISSED_ABSENT};
 
 /// Reject an empty period and a deadline that falls before period end.
 pub fn require_period_window(
@@ -19,6 +20,30 @@ pub fn require_period_window(
         return err!(SlbBondError::PeriodEndAfterDeadline);
     }
     Ok(())
+}
+
+/// Crank runs only once the clock is strictly after the report deadline.
+/// At the deadline second, submit is still on-time and crank fails.
+pub fn clock_after_deadline(now: i64, report_deadline: i64) -> bool {
+    now > report_deadline
+}
+
+/// Met when an on-time report's attained CII is at or below the target.
+/// A missing on-time slot is `MissedAbsent`, including when only the late
+/// slot is filled. The caller passes `on_time_present`, never `late_present`.
+pub fn classify_on_time_report(
+    on_time_present: bool,
+    attained_scaled: u64,
+    target_scaled: u64,
+) -> u8 {
+    if !on_time_present {
+        return OUTCOME_MISSED_ABSENT;
+    }
+    if attained_scaled <= target_scaled {
+        OUTCOME_MET
+    } else {
+        OUTCOME_MISSED_ABOVE_TARGET
+    }
 }
 
 #[cfg(test)]
@@ -66,5 +91,40 @@ mod tests {
         // Keeps the match strings above tied to the enum the program returns.
         let _ = SlbBondError::PeriodStartNotBeforeEnd;
         let _ = SlbBondError::PeriodEndAfterDeadline;
+    }
+
+    #[test]
+    fn crank_fails_at_the_deadline_second_and_runs_one_second_later() {
+        assert!(!super::clock_after_deadline(1_700_000_000, 1_700_000_000));
+        assert!(!super::clock_after_deadline(1_699_999_999, 1_700_000_000));
+        assert!(super::clock_after_deadline(1_700_000_001, 1_700_000_000));
+    }
+
+    #[test]
+    fn on_time_at_or_below_target_is_met() {
+        assert_eq!(
+            super::classify_on_time_report(true, 3_114_000, 5_000_000),
+            crate::state::OUTCOME_MET
+        );
+        assert_eq!(
+            super::classify_on_time_report(true, 5_000_000, 5_000_000),
+            crate::state::OUTCOME_MET
+        );
+    }
+
+    #[test]
+    fn on_time_above_target_is_missed_above_target() {
+        assert_eq!(
+            super::classify_on_time_report(true, 6_228_000, 5_000_000),
+            crate::state::OUTCOME_MISSED_ABOVE_TARGET
+        );
+    }
+
+    #[test]
+    fn a_missing_on_time_slot_is_missed_absent() {
+        assert_eq!(
+            super::classify_on_time_report(false, 3_114_000, 5_000_000),
+            crate::state::OUTCOME_MISSED_ABSENT
+        );
     }
 }

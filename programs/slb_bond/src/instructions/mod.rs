@@ -5,4 +5,5 @@ pub mod deactivate_kyc;
 pub mod deactivate_verifier;
 pub mod initialize_bond;
 pub mod mint_to_investor;
+pub mod open_next_period;
 pub mod submit_kpi_report;

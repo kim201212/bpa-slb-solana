@@ -34,7 +34,7 @@ pub struct Bond {
     pub capacity_unit: u8,
     pub base_rate_bps: u16,
     pub step_up_bps: u16,
-    /// Starts at `base_rate_bps`. Issue 4 is what moves it.
+    /// Starts at `base_rate_bps`. `crank_period` moves it to `base + step` once.
     pub current_rate_bps: u16,
     pub stepped_up: bool,
     /// `1` after init creates period `0`. `open_next_period` advances it.

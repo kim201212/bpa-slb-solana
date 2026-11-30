@@ -6,8 +6,9 @@
 //! Admin instructions maintain the verifier registry and the KYC allowlist.
 //! `mint_to_investor` thaws and mints only for an active KYC record.
 //! `submit_kpi_report` stores a class-society report after an ed25519
-//! precompile instruction. `crank_period` pins the kpi PDA; the rate update
-//! lands in issue 4.
+//! precompile instruction. `crank_period` closes a period after its deadline
+//! and, on the first miss, steps the interest rate once. `open_next_period`
+//! opens the following window.
 
 use anchor_lang::prelude::*;
 
@@ -27,6 +28,7 @@ use instructions::deactivate_kyc::DeactivateKyc;
 use instructions::deactivate_verifier::DeactivateVerifier;
 use instructions::initialize_bond::InitializeBond;
 use instructions::mint_to_investor::MintToInvestor;
+use instructions::open_next_period::OpenNextPeriod;
 use instructions::submit_kpi_report::SubmitKpiReport;
 
 // `#[program]` re-exports these from the crate root. `#[derive(Accounts)]`
@@ -59,6 +61,10 @@ pub use instructions::initialize_bond::__cpi_client_accounts_initialize_bond;
 pub use instructions::mint_to_investor::__client_accounts_mint_to_investor;
 #[doc(hidden)]
 pub use instructions::mint_to_investor::__cpi_client_accounts_mint_to_investor;
+#[doc(hidden)]
+pub use instructions::open_next_period::__client_accounts_open_next_period;
+#[doc(hidden)]
+pub use instructions::open_next_period::__cpi_client_accounts_open_next_period;
 #[doc(hidden)]
 pub use instructions::submit_kpi_report::__client_accounts_submit_kpi_report;
 #[doc(hidden)]
@@ -156,8 +162,36 @@ pub mod slb_bond {
         )
     }
 
-    /// Pin the kpi PDA. The rate update is issue 4.
-    pub fn crank_period(ctx: Context<CrankPeriod>, period_index: u64) -> Result<()> {
-        instructions::crank_period::handler(ctx, period_index)
+    /// Close the period after `report_deadline`. Permissionless: the payer signs
+    /// and does not have to be the admin.
+    ///
+    /// On a miss, the first time, CPI `interest_bearing_mint_update_rate` to
+    /// `base_rate_bps + step_up_bps`. The bond PDA signs with seeds
+    /// `["bond", admin, bond_id_le, bump]`. Met, and every later period, leave
+    /// the mint rate unchanged.
+    pub fn crank_period(ctx: Context<CrankPeriod>, bond_id: u64, period_index: u64) -> Result<()> {
+        instructions::crank_period::handler(ctx, bond_id, period_index)
+    }
+
+    /// Create the next period. The previous period must already be cranked.
+    /// Does not change `current_rate_bps` or the mint rate.
+    pub fn open_next_period(
+        ctx: Context<OpenNextPeriod>,
+        bond_id: u64,
+        period_index: u64,
+        period_start: i64,
+        period_end: i64,
+        report_deadline: i64,
+        target_scaled: u64,
+    ) -> Result<()> {
+        instructions::open_next_period::handler(
+            ctx,
+            bond_id,
+            period_index,
+            period_start,
+            period_end,
+            report_deadline,
+            target_scaled,
+        )
     }
 }

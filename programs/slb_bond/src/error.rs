@@ -68,11 +68,25 @@ pub enum SlbBondError {
     #[msg("report revision overflow")]
     RevisionOverflow,
 
-    /// Issue 4 replaces this. The accounts struct is here so the kpi PDA
-    /// check and its CHECK comment exist before that instruction writes a rate.
-    #[msg("crank_period rate update is implemented in issue 4")]
-    CrankNotImplemented,
-
     #[msg("kpi account data is not a KpiReport")]
     KpiReportInvalid,
+
+    /// `Clock::get()` is still at or before `Period.report_deadline`.
+    /// Submit is on-time in that second. Crank runs on the next one.
+    #[msg("clock is still at or before report_deadline")]
+    DeadlineNotReached,
+
+    #[msg("period is already cranked")]
+    PeriodAlreadyClosed,
+
+    /// A different mint, even one whose rate authority is the bond PDA,
+    /// must not take the one-time step-up.
+    #[msg("mint is not the bond mint")]
+    MintMismatch,
+
+    #[msg("previous period has not been cranked")]
+    PreviousPeriodNotCranked,
+
+    #[msg("period_index is not the bond's next period")]
+    NextPeriodIndexMismatch,
 }
