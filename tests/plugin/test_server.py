@@ -182,7 +182,8 @@ class PluginServerTest(unittest.TestCase):
             self.assertEqual(body["a"], "4745")
             self.assertEqual(body["c"], "0.622")
             self.assertEqual(body["z"], "11")
-            self.assertEqual(body["d_vectors"], ["0.86", "0.94", "1.06", "1.18"])
+            self.assertEqual(body["exp_d"], ["0.86", "0.94", "1.06", "1.18"])
+            self.assertNotIn("d_vectors", body)
             self.assertEqual(body["row"]["capacity_unit"], "DWT")
             self.assertEqual(body["capacity_rule"]["reference_capacity"], "80000")
 
