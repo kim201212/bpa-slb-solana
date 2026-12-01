@@ -13,7 +13,13 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      // message.ts lives outside frontend/. tsc would resolve this package
+      // from that file's ancestors and miss frontend/node_modules. Vite
+      // already aliases the same copy into the production bundle.
+      "@solana/web3.js": ["./node_modules/@solana/web3.js"]
+    }
   },
   "include": ["src"]
 }
