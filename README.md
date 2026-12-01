@@ -16,16 +16,27 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 
 ## Layout
 
-| Path | What lands here |
+| Path | What it does |
 | --- | --- |
-| `programs/slb_bond` | Anchor program. Issue 1 is a `ping` placeholder. |
-| `services/verifier` | Attestor CLI: `commit`, `sign`, and `submit`. |
-| `services/keeper` | One-shot crank, later. |
-| `frontend` | Demo UI, later. CI already runs `lint` and `build`. |
-| `plugin` | Stdlib MCP server. Tools are stubs. |
-| `fixtures` | Synthetic inputs, later. |
-| `tests` | Anchor localnet test and plugin unit tests. |
-| `docs` | Plan, architecture, issues. |
+| `programs/slb_bond` | Anchor program. Instructions: `initialize_bond`, `add_verifier`, `deactivate_verifier`, `add_kyc`, `deactivate_kyc`, `mint_to_investor`, `submit_kpi_report`, `crank_period`, `open_next_period`. |
+| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, and `verify-local`. |
+| `services/keeper` | One-shot crank. The only command is `crank`. |
+| `frontend` | Vite + React demo. It initializes a bond on the local validator, submits a met or miss report, cranks after the Clock sysvar passes the deadline, and shows the coupon in basis points. CI runs `lint` and `build`. |
+| `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
+| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), a cached THETIS-MRV extract, the demo verifier key, a MarinaNet mock, a KPI message vector, and a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo). |
+| `tests` | Anchor localnet tests and plugin unit tests (`python3 -m unittest discover -s tests/plugin`). |
+| `docs` | Plan, architecture, issue breakdown, and toolchain pins. |
+
+## Fakes
+
+Labeled as fakes.
+
+- The verifier is a demo keypair in `fixtures/keys/`. It is a stand-in for DNV Veracity or a 한국선급 API, which are partner-only.
+- Voyage data is synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- KYC is the admin writing an allowlist account. There is no identity provider.
+- Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
+- THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
+- MarinaNet is a committed mock. AIS is a deferred tool name.
 
 ## Toolchain
 
@@ -45,3 +56,23 @@ NO_DNA=1 anchor test --validator legacy
 The program id is `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5`. The matching keypair is committed at `target/deploy/slb_bond-keypair.json` so later issues keep the same address. It is a throwaway localnet key.
 
 Resolved crate versions from `Cargo.lock` are in [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md).
+
+## Run it
+
+From the repository root:
+
+```bash
+NO_DNA=1 anchor test --validator legacy
+python3 -m unittest discover -s tests/plugin
+```
+
+The first command is the Anchor localnet suite on the pinned toolchain above. The second is the plugin unit tests, which use the Python standard library only.
+
+The frontend dev server is Vite. In `frontend/`:
+
+```bash
+npm ci
+npm run dev
+```
+
+That serves `http://127.0.0.1:5173`. Demo script: [docs/DEMO.md](docs/DEMO.md).
