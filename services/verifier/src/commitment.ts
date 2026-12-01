@@ -1,4 +1,7 @@
 import { createHash } from "crypto";
+import { canonicalJson } from "./canonical";
+
+export { canonicalJson };
 
 /** Demo salt: 32 bytes of 0xA5. Hex is display-only; the hash appends the raw bytes. */
 export const DEMO_SALT_HEX = "a5".repeat(32);
@@ -9,14 +12,6 @@ export function parseSalt(hex: string): Buffer {
     throw new Error("salt must be 32 bytes (64 hex characters)");
   }
   return Buffer.from(cleaned, "hex");
-}
-
-/**
- * UTF-8 JSON, keys sorted lexicographically at every object, separators `,`
- * and `:`, no whitespace, no trailing newline.
- */
-export function canonicalJson(value: unknown): string {
-  return canonicalize(value);
 }
 
 export function commitDocument(
@@ -49,19 +44,4 @@ function requiredInt(value: unknown, name: string): number {
     throw new Error(`fixture ${name} exceeds Number.MAX_SAFE_INTEGER`);
   }
   return value;
-}
-
-function canonicalize(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalize(item)).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
-  return `{${entries
-    .map(([key, item]) => `${JSON.stringify(key)}:${canonicalize(item)}`)
-    .join(",")}}`;
 }

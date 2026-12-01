@@ -219,6 +219,8 @@ function resolveCapacity(
   return { unit, capacity };
 }
 
+const FUEL_LINE_KEYS = new Set(["type", "tonnes", "cf_tco2_per_t"]);
+
 function projectFuels(value: unknown): FuelLine[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new Error("fixture fuels must be a non-empty list");
@@ -228,6 +230,14 @@ function projectFuels(value: unknown): FuelLine[] {
       throw new Error(`fixture fuels[${index}] must be an object`);
     }
     const fuel = row as Record<string, unknown>;
+    const extra = Object.keys(fuel)
+      .filter((key) => !FUEL_LINE_KEYS.has(key))
+      .sort();
+    if (extra.length > 0) {
+      throw new Error(
+        `fixture fuels[${index}] only accepts type, tonnes, and an optional cf_tco2_per_t; unknown field ${extra.join(", ")}.`,
+      );
+    }
     if (typeof fuel.type !== "string" || fuel.type.trim() === "") {
       throw new Error(`fixture fuels[${index}].type must be a non-empty string`);
     }

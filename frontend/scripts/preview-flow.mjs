@@ -3,12 +3,18 @@
 // Uses the system Chrome so the built bundle, not the dev server, sends the transactions.
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const previewUrl = process.env.PREVIEW_URL ?? "http://127.0.0.1:4173";
+const rpcUrl = process.env.PREVIEW_RPC ?? "http://127.0.0.1:8899";
 const debugPort = 9222;
 const shotsDir = process.env.PREVIEW_SHOTS ?? "/tmp/preview-shots";
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const ED25519_PROGRAM = "Ed25519SigVerify111111111111111111111111111";
 
 function launchChrome() {
   fs.rmSync("/tmp/chrome-preview-demo", { recursive: true, force: true });
@@ -129,6 +135,115 @@ async function waitFor(send, label, expression, timeoutMs) {
   throw new Error(`timed out waiting for ${label}\n${last}`);
 }
 
+function commitmentOf(relativeFile) {
+  const canonical = fs.readFileSync(path.join(repoRoot, relativeFile), "utf8").trim();
+  const salt = Buffer.alloc(32, 0xa5);
+  return createHash("sha256")
+    .update(Buffer.concat([Buffer.from(canonical, "utf8"), salt]))
+    .digest();
+}
+
+function decodeBase58(text) {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const bytes = [0];
+  for (const char of text) {
+    const value = alphabet.indexOf(char);
+    if (value < 0) {
+      throw new Error(`invalid base58 character ${char}`);
+    }
+    let carry = value;
+    for (let i = 0; i < bytes.length; i += 1) {
+      carry += bytes[i] * 58;
+      bytes[i] = carry & 0xff;
+      carry >>= 8;
+    }
+    while (carry > 0) {
+      bytes.push(carry & 0xff);
+      carry >>= 8;
+    }
+  }
+  for (let i = 0; text[i] === "1" && i < text.length - 1; i += 1) {
+    bytes.push(0);
+  }
+  return Buffer.from(bytes.reverse());
+}
+
+async function lastSignature(send) {
+  const signature = await evaluate(
+    send,
+    `(() => {
+      const line = [...document.querySelectorAll("p")].find((node) => node.textContent.startsWith("Last signature"));
+      const code = line?.querySelector("code");
+      return code ? code.textContent.trim() : "";
+    })()`,
+  );
+  if (typeof signature !== "string" || signature === "") {
+    throw new Error(`missing last signature\n${await bodyText(send)}`);
+  }
+  return signature;
+}
+
+async function fetchTransaction(signature) {
+  let last = "";
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getTransaction",
+        params: [signature, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
+      }),
+    });
+    const body = await response.json();
+    if (body.result) {
+      return body.result;
+    }
+    last = JSON.stringify(body.error ?? body);
+    await delay(500);
+  }
+  throw new Error(`transaction ${signature} was not confirmed: ${last}`);
+}
+
+function signedMessage(tx) {
+  const message = tx.transaction.message;
+  const keys = message.accountKeys.map((key) => (typeof key === "string" ? key : key.pubkey));
+  const ix = message.instructions.find((item) => keys[item.programIdIndex] === ED25519_PROGRAM);
+  if (!ix) {
+    throw new Error("transaction has no ed25519 instruction");
+  }
+  const data = decodeBase58(ix.data);
+  if (data.length < 16 || data[0] !== 1) {
+    throw new Error("ed25519 instruction is not a single signature");
+  }
+  const messageOffset = data.readUInt16LE(10);
+  const messageSize = data.readUInt16LE(12);
+  if (messageSize !== 97 || data.length < messageOffset + messageSize) {
+    throw new Error(`ed25519 message is ${messageSize} bytes, expected 97`);
+  }
+  const signed = data.subarray(messageOffset, messageOffset + messageSize);
+  if (signed.subarray(0, 8).toString("ascii") !== "SLBKPI_1") {
+    throw new Error("signed message is not the SLBKPI_1 layout");
+  }
+  return signed;
+}
+
+async function assertSignedCommitment(send, period, fixture) {
+  const signature = await lastSignature(send);
+  const tx = await fetchTransaction(signature);
+  const message = signedMessage(tx);
+  const gotPeriod = Number(message.readBigUInt64LE(48));
+  const got = message.subarray(65, 97);
+  const expected = commitmentOf(fixture);
+  if (gotPeriod !== period || !got.equals(expected)) {
+    throw new Error(
+      `signed period ${gotPeriod} commitment ${got.toString("hex")} does not match ${fixture} period ${period} ${expected.toString("hex")}`,
+    );
+  }
+  console.log(`signed message period ${period} matches ${fixture}`);
+}
+
 async function shot(send, name) {
   fs.mkdirSync(shotsDir, { recursive: true });
   const image = await send("Page.captureScreenshot", { format: "png" });
@@ -171,6 +286,7 @@ try {
     30_000,
   );
   console.log("submit met: on-time rating A");
+  await assertSignedCommitment(send, 0, "fixtures/dcs/container-met.json");
   await shot(send, "submit_met");
 
   await waitFor(
@@ -211,6 +327,7 @@ try {
     30_000,
   );
   console.log("submit miss: on-time rating E");
+  await assertSignedCommitment(send, 1, "fixtures/dcs/container-miss-period-1.json");
 
   await waitFor(
     send,
