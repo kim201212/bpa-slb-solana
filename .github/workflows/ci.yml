@@ -88,9 +88,7 @@ jobs:
           cache: npm
 
       - name: Install test dependencies
-        # ts-mocha 10.1.0 peers mocha through 11. A merge with main can carry
-        # mocha 12, which npm ci rejects. The locked tree still installs.
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Create the localnet payer
         run: |
