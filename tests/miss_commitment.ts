@@ -1,0 +1,42 @@
+import { assert } from "chai";
+import * as fs from "fs";
+import * as path from "path";
+import {
+  demoDataCommitment,
+  missCommitmentForPeriod,
+  missVoyage,
+} from "../frontend/src/periodCommitment";
+import { commitDocument, parseSalt } from "../services/verifier/src/commitment";
+import { MET_COMMITMENT_HEX, MISS_COMMITMENT_HEX } from "../services/verifier/src/message";
+import { canonicalJson } from "../services/verifier/src/canonical";
+
+const ROOT = path.join(__dirname, "..");
+const DEMO_SALT = "a5".repeat(32);
+
+describe("demo miss commitment", () => {
+  it("hashes the miss voyage for the requested period instead of the period-0 constant", async () => {
+    const missFile = fs.readFileSync(path.join(ROOT, "fixtures/dcs/container-miss.json"), "utf8").trim();
+    const period1File = fs
+      .readFileSync(path.join(ROOT, "fixtures/dcs/container-miss-period-1.json"), "utf8")
+      .trim();
+    assert.equal(canonicalJson(missVoyage(0)), missFile);
+    assert.equal(canonicalJson(missVoyage(1)), period1File);
+
+    const period0 = Buffer.from(await missCommitmentForPeriod(0)).toString("hex");
+    assert.equal(period0, MISS_COMMITMENT_HEX);
+
+    const expected = commitDocument(JSON.parse(period1File) as unknown, parseSalt(DEMO_SALT));
+    const period1 = Buffer.from(await missCommitmentForPeriod(1)).toString("hex");
+    assert.equal(period1, expected.commitment.toString("hex"));
+    assert.notEqual(period1, MISS_COMMITMENT_HEX);
+
+    assert.equal(Buffer.from(await demoDataCommitment("miss", 1)).toString("hex"), period1);
+    assert.equal(Buffer.from(await demoDataCommitment("met", 0)).toString("hex"), MET_COMMITMENT_HEX);
+  });
+
+  it("signs the miss button with the current on-chain period", () => {
+    const source = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
+    assert.match(source, /demoDataCommitment\(kind, view\.periodIndex\)/);
+    assert.notInclude(source, "MISS_COMMITMENT");
+  });
+});

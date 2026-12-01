@@ -271,6 +271,28 @@ describe("verifier CLI failure paths and validation", () => {
     assert.notEqual(fuel.status, 0);
     assert.match(fuel.stderr, /tonnes must be a decimal string/);
 
+    const noted = writeVoyage({
+      fuels: [{ cf_tco2_per_t: "3.114", note: "extra", tonnes: "1000", type: "HFO" }],
+    });
+    const unknown = run(signArgs({ fixture: noted }));
+    assert.equal(unknown.status, 1);
+    assert.match(
+      unknown.stderr,
+      /fuels\[0\] only accepts type, tonnes, and an optional cf_tco2_per_t; unknown field note\./,
+    );
+    assert.equal(unknown.stdout, "");
+
+    const committed = run(["commit", "--fixture", noted, "--salt", DEMO_SALT]);
+    assert.equal(committed.status, 1);
+    assert.match(committed.stderr, /unknown field note/);
+
+    const both = writeVoyage({
+      fuels: [{ note: "x", source: "log", tonnes: "1000", type: "HFO" }],
+    });
+    const extras = run(signArgs({ fixture: both }));
+    assert.equal(extras.status, 1);
+    assert.match(extras.stderr, /unknown field note, source\./);
+
     const wrongCf = writeVoyage({
       fuels: [{ cf_tco2_per_t: "3.000", tonnes: "1000", type: "HFO" }],
     });

@@ -85,7 +85,7 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
     ]);
     assert.notEqual(result.status, 0, result.stdout);
     assert.notMatch(result.stdout, /transaction:/);
-    assert.match(result.stderr, /AccountNotInitialized|ConstraintSeeds|error/i, result.stderr);
+    assert.match(result.stderr, /AccountNotInitialized|ConstraintSeeds/i, result.stderr);
     const kpi = await provider.connection.getAccountInfo(opened.kpi);
     assert.equal(kpi, null);
   });

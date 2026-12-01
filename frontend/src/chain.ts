@@ -27,13 +27,12 @@ import {
 } from "@solana/web3.js";
 import {
   MET_ATTAINED_SCALED,
-  MET_COMMITMENT,
   MET_RATING,
   MISS_ATTAINED_SCALED,
-  MISS_COMMITMENT,
   MISS_RATING,
   encodeKpiMessage,
 } from "../../services/verifier/src/message";
+import { demoDataCommitment } from "./periodCommitment";
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
@@ -327,7 +326,7 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
   const view = await requireDemo(connection);
   const attained = kind === "met" ? MET_ATTAINED_SCALED : MISS_ATTAINED_SCALED;
   const rating = kind === "met" ? MET_RATING : MISS_RATING;
-  const commitment = kind === "met" ? MET_COMMITMENT : MISS_COMMITMENT;
+  const commitment = await demoDataCommitment(kind, view.periodIndex);
   const bond = new PublicKey(view.bond);
   const verifier = demoVerifier();
   const message = encodeKpiMessage({
