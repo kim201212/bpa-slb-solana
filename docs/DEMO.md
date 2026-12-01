@@ -44,7 +44,7 @@ npm run demo -- --period-secs 10 --report-window-secs 5
 
 Each step prints one `demo:` line. A mismatch prints the reason on stderr and exits `1`. The runner then stops the validator it started.
 
-The command binds localhost only. It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on every Solana CLI call, so the Solana CLI config's cluster is unused.
+It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on every Solana CLI call, so the Solana CLI config's cluster is unused. `--bind-address 127.0.0.1` does not cover the faucet: Agave binds that socket on `0.0.0.0`.
 
 ## What it checks
 

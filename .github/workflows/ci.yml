@@ -112,8 +112,8 @@ jobs:
 
       - name: Demo fast path
         # Issue 38. Same stock validator, 10s periods and 5s report windows.
-        # Ports sit above 18999 so this step does not share 8899 with the
-        # validator anchor test just stopped.
+        # RPC is 18999. The faucet, gossip, and dynamic range sit above it,
+        # so this step does not share 8899 with the validator anchor test just stopped.
         run: npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
 
       - name: Cache cargo-audit

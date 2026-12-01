@@ -350,10 +350,16 @@ function stopValidator(): Promise<void> {
   return stopping;
 }
 
+// A signal death leaves exitCode null and sets signalCode. Watching exitCode
+// alone treats that child as still alive and burns both stop waits.
+function childHasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 async function stopValidatorOnce(): Promise<void> {
   const child = validator;
   validator = null;
-  if (child !== null && child.pid !== undefined && child.exitCode === null) {
+  if (child !== null && child.pid !== undefined && !childHasExited(child)) {
     try {
       process.kill(-child.pid, "SIGTERM");
     } catch {
@@ -364,17 +370,17 @@ async function stopValidatorOnce(): Promise<void> {
       }
     }
     const started = Date.now();
-    while (child.exitCode === null && Date.now() - started < 5_000) {
+    while (!childHasExited(child) && Date.now() - started < 5_000) {
       await sleep(100);
     }
-    if (child.exitCode === null && child.pid !== undefined) {
+    if (!childHasExited(child) && child.pid !== undefined) {
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {
         // already gone
       }
       const killed = Date.now();
-      while (child.exitCode === null && Date.now() - killed < 2_000) {
+      while (!childHasExited(child) && Date.now() - killed < 2_000) {
         await sleep(50);
       }
     }
