@@ -1,0 +1,965 @@
+// One-command localnet run of the PLAN.md demo script.
+//
+// Starts a clean Solana CLI 4.1.2 solana-test-validator, deploys the built
+// program, and drives initialize / allowlist / mint with the Anchor client.
+// The met and miss reports go through the verifier CLI. Both cranks go
+// through the keeper CLI. No new instruction or account.
+
+import { spawn, spawnSync, type ChildProcess } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+import { AnchorProvider, BN, Idl, Program, Wallet } from "@anchor-lang/core";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
+  createAssociatedTokenAccount,
+  getAccount,
+  getAssociatedTokenAddressSync,
+  getInterestBearingMintConfigState,
+  unpackMint,
+} from "@solana/spl-token";
+import {
+  Connection,
+  Keypair,
+  PublicKey,
+  SYSVAR_CLOCK_PUBKEY,
+  SystemProgram,
+} from "@solana/web3.js";
+import { DEMO_SALT_HEX } from "../services/verifier/src/commitment";
+import { loadKeypair } from "../services/verifier/src/keypair";
+import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../services/verifier/src/message";
+
+const ROOT = path.resolve(__dirname, "..");
+const PROGRAM_ID = new PublicKey("6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5");
+const EXPECTED_SOLANA = "4.1.2";
+const BOND_ID = 0;
+const VESSEL_IMO = 1_234_567;
+const CAPACITY_UNIT_DWT = 0;
+const TARGET_SCALED = 5_000_000;
+const BASE_RATE_BPS = 500;
+const STEP_UP_BPS = 25;
+const STEPPED_RATE_BPS = BASE_RATE_BPS + STEP_UP_BPS;
+const MINT_AMOUNT = 1_000;
+const OUTCOME_MET = 1;
+const OUTCOME_MISSED_ABOVE_TARGET = 3;
+const DEFAULT_PERIOD_SECS = 150;
+const DEFAULT_REPORT_WINDOW_SECS = 60;
+const DEFAULT_RPC_PORT = 8899;
+const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
+const VERIFIER_KEYPAIR = "fixtures/keys/verifier.json";
+const MET_FIXTURE = "fixtures/dcs/container-met.json";
+const MISS_FIXTURE = "fixtures/dcs/container-miss-period-1.json";
+const PROGRAM_SO = "target/deploy/slb_bond.so";
+const PROGRAM_KEYPAIR = "target/deploy/slb_bond-keypair.json";
+const IDL_PATH = "target/idl/slb_bond.json";
+
+const USAGE = `usage:
+  npm run demo -- [--period-secs <seconds>] [--report-window-secs <seconds>] [--rpc-port <port>]
+
+Defaults: --period-secs ${DEFAULT_PERIOD_SECS} --report-window-secs ${DEFAULT_REPORT_WINDOW_SECS} --rpc-port ${DEFAULT_RPC_PORT}.
+period-secs is period_end - period_start (minimum 1).
+report-window-secs is report_deadline - period_end (minimum 0).
+`;
+
+interface Args {
+  periodSecs: number;
+  reportWindowSecs: number;
+  rpcPort: number;
+}
+
+interface Session {
+  url: string;
+  payer: Keypair;
+  payerPath: string;
+  connection: Connection;
+  provider: AnchorProvider;
+}
+
+interface MethodBuilder {
+  accounts: (accounts: Record<string, PublicKey>) => {
+    rpc: () => Promise<string>;
+  };
+}
+
+interface BondAccount {
+  currentRateBps: number;
+  baseRateBps: number;
+  stepUpBps: number;
+  steppedUp: boolean;
+  mint: PublicKey;
+}
+
+interface PeriodAccount {
+  outcome: number;
+  targetScaled: { toString(): string };
+  reportDeadline: { toNumber(): number };
+}
+
+interface DemoProgram {
+  programId: PublicKey;
+  methods: {
+    initializeBond: (
+      bondId: BN,
+      vesselImo: BN,
+      capacityUnit: number,
+      verifier: PublicKey,
+      baseRateBps: number,
+      stepUpBps: number,
+      periodStart: BN,
+      periodEnd: BN,
+      reportDeadline: BN,
+      targetScaled: BN,
+    ) => MethodBuilder;
+    addKyc: (bondId: BN) => MethodBuilder;
+    mintToInvestor: (bondId: BN, amount: BN) => MethodBuilder;
+    openNextPeriod: (
+      bondId: BN,
+      periodIndex: BN,
+      periodStart: BN,
+      periodEnd: BN,
+      reportDeadline: BN,
+      targetScaled: BN,
+    ) => MethodBuilder;
+  };
+  account: {
+    bond: { fetch: (address: PublicKey) => Promise<BondAccount> };
+    period: { fetch: (address: PublicKey) => Promise<PeriodAccount> };
+  };
+}
+
+class DemoFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DemoFailure";
+  }
+}
+
+interface Window {
+  start: number;
+  end: number;
+  deadline: number;
+}
+
+let validator: ChildProcess | null = null;
+let validatorDied: string | null = null;
+let logFd: number | null = null;
+let stopping: Promise<void> | null = null;
+
+function log(message: string): void {
+  fs.writeSync(1, `demo: ${message}\n`);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseArgs(argv: string[]): Args {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(USAGE);
+    process.exit(0);
+  }
+  const flags = new Set(["period-secs", "report-window-secs", "rpc-port"]);
+  const values: Record<string, string> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (!token.startsWith("--") || token.length < 3) {
+      throw new DemoFailure(`unexpected argument ${token}\n${USAGE}`);
+    }
+    const body = token.slice(2);
+    const eq = body.indexOf("=");
+    const name = eq === -1 ? body : body.slice(0, eq);
+    if (!flags.has(name)) {
+      throw new DemoFailure(`unknown flag --${name}\n${USAGE}`);
+    }
+    if (values[name] !== undefined) {
+      throw new DemoFailure(`duplicate flag --${name}`);
+    }
+    if (eq !== -1) {
+      values[name] = body.slice(eq + 1);
+      continue;
+    }
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith("--")) {
+      throw new DemoFailure(`missing value for --${name}`);
+    }
+    values[name] = value;
+    i += 1;
+  }
+  return {
+    periodSecs: parseIntInRange(
+      values["period-secs"] ?? String(DEFAULT_PERIOD_SECS),
+      "period-secs",
+      1,
+      86_400,
+    ),
+    reportWindowSecs: parseIntInRange(
+      values["report-window-secs"] ?? String(DEFAULT_REPORT_WINDOW_SECS),
+      "report-window-secs",
+      0,
+      86_400,
+    ),
+    rpcPort: parseIntInRange(values["rpc-port"] ?? String(DEFAULT_RPC_PORT), "rpc-port", 1024, 65_000),
+  };
+}
+
+function parseIntInRange(text: string, name: string, min: number, max: number): number {
+  if (!/^[0-9]+$/.test(text)) {
+    throw new DemoFailure(`${name} must be an integer`);
+  }
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new DemoFailure(`${name} must be from ${min} through ${max}`);
+  }
+  return value;
+}
+
+function run(command: string, args: string[]): { stdout: string; stderr: string } {
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: process.env,
+  });
+  const stdout = result.stdout ?? "";
+  const stderr = result.stderr ?? "";
+  if (result.error) {
+    throw new DemoFailure(`cannot run ${command}: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new DemoFailure(`${command} exited ${result.status ?? "null"}\n${stderr}${stdout}`.trim());
+  }
+  return { stdout, stderr };
+}
+
+function assertSolana412(): void {
+  for (const command of ["solana", "solana-test-validator"]) {
+    const result = spawnSync(command, ["--version"], { encoding: "utf8" });
+    const text = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+    if (result.status !== 0 || !text.includes(EXPECTED_SOLANA)) {
+      throw new DemoFailure(
+        `need Solana CLI ${EXPECTED_SOLANA} on PATH (got ${command}: ${text || "not found"}). ` +
+          "This demo uses that release's solana-test-validator, not surfpool.",
+      );
+    }
+  }
+}
+
+function ensureArtifacts(): void {
+  const missing = [PROGRAM_SO, PROGRAM_KEYPAIR, IDL_PATH].filter(
+    (file) => !fs.existsSync(path.join(ROOT, file)),
+  );
+  if (missing.length === 0) {
+    return;
+  }
+  log(`building program; missing ${missing.join(", ")}`);
+  run("anchor", ["build"]);
+}
+
+function rpcUrl(port: number): string {
+  return `http://127.0.0.1:${port}`;
+}
+
+async function assertPortFree(url: string): Promise<void> {
+  try {
+    const response = await fetch(`${url}/health`);
+    if (response) {
+      throw new DemoFailure(
+        `${url} is already serving. Stop that solana-test-validator, or pass --rpc-port.`,
+      );
+    }
+  } catch (err) {
+    if (err instanceof DemoFailure) {
+      throw err;
+    }
+  }
+}
+
+function validatorLogPath(): string {
+  return path.join(ROOT, "target", "demo-validator.log");
+}
+
+function tailLog(): string {
+  try {
+    const lines = fs.readFileSync(validatorLogPath(), "utf8").trim().split("\n");
+    return lines.slice(-30).join("\n");
+  } catch {
+    return "";
+  }
+}
+
+async function startValidator(args: Args, payer: Keypair): Promise<void> {
+  const url = rpcUrl(args.rpcPort);
+  await assertPortFree(url);
+  fs.mkdirSync(path.join(ROOT, "target"), { recursive: true });
+  const ledger = path.join(ROOT, "target", "demo-ledger");
+  logFd = fs.openSync(validatorLogPath(), "w");
+  const rpc = args.rpcPort;
+  validatorDied = null;
+  validator = spawn(
+    "solana-test-validator",
+    [
+      "--reset",
+      "--quiet",
+      "--ledger",
+      ledger,
+      "--bind-address",
+      "127.0.0.1",
+      "--rpc-port",
+      String(rpc),
+      "--faucet-port",
+      String(rpc + 101),
+      "--gossip-port",
+      String(rpc + 102),
+      "--dynamic-port-range",
+      `${rpc + 110}-${rpc + 180}`,
+      "--mint",
+      payer.publicKey.toBase58(),
+      "--limit-ledger-size",
+      "10000",
+    ],
+    { cwd: ROOT, detached: true, stdio: ["ignore", logFd, logFd] },
+  );
+  validator.on("exit", (code, signal) => {
+    if (!validatorDied) {
+      validatorDied = `solana-test-validator exited code=${code} signal=${signal}`;
+    }
+  });
+  const started = Date.now();
+  while (Date.now() - started < 60_000) {
+    if (validatorDied) {
+      throw new DemoFailure(`${validatorDied}\n${tailLog()}`);
+    }
+    try {
+      const response = await fetch(`${url}/health`);
+      if (response.ok) {
+        log(`validator ready ${url} (solana-test-validator ${EXPECTED_SOLANA})`);
+        return;
+      }
+    } catch {
+      // still booting
+    }
+    await sleep(250);
+  }
+  throw new DemoFailure(`validator did not become healthy at ${url}\n${tailLog()}`);
+}
+
+function stopValidator(): Promise<void> {
+  if (stopping !== null) {
+    return stopping;
+  }
+  stopping = stopValidatorOnce();
+  return stopping;
+}
+
+async function stopValidatorOnce(): Promise<void> {
+  const child = validator;
+  validator = null;
+  if (child !== null && child.pid !== undefined && child.exitCode === null) {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // already gone
+      }
+    }
+    const started = Date.now();
+    while (child.exitCode === null && Date.now() - started < 5_000) {
+      await sleep(100);
+    }
+    if (child.exitCode === null && child.pid !== undefined) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+      const killed = Date.now();
+      while (child.exitCode === null && Date.now() - killed < 2_000) {
+        await sleep(50);
+      }
+    }
+    child.unref();
+  }
+  if (logFd !== null) {
+    try {
+      fs.closeSync(logFd);
+    } catch {
+      // already closed
+    }
+    logFd = null;
+  }
+}
+
+async function waitForSlot(connection: Connection): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < 30_000) {
+    if (validatorDied) {
+      throw new DemoFailure(`${validatorDied}\n${tailLog()}`);
+    }
+    try {
+      const slot = await connection.getSlot("confirmed");
+      if (slot > 0) {
+        return;
+      }
+    } catch {
+      // RPC is up and still finishing genesis
+    }
+    await sleep(200);
+  }
+  throw new DemoFailure(`validator produced no confirmed slot\n${tailLog()}`);
+}
+
+async function clockUnixTime(connection: Connection): Promise<number> {
+  const info = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY, "confirmed");
+  if (info === null) {
+    throw new DemoFailure("clock sysvar missing");
+  }
+  return Number(info.data.readBigInt64LE(CLOCK_UNIX_TIMESTAMP_OFFSET));
+}
+
+async function waitUntilClockAfter(connection: Connection, deadline: number): Promise<number> {
+  const started = Date.now();
+  const now = await clockUnixTime(connection);
+  const limit = started + Math.max(30_000, (deadline - now + 45) * 1000);
+  for (;;) {
+    if (validatorDied) {
+      throw new DemoFailure(`${validatorDied}\n${tailLog()}`);
+    }
+    const clock = await clockUnixTime(connection);
+    if (clock > deadline) {
+      return clock;
+    }
+    if (Date.now() > limit) {
+      throw new DemoFailure(
+        `clock stayed at ${clock}; report_deadline is ${deadline} (waited ${Date.now() - started} ms)`,
+      );
+    }
+    await sleep(250);
+  }
+}
+
+function windowFrom(now: number, args: Args): Window {
+  const start = now;
+  const end = now + args.periodSecs;
+  return { start, end, deadline: end + args.reportWindowSecs };
+}
+
+function requireFuture(now: number, deadline: number): void {
+  if (now >= deadline) {
+    throw new DemoFailure(
+      `report deadline ${deadline} is not ahead of clock ${now}. Use a larger --period-secs or --report-window-secs.`,
+    );
+  }
+}
+
+async function mintCurrentRate(connection: Connection, mint: PublicKey): Promise<number> {
+  const info = await connection.getAccountInfo(mint, "confirmed");
+  if (info === null) {
+    throw new DemoFailure("mint account missing");
+  }
+  const state = unpackMint(mint, info, TOKEN_2022_PROGRAM_ID);
+  const interest = getInterestBearingMintConfigState(state);
+  if (interest === null) {
+    throw new DemoFailure("InterestBearingConfig extension missing");
+  }
+  return interest.currentRate;
+}
+
+function pda(programId: PublicKey, seeds: Buffer[]): PublicKey {
+  return PublicKey.findProgramAddressSync(seeds, programId)[0];
+}
+
+function leU64(value: number): Buffer {
+  return new BN(value).toArrayLike(Buffer, "le", 8);
+}
+
+function bondAddress(programId: PublicKey, admin: PublicKey): PublicKey {
+  return pda(programId, [Buffer.from("bond"), admin.toBuffer(), leU64(BOND_ID)]);
+}
+
+function mintAddress(programId: PublicKey, bond: PublicKey): PublicKey {
+  return pda(programId, [Buffer.from("mint"), bond.toBuffer()]);
+}
+
+function periodAddress(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return pda(programId, [Buffer.from("period"), bond.toBuffer(), leU64(index)]);
+}
+
+function verifierAddress(programId: PublicKey, bond: PublicKey, verifier: PublicKey): PublicKey {
+  return pda(programId, [Buffer.from("verifier"), bond.toBuffer(), verifier.toBuffer()]);
+}
+
+function kycAddress(programId: PublicKey, bond: PublicKey, investor: PublicKey): PublicKey {
+  return pda(programId, [Buffer.from("kyc"), bond.toBuffer(), investor.toBuffer()]);
+}
+
+function investorAta(mint: PublicKey, investor: PublicKey): PublicKey {
+  return getAssociatedTokenAddressSync(
+    mint,
+    investor,
+    false,
+    TOKEN_2022_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+}
+
+function errorText(err: unknown): string {
+  if (!(err instanceof Error)) {
+    return String(err);
+  }
+  const logs = (err as Error & { logs?: string[] }).logs;
+  if (logs === undefined || logs.length === 0) {
+    return err.message;
+  }
+  return `${err.message}\n${logs.join("\n")}`;
+}
+
+function loadProgram(session: Session): DemoProgram {
+  const idl = JSON.parse(fs.readFileSync(path.join(ROOT, IDL_PATH), "utf8")) as Idl & {
+    address?: string;
+  };
+  if (idl.address !== PROGRAM_ID.toBase58()) {
+    throw new DemoFailure(`IDL address ${idl.address} is not ${PROGRAM_ID.toBase58()}`);
+  }
+  return new Program(idl, session.provider) as unknown as DemoProgram;
+}
+
+async function deploy(session: Session): Promise<void> {
+  const programKey = loadKeypair(path.join(ROOT, PROGRAM_KEYPAIR));
+  if (!programKey.publicKey.equals(PROGRAM_ID)) {
+    throw new DemoFailure(
+      `program keypair ${programKey.publicKey.toBase58()} is not ${PROGRAM_ID.toBase58()}`,
+    );
+  }
+  const deployed = run("solana", [
+    "program",
+    "deploy",
+    path.join(ROOT, PROGRAM_SO),
+    "--url",
+    session.url,
+    "--keypair",
+    session.payerPath,
+    "--fee-payer",
+    session.payerPath,
+    "--upgrade-authority",
+    session.payerPath,
+    "--program-id",
+    path.join(ROOT, PROGRAM_KEYPAIR),
+    "--use-rpc",
+    "--commitment",
+    "confirmed",
+  ]);
+  if (!deployed.stdout.includes(PROGRAM_ID.toBase58())) {
+    throw new DemoFailure(`deploy did not report ${PROGRAM_ID.toBase58()}\n${deployed.stdout}`);
+  }
+  const started = Date.now();
+  let info = await session.connection.getAccountInfo(PROGRAM_ID, "confirmed");
+  while ((info === null || !info.executable) && Date.now() - started < 20_000) {
+    await sleep(250);
+    info = await session.connection.getAccountInfo(PROGRAM_ID, "confirmed");
+  }
+  if (info === null || !info.executable || info.data.length < 36 || info.data.readUInt32LE(0) !== 2) {
+    throw new DemoFailure(
+      `program account is not an upgradeable program after deploy\n${deployed.stdout}`,
+    );
+  }
+  const programData = new PublicKey(info.data.subarray(4, 36));
+  const elf = await session.connection.getAccountInfo(programData, "confirmed");
+  if (elf === null || elf.data.length < 45) {
+    throw new DemoFailure("programdata account missing after deploy");
+  }
+  // A program deployed in this slot is not executable until the next one.
+  const deployedSlot = await session.connection.getSlot("confirmed");
+  let slot = deployedSlot;
+  while (slot <= deployedSlot && Date.now() - started < 30_000) {
+    await sleep(200);
+    slot = await session.connection.getSlot("confirmed");
+  }
+  if (slot <= deployedSlot) {
+    throw new DemoFailure(`slot stayed at ${slot} after deploy in slot ${deployedSlot}`);
+  }
+  log(`deployed ${PROGRAM_ID.toBase58()}`);
+}
+
+function runCli(script: string, args: string[], session: Session): { stdout: string; stderr: string } {
+  const tsNode = path.join(ROOT, "node_modules", ".bin", "ts-node");
+  const result = spawnSync(
+    tsNode,
+    ["-P", "tsconfig.json", "--transpile-only", script, ...args],
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ANCHOR_PROVIDER_URL: session.url,
+        ANCHOR_WALLET: session.payerPath,
+      },
+    },
+  );
+  const stdout = result.stdout ?? "";
+  const stderr = result.stderr ?? "";
+  if (result.error) {
+    throw new DemoFailure(`cannot run ${script}: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new DemoFailure(`${path.basename(script)} exited ${result.status}\n${stderr}${stdout}`.trim());
+  }
+  return { stdout, stderr };
+}
+
+function submitReport(session: Session, fixture: string, rating: string, attained: number): void {
+  const sent = runCli(
+    "services/verifier/src/cli.ts",
+    [
+      "submit",
+      "--fixture",
+      fixture,
+      "--salt",
+      DEMO_SALT_HEX,
+      "--rating",
+      rating,
+      "--bond",
+      bondAddress(PROGRAM_ID, session.payer.publicKey).toBase58(),
+      "--keypair",
+      VERIFIER_KEYPAIR,
+      "--url",
+      session.url,
+      "--payer",
+      session.payerPath,
+      "--idl",
+      IDL_PATH,
+    ],
+    session,
+  );
+  const line = sent.stdout.match(/on_time_attained_scaled: (\d+)/);
+  if (line === null || Number(line[1]) !== attained) {
+    throw new DemoFailure(
+      `verifier reported attained ${line?.[1] ?? "none"}, expected ${attained}\n${sent.stdout}`,
+    );
+  }
+  log(`submitted ${fixture} attained=${attained} rating=${rating}`);
+}
+
+function crank(session: Session, bond: PublicKey, period: number, outcome: number, rate: number): void {
+  const sent = runCli(
+    "services/keeper/src/cli.ts",
+    [
+      "crank",
+      "--bond",
+      bond.toBase58(),
+      "--period",
+      String(period),
+      "--bond-id",
+      String(BOND_ID),
+      "--url",
+      session.url,
+      "--payer",
+      session.payerPath,
+      "--idl",
+      IDL_PATH,
+    ],
+    session,
+  );
+  const outcomeLine = sent.stdout.match(/outcome: (\d+)/);
+  const rateLine = sent.stdout.match(/current_rate_bps: (\d+)/);
+  if (outcomeLine === null || Number(outcomeLine[1]) !== outcome) {
+    throw new DemoFailure(`keeper outcome ${outcomeLine?.[1] ?? "none"}, expected ${outcome}\n${sent.stdout}`);
+  }
+  if (rateLine === null || Number(rateLine[1]) !== rate) {
+    throw new DemoFailure(`keeper rate ${rateLine?.[1] ?? "none"}, expected ${rate}\n${sent.stdout}`);
+  }
+}
+
+const OUTCOME_NAME: Record<number, string> = {
+  1: "Met",
+  3: "MissedAboveTarget",
+};
+
+async function assertRates(
+  session: Session,
+  program: DemoProgram,
+  bond: PublicKey,
+  mint: PublicKey,
+  period: PublicKey,
+  periodIndex: number,
+  outcome: number,
+  rate: number,
+  steppedUp: boolean,
+): Promise<void> {
+  const bondAccount = await program.account.bond.fetch(bond);
+  const periodAccount = await program.account.period.fetch(period);
+  const mintRate = await mintCurrentRate(session.connection, mint);
+  if (periodAccount.outcome !== outcome) {
+    throw new DemoFailure(`period outcome ${periodAccount.outcome}, expected ${outcome} (${OUTCOME_NAME[outcome]})`);
+  }
+  if (bondAccount.currentRateBps !== rate) {
+    throw new DemoFailure(`Bond.current_rate_bps ${bondAccount.currentRateBps}, expected ${rate}`);
+  }
+  if (mintRate !== rate) {
+    throw new DemoFailure(`mint current_rate ${mintRate}, expected ${rate}`);
+  }
+  if (bondAccount.steppedUp !== steppedUp) {
+    throw new DemoFailure(`Bond.stepped_up ${bondAccount.steppedUp}, expected ${steppedUp}`);
+  }
+  log(
+    `cranked period ${periodIndex} outcome=${OUTCOME_NAME[outcome]} ` +
+      `current_rate_bps=${bondAccount.currentRateBps} mint_current_rate=${mintRate}`,
+  );
+}
+
+async function runDemo(session: Session, args: Args): Promise<void> {
+  const program = loadProgram(session);
+  const admin = session.payer.publicKey;
+  const verifier = loadKeypair(path.join(ROOT, VERIFIER_KEYPAIR)).publicKey;
+  const bond = bondAddress(program.programId, admin);
+  const mint = mintAddress(program.programId, bond);
+  const period0 = periodAddress(program.programId, bond, 0);
+  const now = await clockUnixTime(session.connection);
+  const first = windowFrom(now, args);
+  requireFuture(now, first.deadline);
+
+  await program.methods
+    .initializeBond(
+      new BN(BOND_ID),
+      new BN(VESSEL_IMO),
+      CAPACITY_UNIT_DWT,
+      verifier,
+      BASE_RATE_BPS,
+      STEP_UP_BPS,
+      new BN(first.start),
+      new BN(first.end),
+      new BN(first.deadline),
+      new BN(TARGET_SCALED),
+    )
+    .accounts({
+      admin,
+      bond,
+      mint,
+      period: period0,
+      verifierRecord: verifierAddress(program.programId, bond, verifier),
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+
+  const opened = await program.account.bond.fetch(bond);
+  const openedPeriod = await program.account.period.fetch(period0);
+  const openedMintRate = await mintCurrentRate(session.connection, mint);
+  if (opened.currentRateBps !== BASE_RATE_BPS || opened.baseRateBps !== BASE_RATE_BPS) {
+    throw new DemoFailure(`init rate ${opened.currentRateBps}/${opened.baseRateBps}, expected ${BASE_RATE_BPS}`);
+  }
+  if (opened.stepUpBps !== STEP_UP_BPS) {
+    throw new DemoFailure(`init step_up_bps ${opened.stepUpBps}, expected ${STEP_UP_BPS}`);
+  }
+  if (openedPeriod.targetScaled.toString() !== String(TARGET_SCALED)) {
+    throw new DemoFailure(`init target_scaled ${openedPeriod.targetScaled.toString()}, expected ${TARGET_SCALED}`);
+  }
+  if (openedPeriod.reportDeadline.toNumber() !== first.deadline) {
+    throw new DemoFailure(
+      `init report_deadline ${openedPeriod.reportDeadline.toNumber()}, expected ${first.deadline}`,
+    );
+  }
+  if (openedMintRate !== BASE_RATE_BPS) {
+    throw new DemoFailure(`init mint current_rate ${openedMintRate}, expected ${BASE_RATE_BPS}`);
+  }
+  log(
+    `initialized bond ${bond.toBase58()} target_scaled=${TARGET_SCALED} rate=${BASE_RATE_BPS} ` +
+      `period_secs=${args.periodSecs} report_window_secs=${args.reportWindowSecs} deadline=${first.deadline}`,
+  );
+
+  const investor = Keypair.generate();
+  const investorToken = investorAta(mint, investor.publicKey);
+  await program.methods
+    .addKyc(new BN(BOND_ID))
+    .accounts({
+      admin,
+      bond,
+      investor: investor.publicKey,
+      kyc: kycAddress(program.programId, bond, investor.publicKey),
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  log(`allowlisted investor ${investor.publicKey.toBase58()}`);
+
+  await program.methods
+    .mintToInvestor(new BN(BOND_ID), new BN(MINT_AMOUNT))
+    .accounts({
+      admin,
+      bond,
+      mint,
+      investor: investor.publicKey,
+      kyc: kycAddress(program.programId, bond, investor.publicKey),
+      investorToken,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  const held = await getAccount(
+    session.connection,
+    investorToken,
+    "confirmed",
+    TOKEN_2022_PROGRAM_ID,
+  );
+  if (held.isFrozen || held.amount !== BigInt(MINT_AMOUNT)) {
+    throw new DemoFailure(
+      `investor token frozen=${held.isFrozen} amount=${held.amount}, expected thawed ${MINT_AMOUNT}`,
+    );
+  }
+  log(`minted ${MINT_AMOUNT} units to ${investor.publicKey.toBase58()}; amount=${held.amount} thawed`);
+
+  const outsider = Keypair.generate();
+  const outsiderToken = await createAssociatedTokenAccount(
+    session.connection,
+    session.payer,
+    mint,
+    outsider.publicKey,
+    { commitment: "confirmed" },
+    TOKEN_2022_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  let outsiderError = "";
+  try {
+    await program.methods
+      .mintToInvestor(new BN(BOND_ID), new BN(MINT_AMOUNT))
+      .accounts({
+        admin,
+        bond,
+        mint,
+        investor: outsider.publicKey,
+        kyc: kycAddress(program.programId, bond, outsider.publicKey),
+        investorToken: outsiderToken,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  } catch (err) {
+    outsiderError = errorText(err);
+  }
+  if (outsiderError === "") {
+    throw new DemoFailure("mint to a never-allowlisted wallet succeeded");
+  }
+  if (!/AccountNotInitialized/.test(outsiderError)) {
+    throw new DemoFailure(`outsider mint failed with an unexpected error: ${outsiderError}`);
+  }
+  const frozen = await getAccount(
+    session.connection,
+    outsiderToken,
+    "confirmed",
+    TOKEN_2022_PROGRAM_ID,
+  );
+  if (!frozen.isFrozen || frozen.amount !== 0n) {
+    throw new DemoFailure(
+      `outsider token frozen=${frozen.isFrozen} amount=${frozen.amount}, expected frozen 0`,
+    );
+  }
+  log(
+    `outsider ${outsider.publicKey.toBase58()} cannot receive (AccountNotInitialized); frozen=true amount=0`,
+  );
+
+  requireFuture(await clockUnixTime(session.connection), first.deadline);
+  submitReport(session, MET_FIXTURE, "A", MET_ATTAINED_SCALED);
+  const afterMetDeadline = await waitUntilClockAfter(session.connection, first.deadline);
+  log(`clock ${afterMetDeadline} passed period 0 deadline ${first.deadline}`);
+  crank(session, bond, 0, OUTCOME_MET, BASE_RATE_BPS);
+  await assertRates(session, program, bond, mint, period0, 0, OUTCOME_MET, BASE_RATE_BPS, false);
+
+  const nextNow = await clockUnixTime(session.connection);
+  const second = windowFrom(nextNow, args);
+  requireFuture(nextNow, second.deadline);
+  const period1 = periodAddress(program.programId, bond, 1);
+  await program.methods
+    .openNextPeriod(
+      new BN(BOND_ID),
+      new BN(1),
+      new BN(second.start),
+      new BN(second.end),
+      new BN(second.deadline),
+      new BN(TARGET_SCALED),
+    )
+    .accounts({
+      admin,
+      bond,
+      previousPeriod: period0,
+      period: period1,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  log(`opened period 1 deadline=${second.deadline} target_scaled=${TARGET_SCALED}`);
+
+  requireFuture(await clockUnixTime(session.connection), second.deadline);
+  submitReport(session, MISS_FIXTURE, "E", MISS_ATTAINED_SCALED);
+  const afterMissDeadline = await waitUntilClockAfter(session.connection, second.deadline);
+  log(`clock ${afterMissDeadline} passed period 1 deadline ${second.deadline}`);
+  crank(session, bond, 1, OUTCOME_MISSED_ABOVE_TARGET, STEPPED_RATE_BPS);
+  await assertRates(
+    session,
+    program,
+    bond,
+    mint,
+    period1,
+    1,
+    OUTCOME_MISSED_ABOVE_TARGET,
+    STEPPED_RATE_BPS,
+    true,
+  );
+}
+
+async function main(): Promise<void> {
+  process.chdir(ROOT);
+  const args = parseArgs(process.argv.slice(2));
+  assertSolana412();
+  ensureArtifacts();
+  const payerPath = path.join(ROOT, "target", "demo-payer.json");
+  const payer = Keypair.generate();
+  fs.mkdirSync(path.join(ROOT, "target"), { recursive: true });
+  fs.writeFileSync(payerPath, JSON.stringify(Array.from(payer.secretKey)));
+  const url = rpcUrl(args.rpcPort);
+  let startedValidator = false;
+  try {
+    await startValidator(args, payer);
+    startedValidator = true;
+    const connection = new Connection(url, "confirmed");
+    await waitForSlot(connection);
+    const lamports = await connection.getBalance(payer.publicKey, "confirmed");
+    if (lamports < 5_000_000_000) {
+      throw new DemoFailure(`payer balance ${lamports} lamports is too small to deploy`);
+    }
+    log(`payer ${payer.publicKey.toBase58()} lamports=${lamports}`);
+    const session: Session = {
+      url,
+      payer,
+      payerPath,
+      connection,
+      provider: new AnchorProvider(connection, new Wallet(payer), {
+        commitment: "confirmed",
+        preflightCommitment: "confirmed",
+      }),
+    };
+    await deploy(session);
+    await runDemo(session, args);
+    log("ok");
+  } finally {
+    await stopValidator();
+    if (startedValidator) {
+      log("validator stopped");
+    }
+  }
+}
+
+if (require.main === module) {
+  process.once("SIGINT", () => {
+    void stopValidator().finally(() => process.exit(1));
+  });
+  process.once("SIGTERM", () => {
+    void stopValidator().finally(() => process.exit(1));
+  });
+  main().catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    fs.writeSync(2, `demo: ${message}\n`);
+    void stopValidator().finally(() => {
+      process.exit(1);
+    });
+  });
+}

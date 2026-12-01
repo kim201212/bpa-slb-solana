@@ -110,6 +110,12 @@ jobs:
         # Token-2022, so this job selects the legacy validator explicitly.
         run: NO_DNA=1 anchor test --validator legacy
 
+      - name: Demo fast path
+        # Issue 38. Same stock validator, 10s periods and 5s report windows.
+        # Ports sit above 18999 so this step does not share 8899 with the
+        # validator anchor test just stopped.
+        run: npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
+
       - name: Cache cargo-audit
         id: audit-cache
         uses: actions/cache@v4
