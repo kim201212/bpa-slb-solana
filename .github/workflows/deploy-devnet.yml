@@ -1,0 +1,184 @@
+name: deploy-devnet
+
+# Manual only. A push must not deploy.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-devnet
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  ANCHOR_VERSION: "1.2.2"
+  SOLANA_VERSION: "4.1.2"
+  # Filled from scripts/devnet_rent.py for this program binary.
+  # Program-data rent + program account rent + fees. See docs/DEPLOY_DEVNET.md.
+  REQUIRED_LAMPORTS: "839043175"
+
+jobs:
+  deploy:
+    name: devnet
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev libssl-dev build-essential
+
+      - uses: dtolnay/rust-toolchain@1.89.0
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: slb-bond
+
+      - name: Cache Solana CLI and platform-tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: solana-${{ env.SOLANA_VERSION }}-platform-tools-v1.57-${{ runner.os }}-v1
+
+      - name: Install Solana CLI 4.1.2
+        run: |
+          set -euo pipefail
+          bin="$HOME/.local/share/solana/install/active_release/bin"
+          if [ ! -x "$bin/solana" ] || ! "$bin/solana" --version | grep -q "$SOLANA_VERSION"; then
+            sh -c "$(curl -fsSL --retry 5 --retry-delay 2 "https://release.anza.xyz/v${SOLANA_VERSION}/install")"
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/solana" --version | tee "$RUNNER_TEMP/solana-version.txt"
+          grep -q "$SOLANA_VERSION" "$RUNNER_TEMP/solana-version.txt"
+
+      - name: Write keypairs from repository secrets
+        env:
+          DEVNET_DEPLOYER_KEYPAIR: ${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}
+          DEVNET_PROGRAM_KEYPAIR: ${{ secrets.DEVNET_PROGRAM_KEYPAIR }}
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          for filename, env_name in (
+              ("deployer.json", "DEVNET_DEPLOYER_KEYPAIR"),
+              ("program.json", "DEVNET_PROGRAM_KEYPAIR"),
+          ):
+              raw = os.environ.get(env_name, "").strip()
+              if not raw:
+                  raise SystemExit(f"missing repository secret {env_name}")
+              try:
+                  data = json.loads(raw)
+              except json.JSONDecodeError:
+                  raise SystemExit(f"{env_name} is not JSON")
+              if (
+                  not isinstance(data, list)
+                  or len(data) != 64
+                  or any(type(n) is not int or not 0 <= n <= 255 for n in data)
+              ):
+                  raise SystemExit(
+                      f"{env_name} must be a JSON array of 64 byte values"
+                  )
+              path = root / filename
+              path.write_text(json.dumps(data) + "\n")
+              path.chmod(0o600)
+          PY
+
+      - name: Check the deployer balance
+        run: |
+          set -euo pipefail
+          program_id="$(solana-keygen pubkey "$RUNNER_TEMP/program.json")"
+          authority="$(solana-keygen pubkey "$RUNNER_TEMP/deployer.json")"
+          echo "PROGRAM_ID=$program_id" >> "$GITHUB_ENV"
+          echo "UPGRADE_AUTHORITY=$authority" >> "$GITHUB_ENV"
+          balance_json="$(solana balance "$authority" --url devnet --output json)"
+          balance="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["lamports"])' <<<"$balance_json")"
+          echo "Deployer balance: ${balance} lamports"
+          if [ "$balance" -lt "$REQUIRED_LAMPORTS" ]; then
+            echo "Deployer balance is below the required ${REQUIRED_LAMPORTS} lamports."
+            exit 1
+          fi
+          echo "Program id: ${program_id}"
+          echo "Upgrade authority: ${authority}"
+          echo "Explorer: https://explorer.solana.com/address/${program_id}?cluster=devnet"
+
+      - name: Cache Anchor CLI binary
+        id: anchor-bin
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/anchor
+          key: anchor-cli-${{ env.ANCHOR_VERSION }}-x86_64-unknown-linux-gnu
+
+      - name: Install Anchor CLI 1.2.2
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          if [ ! -x "$HOME/.local/bin/anchor" ]; then
+            url="https://github.com/otter-sec/anchor/releases/download/v${ANCHOR_VERSION}/anchor-${ANCHOR_VERSION}-x86_64-unknown-linux-gnu"
+            ok=0
+            for attempt in 1 2 3 4; do
+              if curl -fsSL --retry 3 --retry-delay 2 -o "$HOME/.local/bin/anchor" "$url"; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 2))
+            done
+            test "$ok" = 1
+          fi
+          chmod +x "$HOME/.local/bin/anchor"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/anchor" --version | tee "$RUNNER_TEMP/anchor-version.txt"
+          grep -q "$ANCHOR_VERSION" "$RUNNER_TEMP/anchor-version.txt"
+
+      - name: Record the devnet program id
+        run: |
+          set -euo pipefail
+          python3 scripts/patch_devnet_program_id.py --program-id "$PROGRAM_ID"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          export SLB_BOND_DEVNET_PROGRAM_ID="$PROGRAM_ID"
+          anchor build --no-idl -- --features devnet
+
+      - name: Check the built program against the funded amount
+        run: |
+          set -euo pipefail
+          args=(
+            --so target/deploy/slb_bond.so
+            --check-docs
+            --require-program-id "$PROGRAM_ID"
+          )
+          if [ "$PROGRAM_ID" != "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5" ]; then
+            args+=(--reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5")
+          fi
+          python3 scripts/devnet_rent.py "${args[@]}"
+
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          solana program deploy \
+            --url devnet \
+            --keypair "$RUNNER_TEMP/deployer.json" \
+            --upgrade-authority "$RUNNER_TEMP/deployer.json" \
+            --program-id "$RUNNER_TEMP/program.json" \
+            --use-rpc \
+            target/deploy/slb_bond.so
+          echo "Program id: ${PROGRAM_ID}"
+          echo "Upgrade authority: ${UPGRADE_AUTHORITY}"
+          echo "Explorer: https://explorer.solana.com/address/${PROGRAM_ID}?cluster=devnet"
+
+      - name: Remove keypair files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/program.json"

@@ -13,6 +13,7 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 - [Development plan](docs/PLAN.md) — scope, the four build days, risks, the 9 Dec / 15 Dec line.
 - [Architecture](docs/ARCHITECTURE.md) — accounts, instructions, the ed25519 check, privacy, and the Solana facts we verified (interest-bearing PDA, confidential transfers, precompile).
 - [Issues](docs/ISSUES.md) — the GitHub issue breakdown for days 1–4, with acceptance criteria.
+- [Devnet deploy](docs/DEPLOY_DEVNET.md) — manual GitHub Actions deploy, the SOL figure, and the keypair steps.
 
 ## Layout
 
