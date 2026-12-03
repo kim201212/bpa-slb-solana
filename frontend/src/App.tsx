@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AuditorPanel } from "./AuditorPanel";
 import {
   DEMO_WINDOW_SECONDS,
   MINT_AMOUNT,
@@ -219,6 +220,11 @@ export function App() {
           </section>
         </>
       )}
+
+      <AuditorPanel
+        onTimeHex={view?.onTime?.commitmentHex ?? null}
+        lateHex={view?.late?.commitmentHex ?? null}
+      />
 
       {actionError !== null ? (
         <p className="error" role="alert">

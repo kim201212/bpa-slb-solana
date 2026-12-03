@@ -122,6 +122,41 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.auditor label {
+  display: block;
+  margin: 0.7rem 0;
+}
+
+.auditor textarea,
+.auditor input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.3rem;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.auditor textarea {
+  min-height: 8rem;
+}
+
+.auditor .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.match {
+  color: #0f6b3a;
+  font-weight: 700;
+}
+
+.mismatch {
+  color: #b42318;
+  font-weight: 700;
+}
+
 @media (max-width: 640px) {
   .rate-figure {
     font-size: 3.6rem;
