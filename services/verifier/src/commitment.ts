@@ -25,6 +25,47 @@ export function commitDocument(
   return { canonical, commitment };
 }
 
+export interface AuditResult {
+  canonical: string;
+  recomputed: string;
+  onChain: string;
+  match: boolean;
+}
+
+/**
+ * Recompute the verifier commitment and compare it to one KpiReport slot.
+ * The hash is `commitDocument`; this function does not hash on its own.
+ */
+export function auditCommitment(
+  value: unknown,
+  salt: Buffer,
+  onChainCommitment: Uint8Array,
+): AuditResult {
+  if (onChainCommitment.length !== 32) {
+    throw new Error("on-chain commitment must be 32 bytes");
+  }
+  const { canonical, commitment } = commitDocument(value, salt);
+  const onChain = Buffer.from(onChainCommitment);
+  return {
+    canonical,
+    recomputed: commitment.toString("hex"),
+    onChain: onChain.toString("hex"),
+    match: sameBytes(commitment, onChain),
+  };
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function fixtureReport(value: unknown): { imo: number; periodIndex: number } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("fixture must be a JSON object");

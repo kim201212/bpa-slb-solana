@@ -58,6 +58,7 @@ export interface ReportSlot {
   ratingLetter: string;
   verifier: string;
   submittedAt: number;
+  commitmentHex: string;
 }
 
 export interface WalletBeat {
@@ -114,11 +115,13 @@ interface KpiAccount {
   onTimeVerifier: PublicKey;
   onTimeAttainedScaled: BN;
   onTimeRating: number;
+  onTimeCommitment: number[];
   onTimeSubmittedAt: BN;
   latePresent: boolean;
   lateVerifier: PublicKey;
   lateAttainedScaled: BN;
   lateRating: number;
+  lateCommitment: number[];
   lateSubmittedAt: BN;
 }
 
@@ -494,11 +497,13 @@ function slotFrom(kpi: KpiAccount, which: "onTime" | "late"): ReportSlot {
   const rating = which === "onTime" ? kpi.onTimeRating : kpi.lateRating;
   const verifier = which === "onTime" ? kpi.onTimeVerifier : kpi.lateVerifier;
   const submittedAt = which === "onTime" ? kpi.onTimeSubmittedAt : kpi.lateSubmittedAt;
+  const commitment = which === "onTime" ? kpi.onTimeCommitment : kpi.lateCommitment;
   return {
     attainedLabel: `${formatScaled(attained.toNumber())} gCO2/DWT-nm`,
     ratingLetter: RATING_LETTERS[rating] ?? String(rating),
     verifier: verifier.toBase58(),
     submittedAt: submittedAt.toNumber(),
+    commitmentHex: Buffer.from(commitment).toString("hex"),
   };
 }
 
