@@ -10,6 +10,12 @@ skip-lint = false
 [programs.localnet]
 slb_bond = "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
+# Placeholder only. `.github/workflows/deploy-devnet.yml` overwrites this with
+# the pubkey of DEVNET_PROGRAM_KEYPAIR before the devnet build. It is not a
+# program address to deploy, and localnet tests do not read this table.
+[programs.devnet]
+slb_bond = "11111111111111111111111111111111"
+
 [provider]
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"

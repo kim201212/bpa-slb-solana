@@ -98,6 +98,11 @@ jobs:
       - name: Build
         run: anchor build
 
+      - name: Devnet rent checks
+        # Issue 50. Formula, workflow trigger, and the documented SOL figure
+        # against the .so this job just built. No devnet RPC and no keypair.
+        run: python3 -m unittest discover -s tests/devnet -v
+
       - name: Format
         run: cargo fmt --all -- --check
 
