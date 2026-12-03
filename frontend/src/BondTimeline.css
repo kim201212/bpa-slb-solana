@@ -1,0 +1,108 @@
+.bond-timeline h2 {
+  margin-top: 0;
+}
+
+.timeline-bond + .timeline-bond {
+  border-top: 1px solid #e4d9c8;
+  margin-top: 1rem;
+  padding-top: 0.4rem;
+}
+
+.timeline-periods {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.timeline-period {
+  border-left: 4px solid #cfc6b8;
+  margin: 0.75rem 0 0;
+  padding: 0.15rem 0 0.15rem 0.9rem;
+}
+
+.timeline-period h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.timeline-period-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.timeline-met {
+  border-left-color: #2f6f4e;
+}
+
+.timeline-missed {
+  border-left-color: #8a3b12;
+}
+
+.timeline-outcome {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-met .timeline-outcome {
+  color: #2f6f4e;
+}
+
+.timeline-missed .timeline-outcome {
+  color: #8a3b12;
+}
+
+.timeline-open .timeline-outcome,
+.timeline-missing .timeline-outcome {
+  color: #6b6256;
+}
+
+.timeline-k {
+  color: #6b6256;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.timeline-coupon {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0.35rem 0;
+}
+
+.timeline-arrow {
+  margin: 0 0.45rem;
+  color: #6b6256;
+}
+
+.timeline-record {
+  color: #3f3a33;
+}
+
+.timeline-record p {
+  margin: 0.15rem 0;
+}
+
+.bond-timeline code.timeline-path {
+  word-break: normal;
+}
+
+.bond-timeline code.timeline-hash {
+  display: inline-block;
+  max-width: 100%;
+  word-break: break-all;
+  line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+  .timeline-period-head {
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .timeline-coupon {
+    font-size: 1.15rem;
+  }
+}
