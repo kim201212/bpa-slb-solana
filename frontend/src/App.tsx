@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AuditorPanel } from "./AuditorPanel";
+import { BondTimeline } from "./BondTimeline";
 import {
   DEMO_WINDOW_SECONDS,
   MINT_AMOUNT,
@@ -236,6 +237,7 @@ export function App() {
           Last signature <code>{lastSignature}</code>
         </p>
       ) : null}
+      <BondTimeline />
     </main>
   );
 }
