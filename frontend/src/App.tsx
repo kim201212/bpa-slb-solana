@@ -152,7 +152,7 @@ export function App() {
                 <span className="unit">bp</span>
               </p>
               <p className="note">{rateNote(view)}</p>
-              <p className="fine">Display rate only; coupon is paid separately.</p>
+              <p className="fine">Display rate only. No coupon is paid in this demo.</p>
               <p className="mono-caption">
                 Bond.current_rate_bps {view.currentRateBps} · mint current_rate {view.mintRate}
                 {view.steppedUp ? " · stepped_up" : ""}
@@ -191,7 +191,7 @@ export function App() {
           {view !== null ? (
             <>
               <div className="inner">
-                <p>Transfers only between KYC-allowlisted wallets</p>
+                <p>New token accounts start frozen. Only allowlisted wallets are thawed.</p>
                 <p className="who">
                   Allowlisted wallet <WalletBadge wallet={view.investor} />
                 </p>

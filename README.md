@@ -4,6 +4,8 @@ Busan Blockchain Hackathon 2026, Track 01 Busan RWA.
 
 A tokenized sustainability-linked bond issued by **Busan Port Authority (부산항만공사, BPA)**. The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An external verifier signs the attained share. After the report deadline, anyone can crank the period: if the signed figure is above that period's target, or if no on-time report arrived, the Token-2022 coupon rate steps from **500 bp to 525 bp** and stays there.
 
+The pitch sets this bond next to Busan's Arctic-route plans: Busan port is a candidate hub for the route, and the route's fuel rules are weaker than its traffic growth. The bond does not label the route green. It puts a fuel target on the port the ships leave from, and the issuer pays a higher coupon when the target is missed. The KPI is port-level: the non-clean share of all bunkering supplied at Busan. It is a proxy for the fuel of ships leaving Busan, and it does not single out Arctic sailings. Nothing in the program or the supply file names a route. The screen title is `BPA 친환경 북극항로 연계 SLB`.
+
 The screen shows the demo integers as percent: target **5.000%**, met **3.114%** (coupon stays 500 bp), miss **6.228%** (coupon steps to 525 bp). The program still compares `attained <= target` on a scaled integer. Field names are unchanged. `vessel_imo` holds a numeric supply-series ID (`1234567` in the demo). `capacity_dwt` stays `100000` and is not the share's denominator. The mapping is in [fixtures/bunkering/README.md](fixtures/bunkering/README.md).
 
 `KpiReport` stores the 64-byte ed25519 signature, the attained figure, and a salted SHA-256 commitment. The supply rows stay off-chain. KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets. The pitch presents admin succession as a BPA multisig. The frozen program stores one admin pubkey.
@@ -15,7 +17,7 @@ This repository is a hackathon prototype. The external-verifier key, the example
 - [Development plan](docs/PLAN.md) — scope, the four build days, risks, the 9 Dec / 15 Dec line.
 - [Architecture](docs/ARCHITECTURE.md) — accounts, instructions, the ed25519 check, privacy, and the Solana facts we verified (interest-bearing PDA, confidential transfers, precompile).
 - [Issues](docs/ISSUES.md) — the GitHub issue breakdown for days 1–4, with acceptance criteria.
-- [Devnet deploy](docs/DEPLOY_DEVNET.md) — the manual `deploy-devnet` workflow (`workflow_dispatch` only), the SOL figure, and the keypair steps. The program id is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`. The upgrade authority is `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6`. The workflow has not been run, so the program is not on devnet yet.
+- [Devnet deploy](docs/DEPLOY_DEVNET.md) — the manual `deploy-devnet` workflow (`workflow_dispatch` only), the SOL figure, and the keypair steps. The program id is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`. The upgrade authority is `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6`. The workflow first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green.
 
 ## Layout
 
@@ -30,7 +32,7 @@ This repository is a hackathon prototype. The external-verifier key, the example
 | `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, `tests/bond_timeline_view.ts`, and `tests/bunkering_supply_chain.ts`. Share parsing tests are `tests/bunkering_share.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
 | `scripts` | `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` rewrites only the `[programs.devnet]` address. The committed address is already the devnet id, so the workflow does not run it. |
 | `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
-| `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It has not been run. Devnet is not deployed yet. |
+| `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. |
 
 ## Fakes
 
@@ -114,7 +116,7 @@ npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
 
 Stage timings and the other flags are in [docs/DEMO.md](docs/DEMO.md).
 
-Devnet is not deployed yet. The deploy step is the manual GitHub Actions workflow `deploy-devnet`, written up in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). That workflow has not been run.
+The deploy step is the manual GitHub Actions workflow `deploy-devnet`, written up in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green.
 
 The frontend dev server is Vite. In `frontend/`:
 

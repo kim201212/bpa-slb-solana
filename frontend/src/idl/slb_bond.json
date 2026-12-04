@@ -4,7 +4,7 @@
     "name": "slb_bond",
     "version": "0.1.0",
     "spec": "0.1.0",
-    "description": "Shipping sustainability-linked bond program"
+    "description": "Sustainability-linked bond program"
   },
   "instructions": [
     {
@@ -1290,7 +1290,7 @@
     {
       "name": "Bond",
       "docs": [
-        "One shipping sustainability-linked bond.",
+        "One sustainability-linked bond.",
         "",
         "The bond PDA is the mint authority, the freeze authority, and the",
         "interest-bearing rate authority."
@@ -1525,7 +1525,7 @@
           {
             "name": "target_scaled",
             "docs": [
-              "gCO2 per DWT-nm, times `1_000_000`."
+              "KPI target, times `1_000_000`. Lower is better."
             ],
             "type": "u64"
           },
@@ -1579,7 +1579,7 @@
     {
       "name": "VerifierRecord",
       "docs": [
-        "A class-society key allowed to sign KPI reports for this bond."
+        "An external verifier key allowed to sign KPI reports for this bond."
       ],
       "type": {
         "kind": "struct",

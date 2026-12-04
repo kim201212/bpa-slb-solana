@@ -1,4 +1,4 @@
-//! Register another class-society key. Admin only.
+//! Register another external verifier key. Admin only.
 
 use anchor_lang::prelude::*;
 

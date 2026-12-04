@@ -13,14 +13,14 @@ pub const INITIAL_PERIOD_INDEX_LE: [u8; 8] = INITIAL_PERIOD_INDEX.to_le_bytes();
 
 /// `Period.outcome` while the period is open. Crank writes the other values.
 pub const OUTCOME_OPEN: u8 = 0;
-/// On-time attained CII was at or below the period target.
+/// On-time attained KPI was at or below the period target.
 pub const OUTCOME_MET: u8 = 1;
 /// The deadline passed with no on-time report.
 pub const OUTCOME_MISSED_ABSENT: u8 = 2;
-/// On-time attained CII was above the period target.
+/// On-time attained KPI was above the period target.
 pub const OUTCOME_MISSED_ABOVE_TARGET: u8 = 3;
 
-/// One shipping sustainability-linked bond.
+/// One sustainability-linked bond.
 ///
 /// The bond PDA is the mint authority, the freeze authority, and the
 /// interest-bearing rate authority.
@@ -53,7 +53,7 @@ pub struct Period {
     pub period_start: i64,
     pub period_end: i64,
     pub report_deadline: i64,
-    /// gCO2 per DWT-nm, times `1_000_000`.
+    /// KPI target, times `1_000_000`. Lower is better.
     pub target_scaled: u64,
     /// `OUTCOME_OPEN` until crank.
     pub outcome: u8,
@@ -96,7 +96,7 @@ pub struct KpiReport {
     pub bump: u8,
 }
 
-/// A class-society key allowed to sign KPI reports for this bond.
+/// An external verifier key allowed to sign KPI reports for this bond.
 #[account]
 #[derive(InitSpace)]
 pub struct VerifierRecord {
