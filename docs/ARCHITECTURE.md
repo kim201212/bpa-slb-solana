@@ -585,7 +585,7 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 | --- | --- |
 | `commit --fixture <file> --salt <hex>` | print canonical JSON and commitment |
 | `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>]` | print the 97-byte message and the signature. On a voyage, `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set. On a bunkering-supply document, it is the non-clean-fuel share. |
-| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]` | build `[ed25519 ix, submit_kpi_report]` and send |
+| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]` | build `[ed25519 ix, submit_kpi_report]` and send. The output names the slot the program wrote: `on_time_*` at or before `report_deadline`, `late_*` after it, with a line on stderr that the crank does not read the late slot. Both exit 0 |
 | `verify-local --pubkey <base58> --message <hex> --signature <hex>` | check that signature against that pubkey and that exact message. It does not rebuild the message from a fixture. A wrong pubkey, a tampered message, or any other mismatch exits non-zero. The chain does its own check |
 
 `--period`, when set, replaces `period_index` on a copy of the fixture before the commitment is hashed, and writes that same index into the 97-byte message. The fixture file on disk is left as it is.

@@ -98,15 +98,22 @@ export async function main(argv: string[]): Promise<void> {
       payerPath: flags.payer ?? defaultPayerPath(),
       idlPath: flags.idl ?? DEFAULT_IDL,
     });
+    // The field prefix names the slot the program wrote.
+    const prefix = sent.slot === "on-time" ? "on_time" : "late";
     process.stdout.write(
       [
         `transaction: ${sent.transaction}`,
-        `on_time_attained_scaled: ${sent.attainedScaled}`,
-        `on_time_commitment: ${sent.commitment.toString("hex")}`,
-        `on_time_signature: ${sent.signature.toString("hex")}`,
+        `${prefix}_attained_scaled: ${sent.attainedScaled}`,
+        `${prefix}_commitment: ${sent.commitment.toString("hex")}`,
+        `${prefix}_signature: ${sent.signature.toString("hex")}`,
         "",
       ].join("\n"),
     );
+    if (sent.slot === "late") {
+      process.stderr.write(
+        "report_deadline has passed: the report is in the late slot. The crank does not read it.\n",
+      );
+    }
     return;
   }
   if (command === "verify-local") {

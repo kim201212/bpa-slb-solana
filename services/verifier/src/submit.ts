@@ -26,6 +26,8 @@ export const DEFAULT_IDL = "target/idl/slb_bond.json";
 
 export interface SubmittedReport {
   transaction: string;
+  /** The slot this transaction wrote. `late` means the report deadline had passed. */
+  slot: "on-time" | "late";
   message: Buffer;
   signature: Buffer;
   commitment: Buffer;
@@ -40,6 +42,14 @@ interface KpiView {
   onTimeRating: number;
   onTimeCommitment: ArrayLike<number>;
   onTimeSignature: ArrayLike<number>;
+  onTimeRevision: number;
+  latePresent: boolean;
+  lateVerifier: PublicKey;
+  lateAttainedScaled: { toString(): string };
+  lateRating: number;
+  lateCommitment: ArrayLike<number>;
+  lateSignature: ArrayLike<number>;
+  lateRevision: number;
 }
 
 interface SubmitClient {
@@ -171,7 +181,10 @@ export async function submitKpiReport(options: {
     commitment: "confirmed",
   });
   const report = await program.account.kpiReport.fetch(kpiReport);
-  assertOnTime(report, {
+  // The program picks the slot from the Clock sysvar: on-time at or before
+  // report_deadline, late after it. Read which one this transaction wrote.
+  const slot = writtenSlot(existing, report);
+  assertSlot(slotView(report, slot), slot, {
     verifier: verifier.publicKey,
     attainedScaled: prepared.attainedScaled,
     rating: prepared.rating,
@@ -180,6 +193,7 @@ export async function submitKpiReport(options: {
   });
   return {
     transaction,
+    slot,
     message: signed.message,
     signature: signed.signature,
     commitment: prepared.commitment,
@@ -214,8 +228,60 @@ function expandHome(file: string): string {
   return file;
 }
 
-function assertOnTime(
-  report: KpiView,
+interface SlotView {
+  present: boolean;
+  verifier: PublicKey;
+  attainedScaled: { toString(): string };
+  rating: number;
+  commitment: ArrayLike<number>;
+  signature: ArrayLike<number>;
+}
+
+/**
+ * A write sets `present` or bumps the slot's revision. Comparing the stored
+ * values is not enough: ed25519 is deterministic, so a late resubmission of
+ * the on-time report carries the same signature as the on-time slot.
+ */
+function writtenSlot(before: KpiView | null, after: KpiView): "on-time" | "late" {
+  const onTime =
+    after.onTimePresent &&
+    (before === null || !before.onTimePresent || before.onTimeRevision !== after.onTimeRevision);
+  if (onTime) {
+    return "on-time";
+  }
+  const late =
+    after.latePresent &&
+    (before === null || !before.latePresent || before.lateRevision !== after.lateRevision);
+  if (late) {
+    return "late";
+  }
+  throw new Error("the transaction confirmed but neither report slot changed");
+}
+
+function slotView(report: KpiView, slot: "on-time" | "late"): SlotView {
+  if (slot === "on-time") {
+    return {
+      present: report.onTimePresent,
+      verifier: report.onTimeVerifier,
+      attainedScaled: report.onTimeAttainedScaled,
+      rating: report.onTimeRating,
+      commitment: report.onTimeCommitment,
+      signature: report.onTimeSignature,
+    };
+  }
+  return {
+    present: report.latePresent,
+    verifier: report.lateVerifier,
+    attainedScaled: report.lateAttainedScaled,
+    rating: report.lateRating,
+    commitment: report.lateCommitment,
+    signature: report.lateSignature,
+  };
+}
+
+function assertSlot(
+  view: SlotView,
+  slot: "on-time" | "late",
   expected: {
     verifier: PublicKey;
     attainedScaled: number;
@@ -224,22 +290,22 @@ function assertOnTime(
     signature: Buffer;
   },
 ): void {
-  if (!report.onTimePresent) {
-    throw new Error("on-time slot is empty; the report deadline may have passed");
+  if (!view.present) {
+    throw new Error(`${slot} slot is empty`);
   }
-  if (!report.onTimeVerifier.equals(expected.verifier)) {
-    throw new Error("on-time verifier does not match the signing key");
+  if (!view.verifier.equals(expected.verifier)) {
+    throw new Error(`${slot} verifier does not match the signing key`);
   }
-  if (report.onTimeAttainedScaled.toString() !== String(expected.attainedScaled)) {
-    throw new Error("on-time attained does not match the signed attained KPI");
+  if (view.attainedScaled.toString() !== String(expected.attainedScaled)) {
+    throw new Error(`${slot} attained does not match the signed attained KPI`);
   }
-  if (report.onTimeRating !== expected.rating) {
-    throw new Error("on-time rating does not match");
+  if (view.rating !== expected.rating) {
+    throw new Error(`${slot} rating does not match`);
   }
-  if (Buffer.from(report.onTimeCommitment).toString("hex") !== expected.commitment.toString("hex")) {
-    throw new Error("on-time commitment does not match");
+  if (Buffer.from(view.commitment).toString("hex") !== expected.commitment.toString("hex")) {
+    throw new Error(`${slot} commitment does not match`);
   }
-  if (!Buffer.from(report.onTimeSignature).equals(expected.signature)) {
-    throw new Error("on-time signature does not match");
+  if (!Buffer.from(view.signature).equals(expected.signature)) {
+    throw new Error(`${slot} signature does not match`);
   }
 }
