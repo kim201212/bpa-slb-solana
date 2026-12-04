@@ -257,10 +257,25 @@ describe("submit_kpi_report", () => {
     assert.equal(report.latePresent, false);
     assert.deepEqual(Buffer.from(report.lateSignature), Buffer.alloc(64));
 
+    // A relayer holds a valid signature from the same verifier, but only the
+    // verifier itself, as the payer signer, may replace its on-time report.
+    await expectCode(
+      sendReport(opened, verifier, {
+        attained: MISS_ATTAINED_SCALED,
+        rating: MISS_RATING,
+        commitment: MISS_COMMITMENT,
+      }),
+      "OnTimeReplaceNotVerifier",
+    );
+    report = await program.account.kpiReport.fetch(opened.kpi);
+    assert.equal(asNumber(report.onTimeRevision), 0);
+    assert.ok(report.onTimeAttainedScaled.eq(new anchor.BN(MET_ATTAINED_SCALED)));
+
     const second = await sendReport(opened, verifier, {
       attained: MISS_ATTAINED_SCALED,
       rating: MISS_RATING,
       commitment: MISS_COMMITMENT,
+      payer: verifier,
     });
     report = await program.account.kpiReport.fetch(opened.kpi);
     assert.equal(asNumber(report.onTimeRevision), 1);
@@ -275,6 +290,14 @@ describe("submit_kpi_report", () => {
       ed25519Parts(second.ed25519.data).signature,
     );
     assert.equal(report.latePresent, false);
+
+    // Replay: anyone resends the superseded first report, signature and all.
+    // The slot keeps the correction.
+    const corrected = onTimeBytes(report);
+    await expectCode(sendReport(opened, verifier, {}), "OnTimeReplaceNotVerifier");
+    report = await program.account.kpiReport.fetch(opened.kpi);
+    assert.deepEqual(onTimeBytes(report), corrected);
+    assert.equal(asNumber(report.onTimeRevision), 1);
 
     await program.methods
       .addVerifier(new anchor.BN(38))
@@ -581,6 +604,8 @@ describe("submit_kpi_report", () => {
       rating?: number;
       commitment?: Buffer;
       signedMessage?: Buffer;
+      /** The `payer` account. Defaults to the admin wallet, which always pays the fee. */
+      payer?: Keypair;
     },
   ): Promise<{ ed25519: TransactionInstruction }> {
     const vesselImo = opts.vesselImo ?? DEMO_VESSEL_IMO;
@@ -606,7 +631,7 @@ describe("submit_kpi_report", () => {
         Array.from(commitment),
       )
       .accounts({
-        payer: admin.publicKey,
+        payer: opts.payer?.publicKey ?? admin.publicKey,
         bond: opened.bond,
         period: opts.period ?? periodPda(opened.bond, periodIndex),
         verifierRecord: opened.verifierRecord,
@@ -652,7 +677,7 @@ describe("submit_kpi_report", () => {
     if (shape !== "after" && shape !== "omit") {
       tx.add(submitIx);
     }
-    await provider.sendAndConfirm(tx);
+    await provider.sendAndConfirm(tx, opts.payer === undefined ? [] : [opts.payer]);
     return { ed25519 };
   }
 

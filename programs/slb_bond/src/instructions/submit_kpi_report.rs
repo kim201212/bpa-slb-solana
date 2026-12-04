@@ -3,6 +3,12 @@
 //! The transaction is the ed25519 precompile, then this instruction. The
 //! precompile checks the signature math. This instruction binds the pubkey to
 //! the verifier registry and the 97-byte message to the arguments.
+//!
+//! The first on-time write is permissionless: any payer may relay a signed
+//! report. The message carries no revision, so every signature the verifier
+//! ever made for this period stays valid. Replacing a filled on-time slot
+//! therefore needs the verifier itself as the `payer` signer. Without that, a
+//! third party could resend a superseded report and undo a correction.
 
 use anchor_lang::prelude::*;
 
@@ -60,6 +66,7 @@ pub fn handler(
     if now <= ctx.accounts.period.report_deadline {
         write_on_time(
             report,
+            ctx.accounts.payer.key(),
             ctx.accounts.verifier_record.verifier,
             attained_scaled,
             rating,
@@ -83,6 +90,7 @@ pub fn handler(
 
 fn write_on_time(
     report: &mut KpiReport,
+    payer: Pubkey,
     verifier: Pubkey,
     attained_scaled: u64,
     rating: u8,
@@ -93,6 +101,9 @@ fn write_on_time(
     let revision = if report.on_time_present {
         if report.on_time_verifier != verifier {
             return err!(SlbBondError::OnTimeSlotTaken);
+        }
+        if payer != verifier {
+            return err!(SlbBondError::OnTimeReplaceNotVerifier);
         }
         next_revision(report.on_time_revision)?
     } else {

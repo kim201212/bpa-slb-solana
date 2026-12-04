@@ -148,6 +148,10 @@ pub mod slb_bond {
     /// The previous instruction must be the ed25519 precompile over the
     /// 97-byte message for these arguments. The verifier does not sign this
     /// instruction; the precompile carries the signature.
+    ///
+    /// Replacing a filled on-time slot is the exception: the `payer` signer
+    /// must be the verifier that holds the slot, so a third party cannot
+    /// resend a superseded report.
     pub fn submit_kpi_report(
         ctx: Context<SubmitKpiReport>,
         vessel_imo: u64,

@@ -67,7 +67,10 @@ interface SubmitClient {
 /**
  * Build `[ed25519 verify, submit_kpi_report]` and send it.
  * The verifier key signs the 97-byte message inside the precompile instruction.
- * It does not sign the transaction. The payer pays for the report account.
+ * On the first write it does not sign the transaction, and the payer pays
+ * for the report account. When this verifier already holds the on-time slot,
+ * the program lets only the verifier replace it, so the verifier key is the
+ * `payer` account and signs too. The wallet still pays the fee.
  */
 export async function submitKpiReport(options: {
   fixturePath: string;
@@ -137,6 +140,13 @@ export async function submitKpiReport(options: {
     options.bond.toBuffer(),
     indexLe,
   ]);
+  const existing = (await provider.connection.getAccountInfo(kpiReport)) === null
+    ? null
+    : await program.account.kpiReport.fetch(kpiReport);
+  const replacing =
+    existing !== null &&
+    existing.onTimePresent &&
+    existing.onTimeVerifier.equals(verifier.publicKey);
   const submitIx = await program.methods
     .submitKpiReport(
       new BN(prepared.imo),
@@ -146,7 +156,7 @@ export async function submitKpiReport(options: {
       Array.from(prepared.commitment),
     )
     .accounts({
-      payer: payer.publicKey,
+      payer: replacing ? verifier.publicKey : payer.publicKey,
       bond: options.bond,
       period,
       verifierRecord,
@@ -157,7 +167,7 @@ export async function submitKpiReport(options: {
     .instruction();
 
   const tx = new Transaction().add(ed25519, submitIx);
-  const transaction = await provider.sendAndConfirm(tx, [], {
+  const transaction = await provider.sendAndConfirm(tx, replacing ? [verifier] : [], {
     commitment: "confirmed",
   });
   const report = await program.account.kpiReport.fetch(kpiReport);
