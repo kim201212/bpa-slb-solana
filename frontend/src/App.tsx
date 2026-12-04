@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AuditorPanel } from "./AuditorPanel";
 import { BondTimeline } from "./BondTimeline";
+import { FlowStrip, SupplyPanel } from "./DemoGuide";
 import { COUNT_UP_MS } from "./rateMotion";
 import { useCouponMotion } from "./useCouponMotion";
 import {
@@ -234,6 +235,8 @@ export function App() {
       </section>
 
       <section className="desk" aria-label="Demo controls and records">
+        <FlowStrip view={view} />
+
         <div>
           <h2>Demo steps</h2>
           {view === null ? (
@@ -329,6 +332,8 @@ export function App() {
             </details>
           </div>
         ) : null}
+
+        <SupplyPanel view={view} />
 
         <BondTimeline />
 

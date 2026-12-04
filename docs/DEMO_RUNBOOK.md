@@ -117,6 +117,11 @@ npm run dev
 
 Expected: Vite prints `Local: http://127.0.0.1:5173/`. Open that URL.
 
+Two panels on the right column are for the narration. They read the chain and send nothing.
+
+- `데모 흐름` at the top: five steps for the current period (`기간 개설`, `데이터 · 서명`, `온체인 기록`, `기한 후 Crank`, `쿠폰 확정`). The current step has the navy fill. The line under it, starting `지금`, says what just happened and which button is next. With no on-time report at the deadline, steps 2 and 3 show `건너뜀`.
+- `제출 데이터` under the buttons: the supply document a Submit button sends, as a table of fuel, tonnes, and `청정` or `비청정`, then the share (`비청정 3,114 t ÷ 전체 100,000 t = 3.114%`), the result against the target, and two boxes: what goes on chain (attained, commitment, signature) and what stays off chain (the rows, the salt). `Met 문서` and `Miss 문서` switch the table. The chip on the right says whether that document is the one this period holds. Show the table before the Submit click.
+
 The page shows:
 
 - A context line at the top of the stage: `부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI`. That line names the route and the non-clean-fuel share. Lower is better. The measured KPI is the non-clean-fuel share of Busan port bunkering supply.
