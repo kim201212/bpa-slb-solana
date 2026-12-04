@@ -36,7 +36,8 @@ import { SlbBond } from "../target/types/slb_bond";
 //     ("stores a late report after the crank without changing the outcome or the rates").
 //     Neither test fills the on-time slot first. The cure test below does.
 // (c) Before the deadline the later report from the same verifier replaces
-//     the on-time slot and increments on_time_revision. Latest wins. A
+//     the on-time slot and increments on_time_revision. Latest wins. The
+//     replacement needs the verifier as the payer signer. A
 //     different registered verifier is rejected with OnTimeSlotTaken.
 //     submit_kpi_report.ts
 //     "stores the on-time commitment and signature, then lets only that verifier replace it".

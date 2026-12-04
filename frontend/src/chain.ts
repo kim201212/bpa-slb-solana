@@ -337,6 +337,12 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
   const commitment = await demoDataCommitment(kind, view.periodIndex);
   const bond = new PublicKey(view.bond);
   const verifier = demoVerifier();
+  // Replacing a filled on-time slot needs the verifier as the `payer` signer
+  // (OnTimeReplaceNotVerifier). The admin still pays the transaction fee.
+  const replacing =
+    view.clock <= view.reportDeadline &&
+    view.onTime !== null &&
+    view.onTime.verifier === verifier.publicKey.toBase58();
   const message = encodeKpiMessage({
     bond,
     vesselImo: VESSEL_IMO,
@@ -358,7 +364,7 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
       Array.from(commitment),
     )
     .accounts({
-      payer: admin.publicKey,
+      payer: replacing ? verifier.publicKey : admin.publicKey,
       bond,
       period: periodPda(program.programId, bond, view.periodIndex),
       verifierRecord: verifierPda(program.programId, bond, verifier.publicKey),
@@ -367,7 +373,7 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
       systemProgram: SystemProgram.programId,
     })
     .instruction();
-  return send(connection, admin, [ed25519, submitIx]);
+  return send(connection, admin, [ed25519, submitIx], replacing ? [verifier] : []);
 }
 
 export async function crankPeriod(connection: Connection): Promise<string> {
@@ -545,12 +551,13 @@ async function send(
   connection: Connection,
   payer: Keypair,
   instructions: TransactionInstruction[],
+  extraSigners: Keypair[] = [],
 ): Promise<string> {
   const tx = new Transaction().add(...instructions);
   const provider = new AnchorProvider(connection, new Wallet(payer), {
     commitment: "confirmed",
   });
-  return provider.sendAndConfirm(tx, [payer]);
+  return provider.sendAndConfirm(tx, [payer, ...extraSigners]);
 }
 
 function bondPda(programId: PublicKey, admin: PublicKey, bondId: number): PublicKey {

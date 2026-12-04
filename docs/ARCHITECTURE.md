@@ -233,7 +233,7 @@ Rules:
 
 - `vessel_imo` equals `bond.vessel_imo`, and `period_index` equals `period.index`.
 - The previous instruction in the transaction is the ed25519 precompile check described below.
-- `clock.unix_timestamp <= period.report_deadline`: if the on-time slot is empty, any active registered verifier may write it. If it is already filled, only that same verifier pubkey may replace it. Replacement increments `on_time_revision`. A different registered key is rejected while the slot is filled.
+- `clock.unix_timestamp <= period.report_deadline`: if the on-time slot is empty, any active registered verifier may write it. If it is already filled, only that same verifier pubkey may replace it, and the `payer` signer of that transaction must be the verifier itself (`OnTimeReplaceNotVerifier` otherwise). The fee payer can still be another wallet. Replacement increments `on_time_revision`. A different registered key is rejected while the slot is filled.
 - `clock.unix_timestamp > period.report_deadline`: write the late slot only. Any active registered verifier may write it, and a later late submission replaces the late slot. Leave the on-time slot as it was, including when it is empty. Leave `Period.outcome` and the mint rate as they are.
 - The program stores the commitment and the 64-byte signature. It copies the signature from the precompile instruction (the slice at the parsed signature offset, 64 bytes) into `on_time_signature` or `late_signature`, whichever slot this call writes. It does not receive the raw voyage bytes.
 
@@ -425,6 +425,8 @@ The calculator can fold one ship's attained CII into a fleet figure. That weight
 | 65 | 32 | `data_commitment` |
 
 The domain prefix stops a signature over this layout from being replayed into another program. The bond pubkey and the period index stop replay onto another bond or another year.
+
+The message has no revision or nonce, so every signature a verifier makes for one bond and period stays valid. Inside a period the program handles that with the `payer` rule in `submit_kpi_report`: the first on-time write can be relayed by anyone, and a replacement needs the verifier as the `payer` signer. A third party that resends a superseded report gets `OnTimeReplaceNotVerifier`, and the correction stays. After the deadline the same signature can still be written into the late slot. The crank does not read that slot. A signed revision counter in the message is the follow-on; it changes the layout above.
 
 ## ed25519 check
 
