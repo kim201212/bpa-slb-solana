@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AuditorPanel } from "./AuditorPanel";
 import { BondTimeline } from "./BondTimeline";
-import { FlowStrip, SupplyPanel } from "./DemoGuide";
+import { ExampleDataNote, FlowStrip, SupplyPanel } from "./DemoGuide";
 import { COUNT_UP_MS } from "./rateMotion";
 import { useCouponMotion } from "./useCouponMotion";
 import {
@@ -104,8 +104,8 @@ export function App() {
   return (
     <main className="screen" aria-busy={busy}>
       <section className="stage" aria-label="Bond summary">
-        <p className="context-strip" lang="ko">
-          부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI
+        <p className="context-strip">
+          Busan port, departure port for the Arctic route · non-clean-fuel share
         </p>
         <header className="brand">
           <p className="wordmark">
@@ -115,11 +115,11 @@ export function App() {
         </header>
 
         <div className="title">
-          <h1 lang="ko">BPA 친환경 북극항로 연계 SLB</h1>
-          <p className="deck">Sustainability-linked bond, Token-2022 on Solana</p>
-          <p className="clause" lang="ko">
-            비청정 연료 비중이 목표(%) 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가
-            없으면 525bp로 한 번 오르고, 그 뒤에는 내려가지 않습니다.
+          <h1>BPA sustainability-linked bond for the Arctic route</h1>
+          <p className="deck">Token-2022 on Solana</p>
+          <p className="clause">
+            A non-clean-fuel share at or under the target keeps 500 bp. A share above the target, or
+            no report by the deadline, steps once to 525 bp and does not step down.
           </p>
         </div>
 
@@ -178,8 +178,9 @@ export function App() {
                 <ShareRail view={view} />
                 <p className="kpi-caption">
                   Non-clean-fuel share of Busan port bunkering supply. Lower is better. An external
-                  verifier signs the figure. Period {view.periodIndex} · {view.outcomeLabel}.
+                  verifier signs the figure.
                 </p>
+                <p className="period-line">{periodStatus(view)}</p>
               </div>
               <ClockRemaining remaining={remaining} />
             </div>
@@ -235,10 +236,7 @@ export function App() {
       </section>
 
       <section className="desk" aria-label="Demo controls and records">
-        <FlowStrip view={view} />
-
-        <div>
-          <h2>Demo steps</h2>
+        <FlowStrip view={view}>
           {view === null ? (
             <div className="steps steps-start">
               <button
@@ -302,7 +300,7 @@ export function App() {
               {actionError}
             </p>
           ) : null}
-        </div>
+        </FlowStrip>
 
         {rpcError !== null ? (
           <p className="error" role="alert">
@@ -372,16 +370,6 @@ export function App() {
         </p>
       </section>
     </main>
-  );
-}
-
-function ExampleDataNote() {
-  return (
-    <p className="example-note">
-      <span lang="ko">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</span>
-      {" · "}
-      Supply figures are example data for this demo, not a BPA statistic.
-    </p>
   );
 }
 
@@ -486,6 +474,11 @@ function WalletLine({
       . {detail}.
     </p>
   );
+}
+
+function periodStatus(view: DemoView): string {
+  const when = view.onTime !== null ? "on-time" : view.late !== null ? "late" : "no report";
+  return `Period ${view.periodIndex} · ${view.outcomeLabel} · ${when}`;
 }
 
 function rateNote(view: DemoView): string {

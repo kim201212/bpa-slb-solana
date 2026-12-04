@@ -1,6 +1,9 @@
 /**
  * Where the demo is in its five steps, and what the presenter does next.
  * Pure: it reads the polled bond view and returns labels. No chain calls.
+ *
+ * The five step titles are the only Korean on this strip. The sentence under
+ * them is English.
  */
 
 export type FlowStepId = "open" | "submit" | "record" | "crank" | "coupon";
@@ -9,10 +12,8 @@ export type FlowStepState = "done" | "current" | "todo" | "skipped";
 export interface FlowStep {
   id: FlowStepId;
   state: FlowStepState;
-  /** Korean label, the one read aloud on stage. */
+  /** Korean name, the one read on the process line. */
   title: string;
-  /** Short English gloss under it. */
-  gloss: string;
 }
 
 export interface FlowView {
@@ -35,12 +36,12 @@ export interface FlowInput {
 
 const OUTCOME_OPEN = 0;
 
-const LABELS: Record<FlowStepId, { title: string; gloss: string }> = {
-  open: { title: "기간 개설", gloss: "Open period" },
-  submit: { title: "데이터 · 서명", gloss: "Verifier signs the share" },
-  record: { title: "온체인 기록", gloss: "Report on chain" },
-  crank: { title: "기한 후 Crank", gloss: "Crank after deadline" },
-  coupon: { title: "쿠폰 확정", gloss: "Coupon set" },
+const TITLES: Record<FlowStepId, string> = {
+  open: "기간 개설",
+  submit: "데이터 · 서명",
+  record: "온체인 기록",
+  crank: "기한 후 Crank",
+  coupon: "쿠폰 확정",
 };
 
 const ORDER: FlowStepId[] = ["open", "submit", "record", "crank", "coupon"];
@@ -49,14 +50,14 @@ export function demoFlow(input: FlowInput | null): FlowView {
   if (input === null) {
     return {
       steps: build({ open: "current" }),
-      now: "Start local demo를 누르면 채권이 발행되고 첫 기간의 보고 기한(40초)이 시작됩니다.",
+      now: "Start local demo issues the bond and starts the first period's 40-second report deadline.",
     };
   }
   if (input.outcome !== OUTCOME_OPEN) {
     const reported: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
     return {
       steps: build({ open: "done", submit: reported, record: reported, crank: "done", coupon: "done" }),
-      now: `${closedSentence(input)} Open next period로 다음 기간을 엽니다.`,
+      now: `${closedSentence(input)} Open next period opens the next period.`,
     };
   }
   const pastDeadline = input.clock > input.reportDeadline;
@@ -65,19 +66,19 @@ export function demoFlow(input: FlowInput | null): FlowView {
     return {
       steps: build({ open: "done", submit: reported, record: reported, crank: "current" }),
       now: input.hasOnTimeReport
-        ? "기한이 지났습니다. Crank를 누르면 on-time 보고와 목표를 비교해 결과를 확정합니다. 누구나 누를 수 있습니다."
-        : "기한까지 on-time 보고가 없습니다. Crank를 누르면 MissedAbsent로 확정되고 쿠폰이 오릅니다.",
+        ? "The deadline has passed. Crank compares the on-time report with the target and settles the period. Anyone may press it."
+        : "No on-time report arrived by the deadline. Crank settles the period as MissedAbsent and the coupon steps up.",
     };
   }
   if (input.hasOnTimeReport) {
     return {
       steps: build({ open: "done", submit: "done", record: "done", crank: "current" }),
-      now: "보고가 온체인에 기록됐습니다. 쿠폰은 아직 그대로입니다. 기다리는 동안 해시 대조(Auditor check)를 보여 줄 수 있고, 기한이 지나면 Crank를 누를 수 있습니다.",
+      now: "The report is on chain. The coupon has not moved. Show the auditor check while you wait. Crank is available once the deadline passes.",
     };
   }
   return {
     steps: build({ open: "done", submit: "current" }),
-    now: "Submit met 또는 Submit miss로 이번 기간의 공급 데이터를 제출합니다. 기한 안에 들어가야 on-time입니다.",
+    now: "Submit met or Submit miss sends this period's supply. It counts as on-time only before the deadline.",
   };
 }
 
@@ -93,24 +94,26 @@ export function couponEffect(
 ): string {
   const stepped = baseBps + stepBps;
   if (steppedUp) {
-    return met
-      ? `Met. 쿠폰은 이미 ${stepped} bp이고 내려가지 않습니다`
-      : `Missed. 쿠폰은 이미 ${stepped} bp이고 더 오르지 않습니다`;
+    const outcome = met ? "Met" : "Missed";
+    return `${outcome}. Already stepped, the coupon does not move again. It stays at ${stepped} bp.`;
   }
-  return met ? `Met, 쿠폰 ${baseBps} bp 유지` : `Missed, 쿠폰 ${stepped} bp로 상승`;
+  return met
+    ? `Met. The coupon stays at ${baseBps} bp.`
+    : `Missed. The coupon steps up to ${stepped} bp.`;
 }
 
 function closedSentence(input: FlowInput): string {
   const period = `Period ${input.periodIndex}`;
+  const coupon = `The coupon is ${input.currentRateBps} bp.`;
   if (input.outcomeLabel === "Met") {
-    return `${period}: 목표 달성(Met). 쿠폰은 ${input.currentRateBps} bp입니다.`;
+    return `${period} met the target. ${coupon}`;
   }
   if (input.outcomeLabel === "MissedAbsent") {
-    return `${period}: 기한 내 보고 없음(MissedAbsent). 쿠폰은 ${input.currentRateBps} bp입니다.`;
+    return `${period} had no on-time report (MissedAbsent). ${coupon}`;
   }
-  return `${period}: 목표 초과(MissedAboveTarget). 쿠폰은 ${input.currentRateBps} bp입니다.`;
+  return `${period} is above the target (MissedAboveTarget). ${coupon}`;
 }
 
 function build(states: Partial<Record<FlowStepId, FlowStepState>>): FlowStep[] {
-  return ORDER.map((id) => ({ id, state: states[id] ?? "todo", ...LABELS[id] }));
+  return ORDER.map((id) => ({ id, state: states[id] ?? "todo", title: TITLES[id] }));
 }

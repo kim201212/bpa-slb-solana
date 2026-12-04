@@ -511,6 +511,13 @@ code {
   font-size: var(--text-sm);
 }
 
+.period-line {
+  margin-top: 6px;
+  color: var(--color-on-navy-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .example-note {
   margin: var(--space-s) 0 0;
   color: var(--color-on-navy-2);

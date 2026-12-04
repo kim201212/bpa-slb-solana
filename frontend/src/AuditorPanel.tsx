@@ -93,24 +93,20 @@ export function AuditorPanel({
 
   return (
     <section className="panel auditor" id="auditor-check" aria-label="Auditor check">
-      <h2>
-        <span lang="ko">해시 대조</span> <span className="en">Auditor check</span>
-      </h2>
-      <div className={onChainHex === null ? "auditor-target" : "auditor-target auditor-target-on"} lang="ko">
+      <h2>Auditor check</h2>
+      <p className="auditor-target">
         {onChainHex === null || slot === null ? (
-          <>
-            <b>비교 대상 없음</b> 이 기간에는 아직 온체인 보고가 없습니다. 보고를 제출하면 그 commitment와
-            대조합니다.
-          </>
+          "Nothing on chain to compare yet. After a report is submitted, this check uses that commitment."
         ) : (
           <>
-            <b>비교 대상</b> Period {periodIndex ?? 0}의 {slot} commitment{" "}
+            Comparing period {periodIndex ?? 0} {slot} commitment{" "}
             <code title={onChainHex}>
               {onChainHex.slice(0, 8)}…{onChainHex.slice(-4)}
             </code>
+            .
           </>
         )}
-      </div>
+      </p>
       <p>Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.</p>
       <p>
         Raw KPI JSON and the salt stay off-chain. This check recomputes the salted SHA-256 with
@@ -118,13 +114,13 @@ export function AuditorPanel({
         period.
         The on-time slot is used when it is filled. Otherwise the late slot is used.
       </p>
-      <ol className="auditor-how" lang="ko">
-        <li>공개된 문서(JSON)와 salt를 아래에 넣습니다.</li>
+      <ol className="auditor-how">
+        <li>Paste the disclosed document and the salt below.</li>
         <li>
-          <b>Check commitment</b>를 누르면 SHA-256(문서 + salt)를 다시 계산합니다.
+          <b>Check commitment</b> recomputes SHA-256 of the document and the salt.
         </li>
-        <li>체인의 commitment와 같으면 match, 한 글자라도 다르면 mismatch입니다.</li>
-        <li>해시가 같으면 문서에서 비중을 다시 계산해, 서명된 숫자와도 비교합니다.</li>
+        <li>The same hash is a match. Any difference is a mismatch.</li>
+        <li>When the hash matches, the page recomputes the share and compares it with the signed number.</li>
       </ol>
       <label htmlFor="auditor-kpi">
         KPI JSON
@@ -193,13 +189,13 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
       <p className={verdict.kind} role={verdict.kind === "match" ? "status" : "alert"}>
         {verdict.kind === "number-mismatch" ? "number mismatch" : verdict.kind}
       </p>
-      <div className="auditor-explain" lang="ko">
+      <p className="auditor-explain">
         {verdict.kind === "match"
-          ? "공개된 문서의 해시가 체인의 기록과 같습니다. 문서는 제출된 뒤 바뀌지 않았습니다."
+          ? "The disclosed document hashes to the on-chain record. It has not changed since it was submitted."
           : verdict.kind === "mismatch"
-            ? "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 당시와 다릅니다."
-            : "문서는 제출된 것과 같습니다. 그런데 서명된 숫자가 이 문서에서 나온 값이 아닙니다."}
-      </div>
+            ? "The disclosed document does not hash to the on-chain record. The document or the salt differs from what was submitted."
+            : "The document is the one that was submitted. The signed number is not the share this document produces."}
+      </p>
       <NumberLine verdict={verdict} />
       <p>
         {verdict.slot} on-chain <code>{verdict.onChain}</code>
@@ -223,18 +219,17 @@ function NumberLine({
   const attained = `${scaledToPercent(verdict.attainedScaled)}%`;
   if (!verdict.numberChecked || verdict.computedScaled === null) {
     return (
-      <div className="auditor-number" lang="ko">
-        숫자 대조: 이 문서는 이 화면에서 비중을 다시 계산할 수 없어 해시만 확인했습니다. 체인의
-        attained는 {attained}입니다.
-      </div>
+      <p className="auditor-number">
+        This document cannot be scored here, so only the hash was checked. On-chain attained is {attained}.
+      </p>
     );
   }
   const computed = `${scaledToPercent(verdict.computedScaled)}%`;
+  const relation = verdict.kind === "match" ? "=" : "≠";
   return (
-    <div className="auditor-number" lang="ko">
-      숫자 대조: 문서에서 계산한 비중 <b>{computed}</b> {verdict.kind === "match" ? "=" : "≠"} 체인의
-      attained <b>{attained}</b>
-    </div>
+    <p className="auditor-number">
+      Share from the document <b>{computed}</b> {relation} on-chain attained <b>{attained}</b>.
+    </p>
   );
 }
 

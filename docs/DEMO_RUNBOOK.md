@@ -16,7 +16,7 @@ The UI admin, the investor, and the outsider are fixed seeds. These addresses ar
 | Allowlisted wallet | `4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3` |
 | Second wallet | `JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2` |
 
-On the page, the bond line under Demo steps shows `Gtom...QxGX`. A report row shows the verifier as `CvW3...CBJA`. The title tooltip on either one is the full address. The allowlisted wallet and the second wallet keep these full addresses inside the `Wallet accounts` disclosure. `Last signature` after **Start local demo** is still the full bond address.
+On the page, the bond line under the action buttons shows `Gtom...QxGX`. A report row shows the verifier as `CvW3...CBJA`. The title tooltip on either one is the full address. The allowlisted wallet and the second wallet keep these full addresses inside the `Wallet accounts` disclosure. `Last signature` after **Start local demo** is still the full bond address.
 
 `npm run demo` uses a new payer every run. Its bond address changes. The rehearsal log is the place those addresses appear.
 
@@ -117,20 +117,20 @@ npm run dev
 
 Expected: Vite prints `Local: http://127.0.0.1:5173/`. Open that URL.
 
-Two panels on the right column are for the narration. They read the chain and send nothing.
+The work area reads the chain and sends nothing except the action buttons.
 
-- `데모 흐름` at the top: five steps for the current period (`기간 개설`, `데이터 · 서명`, `온체인 기록`, `기한 후 Crank`, `쿠폰 확정`). The current step has the navy fill. The line under it, starting `지금`, says what just happened and which button is next. With no on-time report at the deadline, steps 2 and 3 show `건너뜀`.
-- `제출 데이터` under the buttons: the supply document a Submit button sends, as a table of fuel, tonnes, and `청정` or `비청정`, then the share (`비청정 3,114 t ÷ 전체 100,000 t = 3.114%`), the result against the target, and two boxes: what goes on chain (attained, commitment, signature) and what stays off chain (the rows, the salt). `Met 문서` and `Miss 문서` switch the table. The chip on the right says whether that document is the one this period holds. Show the table before the Submit click.
+- One process line at the top: `기간 개설`, `데이터 · 서명`, `온체인 기록`, `기한 후 Crank`, `쿠폰 확정`, joined by brass hairlines. The current step is bold with a brass underline. Done steps are muted. With no on-time report at the deadline, steps 2 and 3 are struck through, and a screen reader hears `skipped`. The sentence under that line, directly above the buttons, says what just happened and which button is next. There is no separate `Demo steps` heading.
+- `Supply`, under the facts row: the supply document a Submit button sends, as a table of fuel, tonnes, and `clean` or `not clean`. The calculation is the line under a brass rule, for example `non-clean 3,114 t ÷ total 100,000 t = 3.114%` and `vs 5.000% target`, then what that does to the coupon (`Met. The coupon stays at 500 bp.` or `Missed. The coupon steps up to 525 bp.`). After the one step-up it says `Already stepped, the coupon does not move again.` One footnote: `The clean set is ammonia, biofuel, hydrogen and methanol, and LNG is not counted as clean.` One sentence says the attained share and the commitment hash go on chain, the rows and the salt stay off chain, and the auditor re-hashes the disclosed document. The values sit behind `On-chain and off-chain values`. `Met` and `Miss` are a text toggle. The sentence beside them says `Period N holds this document (on-time)` or `(late)`, or `Submit met will send this document` / `Submit miss will send this document`. The rows carry one label: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.` Show the table before the Submit click. `Auditor check` in that block scrolls to the check.
 
 The page shows:
 
-- A context line at the top of the stage: `부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI`. That line names the route and the non-clean-fuel share. Lower is better. The measured KPI is the non-clean-fuel share of Busan port bunkering supply.
-- Issuer line `Busan Port Authority` with `부산항만공사`, a `Demo, localnet` tag, and the title `BPA 친환경 북극항로 연계 SLB`. Under it, `Sustainability-linked bond, Token-2022 on Solana`.
-- The Korean sentence, on a brass rule, that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Then `KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.` Under that, above the clock line: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.`
+- A context line at the top of the stage: `Busan port, departure port for the Arctic route · non-clean-fuel share`. That line names the route and the non-clean-fuel share. Lower is better. The measured KPI is the non-clean-fuel share of Busan port bunkering supply.
+- Issuer line `Busan Port Authority` with `부산항만공사`, a `Demo, localnet` tag, and the title `BPA sustainability-linked bond for the Arctic route`. Under it, `Token-2022 on Solana`.
+- The coupon rule, on a brass rule: a non-clean-fuel share at or under the target keeps 500 bp, and a share above the target, or no report by the deadline, steps once to 525 bp and does not step down. Then `KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.` Under that, above the clock line: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.`
 - `Clock sysvar is unread.` in a small mono caption.
 - `No demo bond on this validator yet.` The disclaimer sits at the bottom of the navy stage.
-- In the work area, under `Demo steps`, the button **Start local demo**. That button has the navy fill and brass ring. It is the next click. There is no countdown until a period exists.
-- The auditor panel is already on this empty page. It is the card with the brass top edge, directly under `제출 데이터` and above the timeline, headed `해시 대조` `Auditor check`. Its first bar says `비교 대상 없음` until a report is on chain, then `비교 대상` with the period, the slot, and the commitment. `해시 대조로 이동 ↓` in the `제출 데이터` panel scrolls to it. Under the bar it reads `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
+- In the work area, the process line, then the sentence, then the button **Start local demo**. That button has the navy fill and brass ring. It is the next click. There is no countdown until a period exists.
+- The auditor check is already on this empty page. It sits directly under `Supply` and above the timeline, headed `Auditor check`, with a brass hairline rather than a card. Its first line says `Nothing on chain to compare yet. After a report is submitted, this check uses that commitment.` Once a report is on chain, that line names the period, the slot, and the commitment (`Comparing period 0 on-time commitment 13bf0474…9574.`). Under it, `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
 - Bond timeline: `No bond accounts on this validator.` The long fixture note sits behind `Demo fixture files`.
 - At the foot of the work area: `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
 
@@ -140,16 +140,16 @@ Read the title here. **Start local demo** is what starts the 40-second clock.
 
 Click **Start local demo**. When the figure shows 500 bp, the clock line should still say `still at or before`, and `Time left` should be counting. Step 5 is the next click. If that line already says `past`, startup took the whole window. Reset the validator and deploy again, then repeat this step, so the met report is not written into the late slot.
 
-The figure, the target bar, and `Time left` are on the navy stage. Under `Non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.`, and above the clock line: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.` The clock line is a small mono caption under that bar. The polls sentence stays at the foot of the work area. The action buttons are the first block there, under `Demo steps`. Deadline, supply ID, and the bond line sit once, in one row under those buttons. The account-field note sits behind `Supply ID field`.
+The figure, the target bar, and `Time left` are on the navy stage. Under `Non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.` is one line, `Period 0 · Open · no report`. Above the clock line: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.` The clock line is a small mono caption under that bar. The polls sentence stays at the foot of the work area. The process line is the first block in the work area. The sentence sits directly above the action buttons. Deadline, supply ID, and the bond line sit once, in one row under those buttons. The account-field note sits behind `Supply ID field`.
 
 Expected, within a few seconds:
 
 - The big figure is `500 bp`. Under it, `Base rate, held while the target is met.`
 - `Display rate only. No coupon is paid in this demo.` The compounding formula sits behind `Compounding formula`.
 - A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
-- The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
+- The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. A line under the caption reads `Period 0 · Open · no report`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `Time left` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
-- One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` card is above the timeline, under `제출 데이터`.
+- One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` block is above the timeline, under `Supply`. The stage line reads `Period 0 · Open · no report`.
 - Wallets, along the bottom of the stage: `New token accounts start frozen. Only allowlisted wallets are thawed.`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
 - Open `Wallet accounts` for the full lines: `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.` and `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
 - **Submit met** has the navy fill and brass ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
@@ -166,6 +166,7 @@ This commits `fixtures/auditor/matching.json`: Busan bunkering supply, VLSFO 200
 Expected:
 
 - The big figure stays `500 bp`. The rate moves at crank time.
+- The stage line reads `Period 0 · Open · on-time`.
 - The `Reports` row, `On-time`: `3.114%, external verifier CvW3...CBJA`, then the submit time. The full verifier address is the title tooltip. The row has no rating letter. The target bar's attained mark reads `3.114%`, above the track and to the left of the `5.000%` target.
 - `Late` stays `None`.
 - On the next timeline poll (about 2 seconds) the table attained cell reads `3.114%`. Open `Coupon record` for `ATTAINED 3.114% (3114000), on-time report not copied yet` and `AFTER not written`.
@@ -176,14 +177,15 @@ Expected:
 
 Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. Use the seconds that remain while the clock line says `still at or before`. If that line has flipped to `past`, do step 7 first, then come back to this check before **Open next period**. Crank leaves the on-time commitment in place.
 
-The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under the `Reports` row, and above the `Last signature` line. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put. Scroll the work area if a later period pushes the check down.
+The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under `Supply` and above the timeline. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen of the work area. The navy stage stays put. Scroll the work area if a later period pushes the check down.
 
-The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**, the navy button. The result is a banner: the word in large type, one Korean line on what it means, then the two hashes.
+The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**, the navy button. The result is the word, one line on what it means, the number line, then the two hashes.
 
 Expected:
 
 - The word `match`.
-- Under it, `숫자 대조: 문서에서 계산한 비중 3.114% = 체인의 attained 3.114%`. The check recomputes the share from the document's rows and compares it with the signed number. A hash match alone would not show the number came from this document.
+- Under it, `The disclosed document hashes to the on-chain record. It has not changed since it was submitted.`
+- Then `Share from the document 3.114% = on-chain attained 3.114%.` The check recomputes the share from the document's rows and compares it with the signed number. A hash match alone would not show the number came from this document.
 - `on-time on-chain 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
 - `recomputed 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
 
@@ -191,7 +193,7 @@ Click **Tampered fixture** (VLSFO tonnes `2001`), then **Check commitment** agai
 
 Expected:
 
-- The word `mismatch`. There is no `숫자 대조` line: the document is not the committed one, so its number says nothing about the report.
+- The word `mismatch`. There is no share line: the document is not the committed one, so its number says nothing about the report.
 - The on-chain line stays `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
 - `recomputed 678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec`
 
@@ -204,7 +206,7 @@ npm run verifier -- commit --fixture fixtures/auditor/tampered.json --salt a5a5a
 
 After npm's script header, each command prints the canonical JSON, then the hex above.
 
-A third result exists and the page buttons do not produce it: `number mismatch`. It appears when the document hashes to the commitment and its share is not the signed number, for example a report sent with `npm run verifier -- submit ... --attained-scaled <other> --allow-mismatch`. The banner is red and reads `문서에서 계산한 비중 6.228% ≠ 체인의 attained 3.114%`. It is the auditor's off-chain finding. The program does not act on it.
+A third result exists and the page buttons do not produce it: `number mismatch`. It appears when the document hashes to the commitment and its share is not the signed number, for example a report sent with `npm run verifier -- submit ... --attained-scaled <other> --allow-mismatch`. The word is red and the line reads `Share from the document 6.228% ≠ on-chain attained 3.114%.` It is the auditor's off-chain finding. The program does not act on it.
 
 ## 7. Met path, crank (1:30)
 
@@ -214,7 +216,7 @@ Expected:
 
 - The big figure stays `500 bp`. It does not count.
 - `Bond.current_rate_bps 500 · mint current_rate 500`.
-- Period `0 · Met`.
+- The stage line reads `Period 0 · Met · on-time`.
 - Bond timeline, period 0: outcome `Met`, attained `3.114%`, coupon written `500 bp`.
 - Open `Coupon record`: `ATTAINED 3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`, `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
 - **Crank** is disabled again. **Open next period** has the navy fill and brass ring.
@@ -226,7 +228,7 @@ Click **Open next period**. Step 9 is the next click. This click stores a new de
 Expected:
 
 - The big figure stays `500 bp`.
-- Period `1 · Open`.
+- The stage line reads `Period 1 · Open · no report`.
 - A new deadline about 40 seconds ahead. `Time left` starts again over the shrinking bar, and the clock line says `still at or before` that new deadline.
 - The `Reports` row reads `On-time` `None` and `Late` `None`. Period 0 stays on the timeline as Met, 500 bp.
 - Period 1 on the timeline: `Open`, attained `no report yet`, coupon written `not written`.
@@ -244,6 +246,7 @@ Click **Submit miss** while the new clock line says `still at or before`. This i
 Expected:
 
 - The big figure stays `500 bp`.
+- The stage line reads `Period 1 · Open · on-time`.
 - The `Reports` row, `On-time`: `6.228%, external verifier CvW3...CBJA`. No rating letter. The full verifier address is the title tooltip. The target bar's attained mark reads `6.228%`, above the track and to the right of the `5.000%` target.
 - Period 1 stays open until crank. Open `Coupon record`: `ATTAINED 6.228% (6228000), on-time report not copied yet`, `BEFORE 500 bp → AFTER not written`, `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. The attained cell updates on the next poll.
 - **Crank** stays disabled until the new deadline passes. It is the gray disabled button with the brass ring, and the hint `Crank stays off until the deadline passes.` is back. The navy fill appears when Crank enables.
@@ -256,7 +259,7 @@ Expected:
 
 - The big figure counts from 500 to 525, then holds `525 bp`. It does not count again on the next poll. With reduced motion it shows `525 bp` immediately. Under it, `Stepped up from 500 bp after a missed target. It does not step down.`
 - `Bond.current_rate_bps 525 · mint current_rate 525 · stepped_up`.
-- Period `1 · MissedAboveTarget`.
+- The stage line reads `Period 1 · MissedAboveTarget · on-time`.
 - Bond timeline coupon line: `base 500 bp · step 25 bp · current 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
 - Period 1 fades in: outcome `MissedAboveTarget`, attained `6.228%`, coupon written `525 bp`. Open `Coupon record`: `ATTAINED 6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
@@ -363,7 +366,7 @@ If the stage validator dies, or the page shows an RPC error against `http://127.
 - Point the projector at the second laptop and continue from **Crank** (step 7), then the miss path.
 - Localhost does not use the hall network. A failure to reach `127.0.0.1:8899` is this machine's validator process. Devnet is a separate rehearsal. The live proof stays on the local validator.
 
-If the second laptop was cranked already, the screen shows 500 bp and period `0 · Met`. Start at **Open next period** and spend the slot on the step to 525.
+If the second laptop was cranked already, the screen shows 500 bp and the stage line `Period 0 · Met · on-time`. Start at **Open next period** and spend the slot on the step to 525.
 
 If both validators are down, read the saved rehearsal log. The two lines that carry the demo are:
 
