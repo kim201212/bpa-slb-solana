@@ -11,7 +11,7 @@ export type AttainedFrom = "period" | "on-time" | "late" | "none";
 
 /**
  * One period account, plus the live report slots when a KpiReport exists.
- * Rates and CII figures are the raw account integers.
+ * Rates and share figures are the raw account integers. The screen labels the share as %.
  */
 export interface PeriodSnapshot {
   index: number;
@@ -42,7 +42,7 @@ export interface PeriodRow {
   index: number;
   missing: boolean;
   targetScaled: number | null;
-  /** Null when this period has no on-time CII figure to put next to the target. */
+  /** Null when this period has no on-time share figure to put next to the target. */
   attainedScaled: number | null;
   attainedFrom: AttainedFrom;
   /** Late-slot attained, shown beside the row. Crank does not read it. */

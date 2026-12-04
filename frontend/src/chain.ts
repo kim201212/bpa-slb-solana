@@ -190,6 +190,11 @@ export function formatScaled(scaled: number): string {
   return `${whole}.${fraction}`;
 }
 
+/** Non-clean-fuel share of bunkering supply. Scale stays 10^6. */
+export function formatKpi(scaled: number): string {
+  return `${formatScaled(scaled)}%`;
+}
+
 export function crankAllowed(clock: number, reportDeadline: number, outcome: number): boolean {
   return clock > reportDeadline && outcome === OUTCOME_OPEN;
 }
@@ -234,7 +239,7 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     outcome,
     outcomeLabel: OUTCOME_LABELS[outcome] ?? `outcome ${outcome}`,
     reportDeadline: deadline,
-    targetLabel: `${formatScaled(target)} gCO2/DWT-nm`,
+    targetLabel: formatKpi(target),
     clock,
     crankEnabled: crankAllowed(clock, deadline, outcome),
     onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
@@ -499,7 +504,7 @@ function slotFrom(kpi: KpiAccount, which: "onTime" | "late"): ReportSlot {
   const submittedAt = which === "onTime" ? kpi.onTimeSubmittedAt : kpi.lateSubmittedAt;
   const commitment = which === "onTime" ? kpi.onTimeCommitment : kpi.lateCommitment;
   return {
-    attainedLabel: `${formatScaled(attained.toNumber())} gCO2/DWT-nm`,
+    attainedLabel: formatKpi(attained.toNumber()),
     ratingLetter: RATING_LETTERS[rating] ?? String(rating),
     verifier: verifier.toBase58(),
     submittedAt: submittedAt.toNumber(),

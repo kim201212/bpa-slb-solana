@@ -1,6 +1,8 @@
 # Demo runner
 
-One command runs the [demo script](PLAN.md#demo-script-same-code-both-outcomes) on a clean stock `solana-test-validator` from Solana CLI 4.1.2. The same program takes both paths: period 0 stays at **500 bp** after the met fixture, and period 1 steps to **525 bp** after the miss fixture. The timed stage script for the judges is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md).
+One command runs the [demo script](PLAN.md#demo-script-same-code-both-outcomes) on a clean stock `solana-test-validator` from Solana CLI 4.1.2. The issuer on the screen is **BPA** (Busan Port Authority, 부산항만공사). The KPI label is the non-clean-fuel share of Busan port bunkering supply, in **%**, signed by the external verifier. Lower is better. The same program takes both paths: period 0 stays at **500 bp** after the met figure (**3.114%**, at or under the **5.000%** target), and period 1 steps to **525 bp** after the miss figure (**6.228%**). The timed stage script for the judges is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md).
+
+The runner still submits the DCS fixtures named below. Voyage files with no `schema` key still go through `compute_cii`, which yields attained scaled `3114000` and `6228000`. The screen prints those integers as percent: 3.114% stays at 500 bp, and 6.228% steps to 525 bp. `fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With `clean_fuels` omitted they sign the same two integers. The demo command does not submit them. `vessel_imo` on the bond is the numeric supply-series ID `1234567`. `capacity_dwt` stays `100000` on the DCS files.
 
 The runner adds no instruction and no account. It calls `initialize_bond`, `add_kyc`, `mint_to_investor`, and `open_next_period` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
 
@@ -49,12 +51,12 @@ It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on e
 ## What it checks
 
 1. Reset ledger at `target/demo-ledger`, genesis SOL to the throwaway payer, deploy `target/deploy/slb_bond.so` at `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5`.
-2. Bond id `0`, IMO `1234567`, target scaled `5000000`, base rate `500` bp, step-up `25` bp. The verifier is `fixtures/keys/verifier.json`. Period 0 uses the durations above.
+2. Bond id `0`, supply-series ID `1234567` (account field `vessel_imo`), target scaled `5000000` (labeled **5.000%**), base rate `500` bp, step-up `25` bp. The external verifier is `fixtures/keys/verifier.json`. Period 0 uses the durations above.
 3. Allowlist a fresh investor and mint `1000` units. The investor account thaws. A second wallet, never allowlisted, gets a token account that the mint's default state freezes at amount 0. `mint_to_investor` for that wallet fails with `AccountNotInitialized`, and the account stays frozen at 0.
-4. Verifier CLI submits `fixtures/dcs/container-met.json` with rating `A` and the published demo salt (32 bytes of `0xA5`). Attained scaled is `3114000`.
+4. The external verifier CLI submits `fixtures/dcs/container-met.json` with rating `A` and the published demo salt (32 bytes of `0xA5`). Attained scaled is `3114000`, shown as **3.114%**.
 5. Wait until the Clock sysvar is strictly after the deadline. Keeper cranks period 0. Outcome is Met (`1`). `Bond.current_rate_bps` and the mint extension `current_rate` stay `500`. `stepped_up` stays false.
 6. Admin opens period 1 with the same durations and the same target.
-7. Verifier CLI submits `fixtures/dcs/container-miss-period-1.json` (2,000 t, rating `E`, attained scaled `6228000`).
+7. The external verifier CLI submits `fixtures/dcs/container-miss-period-1.json` (rating `E`, attained scaled `6228000`, shown as **6.228%**).
 8. Wait, then the keeper cranks period 1. Outcome is MissedAboveTarget (`3`). Both rates are `525`. `stepped_up` is true.
 
 `target/demo-ledger`, `target/demo-payer.json`, and `target/demo-validator.log` are gitignored with the rest of `target/`.

@@ -1,0 +1,1 @@
+{"example_data":true,"imo":1234567,"period_index":0,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"4000"},{"fuel_type":"LNG","tonnes":"2228"},{"fuel_type":"methanol","tonnes":"93772"}],"vessel_name":"BUSAN DEMO"}

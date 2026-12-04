@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Local demo page for the shipping sustainability-linked bond.",
+  "description": "Local demo page for the BPA bunkering sustainability-linked bond.",
   "scripts": {
     "dev": "vite",
     "preview": "vite preview",

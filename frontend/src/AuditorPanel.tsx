@@ -72,7 +72,8 @@ export function AuditorPanel({
       <h2>Auditor check</h2>
       <p>
         Raw KPI JSON and the salt stay off-chain. This check recomputes the salted SHA-256 with
-        the verifier commitment code and compares it to the KpiReport commitment on this period.
+        the external verifier commitment code and compares it to the KpiReport commitment on this
+        period.
         The on-time slot is used when it is filled. Otherwise the late slot is used.
       </p>
       <label htmlFor="auditor-kpi">

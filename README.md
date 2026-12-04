@@ -1,12 +1,14 @@
-# Busan Shipping SLB (demo)
+# BPA bunkering SLB (demo)
 
 Busan Blockchain Hackathon 2026, Track 01 Busan RWA.
 
-A tokenized shipping sustainability-linked bond (해운 지속가능연계채권) on Solana. A class society signs the vessel's attained CII. After the report deadline, anyone can crank the period: if the signed figure is above that period's target, or if no on-time report arrived, the Token-2022 coupon rate steps from **500 bp to 525 bp** and stays there.
+A tokenized sustainability-linked bond issued by **Busan Port Authority (부산항만공사, BPA)**. The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An external verifier signs the attained share. After the report deadline, anyone can crank the period: if the signed figure is above that period's target, or if no on-time report arrived, the Token-2022 coupon rate steps from **500 bp to 525 bp** and stays there.
 
-`KpiReport` stores the 64-byte ed25519 signature, the attained figure, and a salted SHA-256 commitment. Fuel and voyage rows stay off-chain. KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets.
+The screen shows the demo integers as percent: target **5.000%**, met **3.114%** (coupon stays 500 bp), miss **6.228%** (coupon steps to 525 bp). The program still compares `attained <= target` on a scaled integer. Field names are unchanged. `vessel_imo` holds a numeric supply-series ID (`1234567` in the demo). `capacity_dwt` stays `100000` and is not the share's denominator. The mapping is in [fixtures/bunkering/README.md](fixtures/bunkering/README.md).
 
-This repository is a hackathon prototype. The verifier key, the voyage files, and the coupon "payment" are demo stand-ins.
+`KpiReport` stores the 64-byte ed25519 signature, the attained figure, and a salted SHA-256 commitment. The supply rows stay off-chain. KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets. The pitch presents admin succession as a BPA multisig. The frozen program stores one admin pubkey.
+
+This repository is a hackathon prototype. The external-verifier key, the example bunkering files, and the coupon "payment" are demo stand-ins. Whether LNG counts as clean is an open team decision.
 
 ## Docs
 
@@ -24,7 +26,7 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 | `services/keeper` | One-shot crank. The only command is `crank`. |
 | `frontend` | Vite + React demo. It initializes a bond on the local validator, submits a met or miss report, cranks after the Clock sysvar passes the deadline, and shows the coupon in basis points. **Auditor check** pastes KPI JSON and a salt, calls `auditCommitment`, and shows `match` or `mismatch`. With no `KpiReport` commitment on the period it shows the recomputed digest and the sentence "This period has no KpiReport commitment to compare." It reads the on-time commitment when that slot is filled, and the late commitment otherwise. The buttons are `Matching fixture`, `Tampered fixture`, and `Check commitment`. **Bond timeline** is read-only. It lists every bond on the validator. Each period row shows the target against attained CII, met or missed (`Open`, `Met`, `MissedAbsent`, `MissedAboveTarget`), the coupon carried in, the coupon written at crank, and the coupon record. The panel says the screen is not a legal verification. CI runs `lint` and `build`. |
 | `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
-| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), example Busan bunkering supply (`fixtures/bunkering/busan-supply.example.json`), a cached THETIS-MRV extract, the demo verifier key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document) and `fixtures/auditor/tampered.json` (that document with fuel tonnes `1001`). |
+| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), example Busan bunkering supply (`fixtures/bunkering/busan-supply.example.json`), example v1 supply files the demo command does not submit (`fixtures/bunkering/share-met.json` signs `3114000`, `share-miss.json` and `share-miss-period-1.json` sign `6228000`), a cached THETIS-MRV extract, the external-verifier demo key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document) and `fixtures/auditor/tampered.json` (that document with fuel tonnes `1001`). |
 | `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, `tests/bond_timeline_view.ts`, and `tests/bunkering_supply_chain.ts`. Share parsing tests are `tests/bunkering_share.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
 | `scripts` | `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` writes the devnet program id into `Anchor.toml` on the runner. |
 | `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
@@ -34,10 +36,10 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 
 Labeled as fakes.
 
-- The verifier is a demo keypair in `fixtures/keys/`. It is a stand-in for DNV Veracity or a 한국선급 API, which are partner-only.
-- Voyage data is synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- The external verifier is a demo keypair in `fixtures/keys/`. It is not a BPA key and not a class-society API.
+- Voyage data is synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01). `npm run demo` still submits that JSON.
 - `fixtures/bunkering/busan-supply.example.json` is example data. It is not a Busan Port Authority bunkering statistic and not a legal KPI source.
-- KYC is the admin writing an allowlist account. There is no identity provider.
+- KYC is the admin writing an allowlist account. There is no identity provider. The pitch admin is a multisig; the program still has one admin pubkey.
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.

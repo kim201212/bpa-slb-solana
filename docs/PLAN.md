@@ -1,8 +1,10 @@
-# Shipping SLB — development plan
+# BPA bunkering SLB — development plan
 
 Busan Blockchain Hackathon 2026, Track 01 Busan RWA. DSRV.
 
-A tokenized shipping sustainability-linked bond (해운 지속가능연계채권, SLB) on Solana. A class society signs the fleet's attained CII for the period. After the report deadline, anyone may crank the period. If the signed attained CII is above the bond's own target, or if no on-time report exists, the Token-2022 interest rate steps from 500 bp to 525 bp and stays there.
+A tokenized sustainability-linked bond on Solana. The issuer is **Busan Port Authority (부산항만공사, BPA)**. The KPI is the non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better. An external verifier signs the attained share. After the report deadline, anyone may crank the period. If the signed share is above the bond's own target, or if no on-time report exists, the Token-2022 interest rate steps from 500 bp to 525 bp and stays there.
+
+Decided 4 Dec 2026. This label pass does not change the program or the IDL. Environment variables are unchanged. `attained <= target` stays. The screen labels the same scaled integers as `%`. `vessel_imo` and the capacity fields keep their names. The verifier CLI already accepts `busan-port-bunkering-supply/v1` and `--clean-fuels`. See [Field mapping](#field-mapping-frozen-names).
 
 This document is the schedule, the scope line, and the risk list. Account layouts, PDA seeds, and the verified Solana constraints live in [ARCHITECTURE.md](ARCHITECTURE.md). GitHub issue text lives in [ISSUES.md](ISSUES.md).
 
@@ -10,20 +12,20 @@ Checked against Solana and Token-2022 sources on 30 Nov 2026. The three verifica
 
 ## Goal
 
-Show, on a local validator, a KYC-gated Token-2022 bond whose coupon rate changes because a program checked a class-society signature and a deadline. The number on the screen moves from **500 bp to 525 bp** when the KPI is missed or unreported, and stays **500 bp** when the on-time report is inside the target.
+Show, on a local validator, a KYC-gated Token-2022 bond whose coupon rate changes because a program checked an external-verifier signature and a deadline. The number on the screen moves from **500 bp to 525 bp** when the KPI is missed or unreported, and stays **500 bp** when the on-time share is at or under the target.
 
 The demo is a hackathon prototype. It is an illustration of the operational gap (manual KPI checks, manual coupon fixes, manual disclosure). It is an issuance only in the story told to the judges.
 
 ## User story
 
-Four seats, one bond.
+Four seats, one bond. The issuer is BPA.
 
 1. **Investor.** A KYC'd wallet holds bond units. New token accounts start frozen, so an unknown wallet cannot receive the bond. The wallet's displayed coupon follows the mint's interest rate.
-2. **Securities firm (admin).** One demo key is the account manager. It allowlists wallets, mints units, and registers the verifier key. Under the Korean token-securities framing this is the phase-1 institutional private-bond account-manager role. The on-chain role is a single admin pubkey.
-3. **Class society (verifier).** A demo ed25519 key plays DNV or 한국선급. It signs the attained CII, the rating, and a salted commitment to the raw voyage file. The raw file never lands on-chain.
+2. **BPA admin.** Busan Port Authority allowlists wallets, mints units, registers the external verifier, and opens the next period. **Succession is a multisig**: the pitch presents that admin as BPA's designated signers acting together, so a later change of signers is a multisig membership change. The frozen program stores one admin pubkey and has no multisig account. This build does not add one.
+3. **External verifier.** A demo ed25519 key signs the attained non-clean-fuel share, the rating, and a salted commitment to the off-chain file. The raw file never lands on-chain. The key is not a BPA key.
 4. **Anyone, including a regulator.** After the deadline they crank the period. They can recompute the commitment from the disclosed file and salt, and they can read the verifier registry, the report, and the crank outcome.
 
-KOBC in Busan already buys shipping SLBs whose coupon moves with CII, and that check is manual. Hapag-Lloyd's EUR bond due 2028 steps the coupon 25 bp if the target is missed. This demo automates that 25 bp step for one container-fleet fixture: 500 bp becomes 525 bp.
+The coupon step is 25 bp. An on-time share at or under the target leaves **500 bp**. A share above the target, or a missing on-time report, moves the coupon to **525 bp** and leaves it there.
 
 ## Decisions
 
@@ -31,20 +33,31 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 
 | Topic | Decision |
 | --- | --- |
-| KPI | Bond-specific yearly trajectory. The program compares signed `attained` with the period's `target`. Met means `attained <= target`. The target is one integer per period, in gCO2 per DWT-nm, scaled by 10^6. How the issuer picked the target stays off-chain. The program does not read IMO reduction factors. Demo targets are illustrative. Confirmed by Hyunggi. |
-| Why a custom target | ICMA SLB Principles ask for ambition beyond the regulatory floor. The plugin may print the MEPC required CII beside the bond target. That printout is a reference. It is a different number from the target stored on the period. |
+| KPI | Non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better. The program compares signed `attained` with the period's `target`. Met means `attained <= target`. The target is one integer per period, scaled by 10^6. The screen labels `5_000_000` as **5.000%**. How BPA picked the target stays off-chain. The program does not read a direction flag and does not read IMO reduction factors. Demo targets are illustrative. Decided 4 Dec 2026. |
+| Why a custom target | The ceiling is BPA's bond-specific share, not a regulatory CII line. The offline CII calculator can still print a MEPC reference. That printout is not this bond's target. |
+| LNG | Whether LNG counts as clean is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. The share formula does not special-case LNG. |
 | Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo passes a period of about 2.5 minutes and a deadline one minute after period end, so both outcomes run live on the same code. |
 | Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
-| Ships | Container fleet is the demo, with one synthetic ship (IMO 1234567, name BUSAN DEMO) standing in for a one-ship fleet. Bulk carrier is a second fixture and a second calculator golden test. It is optional on the demo screen. |
+| Subject | One numeric supply-series ID in `vessel_imo` (demo `1234567`). Capacity fields stay; the share does not divide by deadweight. See [Field mapping](#field-mapping-frozen-names). The bulk-carrier file remains a calculator golden test. It is not the demo KPI. |
 | Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
 | Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
 | Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. The manual workflow is in [DEPLOY_DEVNET.md](DEPLOY_DEVNET.md). It has not been run, so devnet is not deployed yet. |
 
-Illustrative demo target, chosen so the two fixtures land on opposite sides of it, and so the number is tighter than the 2026 regulatory required CII of this sample ship (about 6.338 gCO2/DWT-nm; see the architecture doc):
+Illustrative demo target. The same scaled integers as before, labeled as percent, so the met path stays 500 bp and the miss path stays 525 bp:
 
-- Target: **5.000 gCO2/DWT-nm** (`target_scaled = 5_000_000`).
-- Met fixture: 1,000 t HFO → attained **3.114** (`3_114_000`).
-- Miss fixture: 2,000 t HFO → attained **6.228** (`6_228_000`).
+- Target: **5.000%** (`target_scaled = 5_000_000`).
+- Met: **3.114%** (`attained_scaled = 3_114_000`). Coupon stays **500 bp**.
+- Miss: **6.228%** (`attained_scaled = 6_228_000`). Coupon steps to **525 bp**.
+
+`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With `clean_fuels` omitted, `verifier sign` writes `3114000` and `6228000`. `npm run demo` does not submit those files. It submits `fixtures/dcs/container-met.json` and `fixtures/dcs/container-miss-period-1.json`. Voyage files with no `schema` key still go through `compute_cii`, which yields attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the provisional default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
+
+## Field mapping (frozen names)
+
+| Frozen field | Demo value | Story meaning |
+| --- | --- | --- |
+| `vessel_imo` | `1234567` | Numeric supply-series ID. The account field, the signed message at offset 40, and the voyage key `imo` all carry this number. It is not a ship IMO in this story. |
+| `capacity_dwt` | `100000` | Kept on the DCS voyage JSON. A `busan-port-bunkering-supply/v1` file cannot carry it. The share does not divide by deadweight. |
+| `capacity_unit` | `0` (DWT) | Kept on the bond. Init still rejects any other unit. |
 
 ## MVP, fakes, and roadmap
 
@@ -58,13 +71,13 @@ Illustrative demo target, chosen so the two fixtures land on opposite sides of i
 - One step, 500 → 525, then the rate stays.
 - A small web UI that polls the rate and shows 500 or 525. The same page has a read-only bond timeline and an off-chain auditor hash check (`auditCommitment`).
 - Verifier CLI and a one-shot keeper.
-- Offline CII calculator and a cached THETIS-MRV snapshot, as cross-checks. They are public data tools. They are the legal KPI source for nothing.
+- Offline CII calculator and a cached THETIS-MRV snapshot, as cross-checks. Voyage files with no `schema` key still go through `compute_cii`. They are public data tools. They are not the bunkering-share KPI.
 
 ### Fakes, labeled as fakes in the UI and the README
 
-- The verifier is a demo keypair in `fixtures/keys/`. It is a stand-in for DNV Veracity or a 한국선급 API, which are partner-only.
-- Voyage data is synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
-- KYC is the admin writing an allowlist account. There is no identity provider.
+- The external verifier is a demo keypair in `fixtures/keys/`. It is not a BPA key and not a class-society API.
+- `fixtures/bunkering/busan-supply.example.json` is example data and not a BPA statistic. `share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are the same schema and are also example data. `npm run demo` still submits synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- KYC is the admin writing an allowlist account. There is no identity provider. Admin succession in the pitch is a multisig; the program still stores one admin pubkey.
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.
@@ -72,8 +85,13 @@ Illustrative demo target, chosen so the two fixtures land on opposite sides of i
 
 ### Roadmap (not in the 12.1–12.15 build)
 
+None of the following is implemented. The 5 Dec freeze still means no new account or instruction.
+
+- **KPI direction flag.** Today met is `attained <= target`, which is the right test for a lower-is-better share. A flag would let a later KPI be higher-is-better. Not built.
+- **Multiple KPIs.** Today one attained integer per period steps the coupon. A later bond could carry more than one signed figure. Not built.
+- **Absolute-emissions disclosure.** The coupon test is the non-clean share (%). A later disclosure would publish absolute tonnes beside the share. The share stays the step-up test until that exists. Not built.
 - **Follow-on: Confidential Balances** on a second mint, on devnet. Verdict and the mint-creation constraint are in the architecture doc. Short version: the feature is live again on Solana clusters, and it stays out of this hackathon build.
-- **Later: Groth16 "CII met"** verified with `sol_alt_bn128_group_op`. A circuit, a trusted setup, and a compute budget. Research, after the hackathon.
+- **Later: Groth16 over the committed share** verified with `sol_alt_bn128_group_op`. A circuit, a trusted setup, and a compute budget. Research, after the hackathon.
 - Rejected for this design: Arcium C-SPL (too early) and Elusiv (shut down).
 
 ## Milestone calendar
@@ -97,10 +115,10 @@ Times are the demo arguments, not constants in the program.
 
 1. Start a clean local validator and run init. Period length **150 seconds**. Report window **60 seconds**. Deadline = period end + 60 seconds. Target scaled `5_000_000`. Rate **500**.
 2. Allowlist the investor wallet, mint units, show the frozen-by-default behavior with a second wallet that was never allowlisted.
-3. **Met path.** Verifier CLI submits the 1,000 t fixture (attained 3.114). UI shows the report and still shows 500, because the rate moves at crank time.
+3. **Met path.** The external verifier submits the on-time report. The UI shows attained **3.114%** and still shows 500, because the rate moves at crank time. The runner submits `fixtures/dcs/container-met.json`. Voyage files with no `schema` key still go through `compute_cii`, which yields attained scaled `3_114_000`.
 4. Wait until the UI, which reads the Clock sysvar, says the deadline has passed. Crank. UI stays **500**. Outcome on the period account is Met.
 5. Admin opens the next period with the same short durations.
-6. **Miss path.** Either submit the 2,000 t fixture, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525.
+6. **Miss path.** Either submit the miss report, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525. The runner's miss file is `fixtures/dcs/container-miss-period-1.json` (attained scaled `6_228_000`, shown as **6.228%**).
 7. Optional beat: submit a late report and crank again. The late report is visible. The rate stays 525. The second crank fails as already closed.
 
 Wall clock for both paths is about eight minutes plus clicks. If the slot is shorter, use the already-submitted laptop in [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) and spend the stage time on the miss. The page hardcodes that deadline at 40 seconds (`DEMO_WINDOW_SECONDS` inside `windowFrom` in `frontend/src/chain.ts`). There is no field that sets a different window. `npm run demo` defaults to a 150-second period and a 60-second report window.
@@ -162,7 +180,7 @@ services/verifier/          attestor CLI, the message encoder, auditCommitment
 services/keeper/            one-shot crank
 frontend/                   Vite + React demo, bond timeline, auditor check
 plugin/                     zero-dependency stdio MCP server and skills
-fixtures/                   synthetic DCS, auditor pair, THETIS cache, CII params, demo key
+fixtures/                   synthetic DCS, bunkering examples, auditor pair, THETIS cache, CII params, demo key
 tests/                      Anchor tests, plugin unit tests, devnet rent checks
 scripts/                    demo runner and the devnet rent helper
 docs/                       PLAN, ARCHITECTURE, ISSUES, DEMO, DEPLOY_DEVNET, TOOLCHAIN
@@ -216,10 +234,12 @@ Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-sol
 
 ## Open questions
 
-Strategy questions on the KPI, the deadline, the cure window, and the ship types are decided, including Hyunggi's confirmation of the trajectory target.
+The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is issuer label `BPA` and `부산항 벙커링 지속가능연계채권 (demo)`.
 
-One non-blocking display choice, with a default so day 4 does not wait:
+Still open, and not decided by this document:
 
-- **Screen title.** Default issuer label `Demo issuer`, default title `해운 지속가능연계채권 (demo)`. Say if the pitch deck already has a name.
+- **Whether LNG counts as clean.** It is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. The share formula does not special-case LNG. `share-met.json` and `share-miss.json` omit `clean_fuels` and include an LNG line, so that line counts as non-clean until `--clean-fuels` replaces the set.
+
+The stage script is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). It uses the same issuer, external verifier, and percent labels as the page.
 
 Everything else needed to start on 1 Dec is decided in the table above.
