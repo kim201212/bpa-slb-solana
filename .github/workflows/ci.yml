@@ -95,13 +95,11 @@ jobs:
           mkdir -p "$HOME/.config/solana"
           solana-keygen new --no-bip39-passphrase --force -o "$HOME/.config/solana/id.json" >/dev/null
 
-      - name: Restore the committed localnet program keypair
-        # The cargo cache restores target/ and can drop this tracked file.
-        # anchor build then writes a fresh keypair, and the demo rejects it.
-        run: git checkout -- target/deploy/slb_bond-keypair.json
-
       - name: Build
-        run: anchor build
+        # `--ignore-keys` skips the keypair comparison. That comparison creates
+        # target/deploy/slb_bond-keypair.json when the file is absent. Localnet
+        # loads declare_id! with --bpf-program and does not need that secret.
+        run: anchor build --ignore-keys
 
       - name: Devnet rent checks
         # Issue 50. Formula, workflow trigger, and the documented SOL figure

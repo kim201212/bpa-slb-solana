@@ -2,7 +2,9 @@
 
 The program deploys from GitHub Actions, and only when someone runs the **deploy-devnet** workflow by hand. A push does not deploy.
 
-The devnet program id is the public key of the `DEVNET_PROGRAM_KEYPAIR` secret. It is not written into git. Localnet tests keep `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5`.
+The program id is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`, in `declare_id!`, both `Anchor.toml` program tables, the checked-in IDL, and the clients. That address is the public key of the `DEVNET_PROGRAM_KEYPAIR` secret. The upgrade authority is `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6`, the public key of the `DEVNET_DEPLOYER_KEYPAIR` secret. Neither keypair is in git.
+
+Localnet uses the same declared id. `anchor test` passes `[programs.localnet]` to `solana-test-validator --bpf-program`, so the suite does not need the program secret. `anchor build --ignore-keys` skips the comparison that would write a new `target/deploy/slb_bond-keypair.json`. `anchor keys sync` copies a keypair pubkey into `declare_id!`, which needs this secret or a newly generated key, so it is not the localnet path.
 
 ## SOL to fund
 
@@ -37,7 +39,7 @@ Signature layout when the deployer is the fee payer and the upgrade authority:
 - each write: deployer (1)
 - deploy: deployer and the program keypair (2)
 
-The workflow calls `solana program deploy` with no compute-unit price. `anchor deploy` on Anchor 1.2.2 adds a priority fee taken from recent devnet transactions, so that path would not match this figure. The workflow also passes `--use-rpc` so the runner does not have to reach a TPU.
+The workflow calls `solana program deploy` with `--program-id target/deploy/slb_bond-keypair.json` and no compute-unit price. On the runner that file is the `DEVNET_PROGRAM_KEYPAIR` secret, and the job checks its pubkey is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` before the build. `anchor deploy` reads the same file, so it would land at that program id, with the provider wallet set to the deployer secret. Anchor 1.2.2's deployer also adds a compute-budget instruction on every write, and the deprecated `anchor deploy` alias cannot pass `--use-rpc`. Either change moves this figure, so the job stays on `solana program deploy` and passes `--use-rpc` so the runner does not have to reach a TPU. The cleanup step deletes the keypair.
 
 The workflow prints the deployer balance and stops before the build when the balance is below 839043175 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
 
@@ -45,31 +47,20 @@ A later run upgrades the same program id. The balance check still requires the f
 
 ## Keypairs
 
-Generate both keypairs on your machine. Leave the passphrase empty. A passphrase cannot be typed into the workflow.
+The two keypairs already exist. Do not generate a new program keypair. A new one would be a different program id, and `declare_id!` would no longer match the account `solana program deploy` creates.
 
-```bash
-solana-keygen new --no-bip39-passphrase -o deployer.json
-solana-keygen new --no-bip39-passphrase -o program.json
-solana-keygen pubkey deployer.json
-solana-keygen pubkey program.json
-```
+| Secret | Pubkey | Role |
+| --- | --- | --- |
+| `DEVNET_DEPLOYER_KEYPAIR` | `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` | Pays rent and stays the upgrade authority. |
+| `DEVNET_PROGRAM_KEYPAIR` | `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` | Program id. The first deploy signs with this key so the address stays fixed. |
 
-Each file is a JSON array of 64 bytes. Add two repository secrets, named exactly:
+Each file is a JSON array of 64 bytes, with an empty passphrase. GitHub: Settings → Secrets and variables → Actions. The secret value is the full file text. Do not commit either file, and do not paste either file into a log, a pull request, or a chat.
 
-| Secret | Contents |
-| --- | --- |
-| `DEVNET_DEPLOYER_KEYPAIR` | The full text of `deployer.json`. This account pays rent and stays the upgrade authority. |
-| `DEVNET_PROGRAM_KEYPAIR` | The full text of `program.json`. The first deploy uses it so the program id stays fixed. |
-
-GitHub: Settings → Secrets and variables → Actions → New repository secret. Paste the file. Do not commit either file, and do not paste either file into a log, a pull request, or a chat.
-
-`Anchor.toml` has `[programs.devnet]` set to a placeholder (`11111111111111111111111111111111`). The workflow replaces that line with the program pubkey before it builds. Localnet keeps reading `[programs.localnet]`.
-
-The devnet build passes `--features devnet` and `SLB_BOND_DEVNET_PROGRAM_ID`. With the feature off, `declare_id!` stays the localnet id and `anchor test` is unchanged.
+`declare_id!`, `[programs.localnet]`, and `[programs.devnet]` are already `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`. The workflow checks both secret pubkeys, copies the program secret to `target/deploy/slb_bond-keypair.json` for the build and the deploy, and deletes that copy when the job ends. `anchor build` on that runner sees a keypair that matches `declare_id!`, so it does not generate another one.
 
 ## Fund and run
 
-Send at least 0.939043175 SOL to the deployer pubkey on devnet. The exact minimum the workflow accepts is 0.839043175 SOL.
+Send at least 0.939043175 SOL to `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` on devnet. The exact minimum the workflow accepts is 0.839043175 SOL.
 
 Then Actions → deploy-devnet → Run workflow. The log prints, in order:
 

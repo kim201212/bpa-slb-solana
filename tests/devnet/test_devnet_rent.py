@@ -35,10 +35,11 @@ class RentFormulaTest(unittest.TestCase):
             b"\x00" * 32,
         )
 
-    def test_localnet_program_id_decodes(self) -> None:
-        raw = rent.b58decode(rent.LOCALNET_PROGRAM_ID)
+    def test_program_id_decodes(self) -> None:
+        raw = rent.b58decode(rent.PROGRAM_ID)
         self.assertEqual(len(raw), 32)
         self.assertNotEqual(raw, b"\x00" * 32)
+        self.assertNotEqual(raw, rent.b58decode(rent.PREVIOUS_PROGRAM_ID))
 
     def test_empty_elf_charges_four_signatures_and_no_writes(self) -> None:
         cost = rent.cost_for_elf(0)
@@ -87,21 +88,20 @@ class RentFormulaTest(unittest.TestCase):
 class AnchorTomlPatchTest(unittest.TestCase):
     def test_replaces_only_the_devnet_program_id(self) -> None:
         original = (ROOT / "Anchor.toml").read_text()
-        updated = rent.patch_devnet_program_id(
-            original, rent.LOCALNET_PROGRAM_ID
+        self.assertIn(
+            f'slb_bond = "{rent.PROGRAM_ID}"',
+            original.split("[programs.devnet]")[0],
         )
         self.assertIn(
-            f'slb_bond = "{rent.LOCALNET_PROGRAM_ID}"',
-            updated,
+            f'slb_bond = "{rent.PROGRAM_ID}"',
+            original.split("[programs.devnet]", 1)[1],
         )
-        self.assertNotIn(
-            f'slb_bond = "{rent.DEVNET_PLACEHOLDER_PROGRAM_ID}"',
-            updated,
-        )
-        self.assertIn(
-            'slb_bond = "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"',
-            updated.split("[programs.devnet]")[0],
-        )
+        updated = rent.patch_devnet_program_id(original, rent.PREVIOUS_PROGRAM_ID)
+        devnet = updated.split("[programs.devnet]", 1)[1]
+        localnet = updated.split("[programs.devnet]")[0]
+        self.assertIn(f'slb_bond = "{rent.PREVIOUS_PROGRAM_ID}"', devnet)
+        self.assertNotIn(f'slb_bond = "{rent.PROGRAM_ID}"', devnet)
+        self.assertIn(f'slb_bond = "{rent.PROGRAM_ID}"', localnet)
 
     def test_rejects_a_non_pubkey(self) -> None:
         with self.assertRaises(ValueError):
@@ -120,6 +120,13 @@ class WorkflowTest(unittest.TestCase):
     def test_keypairs_come_from_the_two_secrets_and_are_not_echoed(self) -> None:
         self.assertIn("secrets.DEVNET_DEPLOYER_KEYPAIR", self.text)
         self.assertIn("secrets.DEVNET_PROGRAM_KEYPAIR", self.text)
+        self.assertIn(rent.PROGRAM_ID, self.text)
+        self.assertIn(
+            "PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6",
+            self.text,
+        )
+        self.assertIn("--program-id", self.text)
+        self.assertIn("target/deploy/slb_bond-keypair.json", self.text)
         self.assertNotIn("echo \"$DEVNET_", self.text)
         self.assertNotIn("echo ${{ secrets", self.text)
         self.assertNotIn("solana-keygen new", self.text)

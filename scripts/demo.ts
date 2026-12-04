@@ -33,7 +33,9 @@ import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../services/verifier/
 import { BUNKERING_SCHEMA } from "../services/verifier/src/voyage";
 
 const ROOT = path.resolve(__dirname, "..");
-const PROGRAM_ID = new PublicKey("6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5");
+const PROGRAM_ID = new PublicKey("DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo");
+const BPF_LOADER_ID = new PublicKey("BPFLoader2111111111111111111111111111111111");
+const BPF_UPGRADEABLE_LOADER_ID = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const EXPECTED_SOLANA = "4.1.2";
 const BOND_ID = 0;
 const VESSEL_IMO = 1_234_567;
@@ -53,7 +55,6 @@ const VERIFIER_KEYPAIR = "fixtures/keys/verifier.json";
 const MET_FIXTURE = "fixtures/bunkering/share-met.json";
 const MISS_FIXTURE = "fixtures/bunkering/share-miss-period-1.json";
 const PROGRAM_SO = "target/deploy/slb_bond.so";
-const PROGRAM_KEYPAIR = "target/deploy/slb_bond-keypair.json";
 const IDL_PATH = "target/idl/slb_bond.json";
 
 const USAGE = `usage:
@@ -247,14 +248,14 @@ function assertSolana412(): void {
 }
 
 function ensureArtifacts(): void {
-  const missing = [PROGRAM_SO, PROGRAM_KEYPAIR, IDL_PATH].filter(
-    (file) => !fs.existsSync(path.join(ROOT, file)),
-  );
+  const missing = [PROGRAM_SO, IDL_PATH].filter((file) => !fs.existsSync(path.join(ROOT, file)));
   if (missing.length === 0) {
     return;
   }
   log(`building program; missing ${missing.join(", ")}`);
-  run("anchor", ["build"]);
+  // `--ignore-keys` skips the keypair comparison. That comparison creates
+  // target/deploy/slb_bond-keypair.json when the file is missing.
+  run("anchor", ["build", "--ignore-keys"]);
 }
 
 function rpcUrl(port: number): string {
@@ -318,6 +319,9 @@ async function startValidator(args: Args, payer: Keypair): Promise<void> {
       payer.publicKey.toBase58(),
       "--limit-ledger-size",
       "10000",
+      "--bpf-program",
+      PROGRAM_ID.toBase58(),
+      path.join(ROOT, PROGRAM_SO),
     ],
     { cwd: ROOT, detached: true, stdio: ["ignore", logFd, logFd] },
   );
@@ -534,58 +538,14 @@ function loadProgram(session: Session): DemoProgram {
 }
 
 async function deploy(session: Session): Promise<void> {
-  const programKey = loadKeypair(path.join(ROOT, PROGRAM_KEYPAIR));
-  if (!programKey.publicKey.equals(PROGRAM_ID)) {
+  const info = await session.connection.getAccountInfo(PROGRAM_ID, "confirmed");
+  if (info === null || !info.executable) {
     throw new DemoFailure(
-      `program keypair ${programKey.publicKey.toBase58()} is not ${PROGRAM_ID.toBase58()}`,
+      `program ${PROGRAM_ID.toBase58()} is not executable. The validator must load it with --bpf-program.`,
     );
   }
-  const deployed = run("solana", [
-    "program",
-    "deploy",
-    path.join(ROOT, PROGRAM_SO),
-    "--url",
-    session.url,
-    "--keypair",
-    session.payerPath,
-    "--fee-payer",
-    session.payerPath,
-    "--upgrade-authority",
-    session.payerPath,
-    "--program-id",
-    path.join(ROOT, PROGRAM_KEYPAIR),
-    "--use-rpc",
-    "--commitment",
-    "confirmed",
-  ]);
-  if (!deployed.stdout.includes(PROGRAM_ID.toBase58())) {
-    throw new DemoFailure(`deploy did not report ${PROGRAM_ID.toBase58()}\n${deployed.stdout}`);
-  }
-  const started = Date.now();
-  let info = await session.connection.getAccountInfo(PROGRAM_ID, "confirmed");
-  while ((info === null || !info.executable) && Date.now() - started < 20_000) {
-    await sleep(250);
-    info = await session.connection.getAccountInfo(PROGRAM_ID, "confirmed");
-  }
-  if (info === null || !info.executable || info.data.length < 36 || info.data.readUInt32LE(0) !== 2) {
-    throw new DemoFailure(
-      `program account is not an upgradeable program after deploy\n${deployed.stdout}`,
-    );
-  }
-  const programData = new PublicKey(info.data.subarray(4, 36));
-  const elf = await session.connection.getAccountInfo(programData, "confirmed");
-  if (elf === null || elf.data.length < 45) {
-    throw new DemoFailure("programdata account missing after deploy");
-  }
-  // A program deployed in this slot is not executable until the next one.
-  const deployedSlot = await session.connection.getSlot("confirmed");
-  let slot = deployedSlot;
-  while (slot <= deployedSlot && Date.now() - started < 30_000) {
-    await sleep(200);
-    slot = await session.connection.getSlot("confirmed");
-  }
-  if (slot <= deployedSlot) {
-    throw new DemoFailure(`slot stayed at ${slot} after deploy in slot ${deployedSlot}`);
+  if (!info.owner.equals(BPF_LOADER_ID) && !info.owner.equals(BPF_UPGRADEABLE_LOADER_ID)) {
+    throw new DemoFailure(`program owner ${info.owner.toBase58()} is not a BPF loader`);
   }
   log(`deployed ${PROGRAM_ID.toBase58()}`);
 }

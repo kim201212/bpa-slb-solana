@@ -12,37 +12,11 @@
 
 use anchor_lang::prelude::*;
 
-// Localnet tests and CI leave `devnet` off, so this id stays
-// `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5`. The devnet workflow builds
-// with `--features devnet` and `SLB_BOND_DEVNET_PROGRAM_ID` set to the pubkey
-// of the `DEVNET_PROGRAM_KEYPAIR` secret. That pubkey is not stored in git.
-#[cfg(not(feature = "devnet"))]
-declare_id!("6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5");
-
-#[cfg(feature = "devnet")]
-mod devnet_id {
-    use anchor_lang::solana_program::pubkey::Pubkey;
-
-    const ID_STR: &str = env!("SLB_BOND_DEVNET_PROGRAM_ID");
-
-    pub static ID: Pubkey = Pubkey::from_str_const(ID_STR);
-    pub const ID_CONST: Pubkey = Pubkey::from_str_const(ID_STR);
-
-    pub fn check_id(id: &Pubkey) -> bool {
-        id == &ID
-    }
-
-    pub fn id() -> Pubkey {
-        ID
-    }
-
-    pub const fn id_const() -> Pubkey {
-        ID_CONST
-    }
-}
-
-#[cfg(feature = "devnet")]
-pub use devnet_id::*;
+// Devnet program id of `DEVNET_PROGRAM_KEYPAIR`. The upgrade authority is
+// `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` (`DEVNET_DEPLOYER_KEYPAIR`).
+// Neither secret is in git. Localnet loads this address with
+// `solana-test-validator --bpf-program` and does not need the program keypair.
+declare_id!("DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo");
 
 pub mod ed25519;
 pub mod error;

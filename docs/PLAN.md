@@ -194,7 +194,7 @@ docs/                       PLAN, ARCHITECTURE, ISSUES, DEMO, DEPLOY_DEVNET, TOO
 
 The `anchor` job, in order:
 
-1. `anchor build`
+1. `anchor build --ignore-keys`
 2. `python3 -m unittest discover -s tests/devnet -v` (rent figure against the `.so` just built; no devnet RPC)
 3. `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
 4. `NO_DNA=1 anchor test --validator legacy` against the stock `solana-test-validator`
