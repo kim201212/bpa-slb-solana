@@ -325,6 +325,24 @@ describe("bunkering supply CLI", () => {
     assert.notEqual(unknownCommit.status, 0);
     assert.match(unknownCommit.stderr, /unknown fuel type "nuclear"/);
 
+    // Names inherited from Object.prototype are not fuel aliases.
+    for (const inherited of ["constructor", "toString", "__proto__"]) {
+      assert.throws(
+        () => canonicalFuelType(inherited),
+        new RegExp(`unknown fuel type "${inherited}"`),
+      );
+      const file = writeTemp({
+        schema: BUNKERING_SCHEMA,
+        port: "Busan",
+        imo: 1234567,
+        period_index: 0,
+        supplies: [{ fuel_type: inherited, tonnes: "10" }],
+      });
+      const commit = run(["commit", "--fixture", file, "--salt", DEMO_SALT]);
+      assert.notEqual(commit.status, 0);
+      assert.match(commit.stderr, new RegExp(`unknown fuel type "${inherited}"`));
+    }
+
     const zero = writeTemp({
       schema: BUNKERING_SCHEMA,
       port: "Busan",
