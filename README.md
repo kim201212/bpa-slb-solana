@@ -13,20 +13,22 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 - [Development plan](docs/PLAN.md) — scope, the four build days, risks, the 9 Dec / 15 Dec line.
 - [Architecture](docs/ARCHITECTURE.md) — accounts, instructions, the ed25519 check, privacy, and the Solana facts we verified (interest-bearing PDA, confidential transfers, precompile).
 - [Issues](docs/ISSUES.md) — the GitHub issue breakdown for days 1–4, with acceptance criteria.
-- [Devnet deploy](docs/DEPLOY_DEVNET.md) — manual GitHub Actions deploy, the SOL figure, and the keypair steps.
+- [Devnet deploy](docs/DEPLOY_DEVNET.md) — the manual `deploy-devnet` workflow (`workflow_dispatch` only), the SOL figure, and the keypair steps. The workflow has not been run. Devnet is not deployed yet, and no devnet program id is stored in git.
 
 ## Layout
 
 | Path | What it does |
 | --- | --- |
 | `programs/slb_bond` | Anchor program. Instructions: `initialize_bond`, `add_verifier`, `deactivate_verifier`, `add_kyc`, `deactivate_kyc`, `mint_to_investor`, `submit_kpi_report`, `crank_period`, `open_next_period`. |
-| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, and `verify-local`. |
+| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, and `verify-local`. The auditor hash check calls `auditCommitment` in `services/verifier/src/commitment.ts`, which runs `commitDocument` (SHA-256 of the canonical JSON bytes concatenated with the raw salt) and compares that digest to one `KpiReport` slot. |
 | `services/keeper` | One-shot crank. The only command is `crank`. |
-| `frontend` | Vite + React demo. It initializes a bond on the local validator, submits a met or miss report, cranks after the Clock sysvar passes the deadline, and shows the coupon in basis points. CI runs `lint` and `build`. |
+| `frontend` | Vite + React demo. It initializes a bond on the local validator, submits a met or miss report, cranks after the Clock sysvar passes the deadline, and shows the coupon in basis points. **Auditor check** pastes KPI JSON and a salt, calls `auditCommitment`, and shows `match` or `mismatch`. With no `KpiReport` commitment on the period it shows the recomputed digest and the sentence "This period has no KpiReport commitment to compare." It reads the on-time commitment when that slot is filled, and the late commitment otherwise. The buttons are `Matching fixture`, `Tampered fixture`, and `Check commitment`. **Bond timeline** is read-only. It lists every bond on the validator. Each period row shows the target against attained CII, met or missed (`Open`, `Met`, `MissedAbsent`, `MissedAboveTarget`), the coupon carried in, the coupon written at crank, and the coupon record. The panel says the screen is not a legal verification. CI runs `lint` and `build`. |
 | `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
-| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), a cached THETIS-MRV extract, the demo verifier key, a MarinaNet mock, a KPI message vector, and a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo). |
-| `tests` | Anchor localnet tests and plugin unit tests (`python3 -m unittest discover -s tests/plugin`). |
-| `docs` | Plan, architecture, issue breakdown, and toolchain pins. |
+| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), a cached THETIS-MRV extract, the demo verifier key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document) and `fixtures/auditor/tampered.json` (that document with fuel tonnes `1001`). |
+| `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, and `tests/bond_timeline_view.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
+| `scripts` | `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` writes the devnet program id into `Anchor.toml` on the runner. |
+| `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
+| `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It has not been run. Devnet is not deployed yet. |
 
 ## Fakes
 
@@ -38,6 +40,7 @@ Labeled as fakes.
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.
+- The auditor check recomputes the hash of a disclosed file. The demo files are `fixtures/auditor/matching.json` and `fixtures/auditor/tampered.json`, the same synthetic DCS shape as the voyage fixtures. The page calls the screen a local demonstration.
 
 ## Toolchain
 
@@ -67,7 +70,31 @@ NO_DNA=1 anchor test --validator legacy
 python3 -m unittest discover -s tests/plugin
 ```
 
-The first command is the Anchor localnet suite on the pinned toolchain above. The second is the plugin unit tests, which use the Python standard library only.
+The first command is the Anchor localnet suite on the pinned toolchain above. It includes `tests/auditor_verify.ts` and `tests/missed_late_edge.ts`. The auditor file checks `fixtures/auditor/matching.json` against the met commitment `3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`, and checks that `fixtures/auditor/tampered.json` does not match. The edge file waits until the Clock sysvar passes a deadline 20 seconds ahead: a late met report leaves the crank at `MissedAboveTarget` and 525 bp, and a signature with the first byte flipped is rejected by the ed25519 precompile before `submit_kpi_report` runs. `tests/bond_timeline_view.ts` checks the timeline model in the same suite. The second command is the plugin unit tests, which use the Python standard library only.
+
+Devnet rent, with no RPC:
+
+```bash
+python3 -m unittest discover -s tests/devnet -v
+```
+
+The local demo runner needs a root install and a built program. From the repository root:
+
+```bash
+npm ci
+anchor build
+npm run demo
+```
+
+The fast pair CI runs, on a port that stays clear of a validator left on 8899:
+
+```bash
+npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
+```
+
+Stage timings and the other flags are in [docs/DEMO.md](docs/DEMO.md).
+
+Devnet is not deployed yet. The deploy step is the manual GitHub Actions workflow `deploy-devnet`, written up in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). That workflow has not been run.
 
 The frontend dev server is Vite. In `frontend/`:
 

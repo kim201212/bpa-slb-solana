@@ -38,7 +38,7 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 | Ships | Container fleet is the demo, with one synthetic ship (IMO 1234567, name BUSAN DEMO) standing in for a one-ship fleet. Bulk carrier is a second fixture and a second calculator golden test. It is optional on the demo screen. |
 | Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
 | Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
-| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. |
+| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. The manual workflow is in [DEPLOY_DEVNET.md](DEPLOY_DEVNET.md). It has not been run, so devnet is not deployed yet. |
 
 Illustrative demo target, chosen so the two fixtures land on opposite sides of it, and so the number is tighter than the 2026 regulatory required CII of this sample ship (about 6.338 gCO2/DWT-nm; see the architecture doc):
 
@@ -56,7 +56,7 @@ Illustrative demo target, chosen so the two fixtures land on opposite sides of i
 - The program computes met/missed from `attained <= target`. The rating is stored and is disclosure, and the comparison ignores it.
 - `crank_period` is permissionless, runs only after the deadline, and is the only instruction that changes the interest rate.
 - One step, 500 → 525, then the rate stays.
-- A small web UI that polls the rate and shows 500 or 525.
+- A small web UI that polls the rate and shows 500 or 525. The same page has a read-only bond timeline and an off-chain auditor hash check (`auditCommitment`).
 - Verifier CLI and a one-shot keeper.
 - Offline CII calculator and a cached THETIS-MRV snapshot, as cross-checks. They are public data tools. They are the legal KPI source for nothing.
 
@@ -68,6 +68,7 @@ Illustrative demo target, chosen so the two fixtures land on opposite sides of i
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.
+- The auditor check recomputes the hash of a disclosed file. The demo files are `fixtures/auditor/matching.json` and `fixtures/auditor/tampered.json`, the same synthetic DCS shape as the voyage fixtures. The page calls the screen a local demonstration.
 
 ### Roadmap (not in the 12.1–12.15 build)
 
@@ -85,7 +86,7 @@ Dev days are 1–4 Dec 2026. Online prelim is 9 Dec. Demo day is 15 Dec.
 | Tue 2 Dec (day 2) | Issues 3 and 7. A test submits a signed report. Wrong signer, wrong message, and a tampered commitment fail. The CLI can sign and submit the met fixture. |
 | Wed 3 Dec (day 3) | Issues 4 and 5. Crank keeps 500 on the met fixture and moves 500 → 525 on the miss fixture and on a missing report. A later period does not move 525. Calculator golden tests pass, including the bulk fixture. |
 | Thu 4 Dec (day 4) | Issue 8, then issue 6. The UI shows the rate change live for both paths. THETIS lookup works from the cache. If the UI is still open at the end of the day, THETIS moves to 5–8 Dec and the UI stays on day 4. |
-| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration, optional devnet deploy. No new account or instruction. |
+| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration. The `deploy-devnet` workflow is already in the repo and has not been run, so devnet is not deployed yet. No new account or instruction. |
 | Wed 9 Dec | Prelims. Submit the repo, the local demo script, and a short recording if the form allows. |
 | Thu 10 – Mon 14 Dec | Rehearse on a clean validator. Freeze the fixture files. Prepare a fallback: a second machine with the validator already running and the met report already submitted, so a bad network minute does not eat the deadline. |
 | Tue 15 Dec | Demo day. |
@@ -128,7 +129,7 @@ End of day: the met fixture can be committed, signed, and submitted. A flipped b
 
 Issue 4 is the demo. Finish it before issue 5.
 
-The crank tests set deadlines in the past and in the future when they initialize the period. They sleep for nothing and they warp nothing. A past deadline proves the miss and the absent paths. A future deadline proves crank-too-early. The short 150-second periods are for the live UI, and the tests cover the same branches with timestamps relative to `Clock`.
+The crank tests set deadlines in the past and in the future when they initialize the period. They sleep for nothing and they warp nothing. A past deadline proves the miss and the absent paths. A future deadline proves crank-too-early. The short 150-second periods are for the live UI, and the tests cover the same branches with timestamps relative to `Clock`. `tests/missed_late_edge.ts` is the later suite that does wait: its cure case sets the deadline 20 seconds ahead and polls the Clock sysvar. A late met report leaves that crank at `MissedAboveTarget` and 525 bp.
 
 Issue 5 locks the golden CII vectors, including bulk. After that, the CLI's attained argument for the two demo fixtures must match `compute_cii` on those files.
 
@@ -157,28 +158,34 @@ CI sets `NO_DNA=1` so Anchor does not wait on a prompt.
 
 ```
 programs/slb_bond/          Anchor program
-services/verifier/          attestor CLI and the one message encoder
+services/verifier/          attestor CLI, the message encoder, auditCommitment
 services/keeper/            one-shot crank
-frontend/                   Vite + React demo
+frontend/                   Vite + React demo, bond timeline, auditor check
 plugin/                     zero-dependency stdio MCP server and skills
-fixtures/                   synthetic DCS, THETIS cache, CII params, demo key
-tests/                      Anchor tests and plugin unit tests
-docs/                       PLAN, ARCHITECTURE, ISSUES
-.github/workflows/ci.yml    created with issue 1
+fixtures/                   synthetic DCS, auditor pair, THETIS cache, CII params, demo key
+tests/                      Anchor tests, plugin unit tests, devnet rent checks
+scripts/                    demo runner and the devnet rent helper
+docs/                       PLAN, ARCHITECTURE, ISSUES, DEMO, DEPLOY_DEVNET, TOOLCHAIN
+.github/workflows/ci.yml                 push and pull request
+.github/workflows/deploy-devnet.yml      manual only; devnet is not deployed yet
 ```
 
 ## CI
 
-One GitHub Actions workflow, from issue 1, on push and pull request:
+`.github/workflows/ci.yml` runs on push and pull request. `.github/workflows/deploy-devnet.yml` is a second workflow, `workflow_dispatch` only. That workflow has not been run, so devnet is not deployed yet.
+
+The `anchor` job, in order:
 
 1. `anchor build`
-2. `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
-3. `NO_DNA=1 anchor test` against the local validator
-4. Frontend `npm ci`, lint, and production build
-5. `cargo audit`, failing the job on a direct-dependency advisory. A transitive advisory that cannot be bumped during the week is recorded in the workflow with a one-line reason.
-6. From issue 5 onward: `python3 -m unittest discover -s tests/plugin`
+2. `python3 -m unittest discover -s tests/devnet -v` (rent figure against the `.so` just built; no devnet RPC)
+3. `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
+4. `NO_DNA=1 anchor test --validator legacy` against the stock `solana-test-validator`
+5. `npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999`
+6. `cargo audit`, failing the job on a direct-dependency advisory. A transitive advisory that cannot be bumped during the week is recorded in the workflow with a one-line reason.
 
-Issue 1 adds a minimal `frontend/package.json` so job 4 is already green.
+The `frontend` job runs `npm ci`, `npm run lint`, and `npm run build` in `frontend/`. The `plugin` job runs `python3 -m unittest discover -s tests/plugin`.
+
+Issue 1 adds a minimal `frontend/package.json` so the frontend job is green before the UI exists.
 
 ## Risks and mitigations
 
