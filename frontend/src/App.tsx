@@ -168,11 +168,9 @@ export function App() {
                   verifier signs the figure. Period {view.periodIndex} · {view.outcomeLabel}.
                 </p>
               </div>
-              <div className="kpi-side">
-                <ExampleDataNote />
-                <ClockRemaining remaining={remaining} />
-              </div>
+              <ClockRemaining remaining={remaining} />
             </div>
+            <ExampleDataNote />
             <p className="mono-caption">{clockPastDeadline}</p>
           </>
         )}
@@ -360,7 +358,8 @@ export function App() {
 function ExampleDataNote() {
   return (
     <p className="example-note">
-      <span lang="ko">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</span>{" "}
+      <span lang="ko">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</span>
+      {" · "}
       Supply figures are example data for this demo, not a BPA statistic.
     </p>
   );
