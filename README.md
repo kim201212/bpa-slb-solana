@@ -28,7 +28,7 @@ This repository is a hackathon prototype. The external-verifier key, the example
 | `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
 | `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), example Busan bunkering supply (`fixtures/bunkering/busan-supply.example.json`), v1 supply files `npm run demo` submits (`fixtures/bunkering/share-met.json` signs `3114000`, `fixtures/bunkering/share-miss-period-1.json` signs `6228000`; `share-miss.json` is the same miss at period 0), a cached THETIS-MRV extract, the external-verifier demo key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document, same bytes as `fixtures/bunkering/share-met.json`) and `fixtures/auditor/tampered.json` (that document with VLSFO tonnes `2001`). |
 | `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, `tests/bond_timeline_view.ts`, and `tests/bunkering_supply_chain.ts`. Share parsing tests are `tests/bunkering_share.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
-| `scripts` | `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` rewrites only the `[programs.devnet]` address. The committed address is already the devnet id, so the workflow does not run it. |
+| `scripts` | `npm run stage` runs `scripts/stage.sh`: validator, page, and browser for the on-screen demo. `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` rewrites only the `[programs.devnet]` address. The committed address is already the devnet id, so the workflow does not run it. |
 | `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
 | `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It has not been run. Devnet is not deployed yet. |
 
@@ -116,7 +116,15 @@ Stage timings and the other flags are in [docs/DEMO.md](docs/DEMO.md).
 
 Devnet is not deployed yet. The deploy step is the manual GitHub Actions workflow `deploy-devnet`, written up in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). That workflow has not been run.
 
-The frontend dev server is Vite. In `frontend/`:
+The browser demo starts with one command, from the repository root:
+
+```bash
+npm run stage
+```
+
+`scripts/stage.sh` builds the program when `target/deploy/slb_bond.so` is missing, starts a fresh `solana-test-validator` on port 8899 with the program at its declared id, starts the page on `http://127.0.0.1:5173`, and opens it. Ctrl-C stops both. The chain is empty on every run. `npm run stage -- --build` rebuilds first, and `--no-open` leaves the browser alone. It stops with a message when either port is already in use. Logs are in `target/stage-logs/`.
+
+To start the page by hand instead: the frontend dev server is Vite. In `frontend/`:
 
 ```bash
 npm ci
