@@ -58,6 +58,41 @@
   color: var(--color-step);
 }
 
+.timeline-summary.timeline-enter > th,
+.timeline-summary.timeline-enter > td {
+  animation: timeline-row-in var(--enter-ms, 250ms) var(--ease) both;
+}
+
+.timeline-summary.timeline-enter > td.coupon-hot {
+  animation:
+    timeline-row-in var(--enter-ms, 250ms) var(--ease) both,
+    coupon-written-hot var(--hot-ms, 700ms) var(--ease) both;
+}
+
+@keyframes timeline-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-shift, 8px));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes coupon-written-hot {
+  0% {
+    background-color: color-mix(in srgb, var(--color-step) 16%, transparent);
+    box-shadow: inset 0 -2px 0 var(--color-step);
+  }
+
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+}
+
 .out-met {
   color: var(--color-met);
   font-weight: 600;

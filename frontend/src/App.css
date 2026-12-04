@@ -211,6 +211,7 @@ code {
 
 .coupon {
   margin-top: 28px;
+  position: relative;
 }
 
 .coupon .label,
@@ -241,6 +242,61 @@ code {
   color: var(--color-on-navy-2);
   font-weight: 400;
   font-family: var(--font-body);
+}
+
+.figure .digits {
+  position: relative;
+}
+
+.figure-step .digits {
+  animation: coupon-step var(--count-ms, 700ms) linear forwards;
+}
+
+.figure-step .digits::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 3px;
+  background: var(--color-step-on-navy);
+  pointer-events: none;
+  animation: coupon-hairline var(--count-ms, 700ms) linear forwards;
+}
+
+@keyframes coupon-step {
+  0%,
+  72% {
+    color: var(--color-step-on-navy);
+  }
+
+  100% {
+    color: inherit;
+  }
+}
+
+@keyframes coupon-hairline {
+  0%,
+  72% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+.rate-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .coupon .note {

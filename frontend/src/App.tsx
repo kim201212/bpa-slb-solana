@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AuditorPanel } from "./AuditorPanel";
 import { BondTimeline } from "./BondTimeline";
+import { COUNT_UP_MS } from "./rateMotion";
+import { useCouponMotion } from "./useCouponMotion";
 import {
   DEMO_WINDOW_SECONDS,
   MINT_AMOUNT,
@@ -96,6 +98,7 @@ export function App() {
   const remaining = useCountdown(view?.clock ?? null, view?.reportDeadline ?? null);
   const next = nextAction(view);
   const showCrankHint = view !== null && crankWaiting(view);
+  const coupon = useCouponMotion(view?.currentRateBps ?? null);
 
   return (
     <main className="screen" aria-busy={busy}>
@@ -135,8 +138,17 @@ export function App() {
               <p className="label" id="coupon-label">
                 Coupon
               </p>
-              <p className="figure" aria-live="polite" aria-describedby="coupon-label">
-                {view.currentRateBps}
+              <p className="rate-live" aria-live="polite">
+                {coupon.announcement}
+              </p>
+              <p
+                className={coupon.stepping ? "figure figure-step" : "figure"}
+                aria-describedby="coupon-label"
+                style={
+                  coupon.stepping ? ({ "--count-ms": `${COUNT_UP_MS}ms` } as CSSProperties) : undefined
+                }
+              >
+                <span className="digits">{coupon.display ?? view.currentRateBps}</span>
                 <span className="unit">bp</span>
               </p>
               <p className="note">{rateNote(view)}</p>

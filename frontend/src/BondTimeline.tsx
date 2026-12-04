@@ -1,7 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { demoConnection, errorText, formatKpi, POLL_MS } from "./chain";
 import { loadBondTimelines, type BondTimelineData } from "./loadBondTimeline";
+import {
+  COUNT_UP_MS,
+  ROW_ENTER_MS,
+  ROW_SLIDE_PX,
+  enteringStepRows,
+  periodMotionKey,
+  periodMotionSignature,
+  type MotionRow,
+} from "./rateMotion";
 import { outcomeLabel, type PeriodRow } from "./timelineModel";
+import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 import "./BondTimeline.css";
 
 /**
@@ -11,6 +21,12 @@ import "./BondTimeline.css";
 export function BondTimeline() {
   const [bonds, setBonds] = useState<BondTimelineData[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [entering, setEntering] = useState<ReadonlySet<string>>(new Set());
+  const reduced = usePrefersReducedMotion();
+  const reducedRef = useRef(reduced);
+  reducedRef.current = reduced;
+  const known = useRef(false);
+  const previous = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -20,6 +36,21 @@ export function BondTimeline() {
       try {
         const next = await loadBondTimelines(demoConnection());
         if (!cancelled && mine === generation) {
+          const rows = motionRows(next);
+          const entered = reducedRef.current
+            ? []
+            : enteringStepRows(known.current, previous.current, rows);
+          known.current = true;
+          previous.current = new Map(rows.map((row) => [row.key, row.signature]));
+          if (entered.length > 0) {
+            setEntering((current) => {
+              const merged = new Set(current);
+              for (const key of entered) {
+                merged.add(key);
+              }
+              return merged;
+            });
+          }
           setBonds(next);
           setError(null);
         }
@@ -90,7 +121,11 @@ export function BondTimeline() {
             </thead>
             <tbody>
               {bond.periods.map((period) => (
-                <PeriodRowView key={period.index} period={period} />
+                <PeriodRowView
+                  key={period.index}
+                  period={period}
+                  entering={entering.has(periodMotionKey(bond.address, period.index))}
+                />
               ))}
             </tbody>
           </table>
@@ -100,7 +135,7 @@ export function BondTimeline() {
   );
 }
 
-function PeriodRowView({ period }: { period: PeriodRow }) {
+function PeriodRowView({ period, entering }: { period: PeriodRow; entering: boolean }) {
   const outcome = period.outcome === null ? "account missing" : outcomeLabel(period.outcome);
   const outcomeClass =
     period.metOrMissed === "met" ? "out-met" : period.metOrMissed === "missed" ? "out-miss" : "out-open";
@@ -108,9 +143,18 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
     period.rateAfterBps !== null &&
     period.rateBeforeBps !== null &&
     period.rateAfterBps > period.rateBeforeBps;
+  const enterStyle = {
+    "--enter-ms": `${ROW_ENTER_MS}ms`,
+    "--enter-shift": `${ROW_SLIDE_PX}px`,
+    "--hot-ms": `${COUNT_UP_MS}ms`,
+  } as CSSProperties;
   return (
     <>
-      <tr className="timeline-summary" data-testid={`timeline-period-${period.index}`}>
+      <tr
+        className={entering ? "timeline-summary timeline-enter" : "timeline-summary"}
+        data-testid={`timeline-period-${period.index}`}
+        style={entering ? enterStyle : undefined}
+      >
         <th scope="row">{period.index}</th>
         <td className={outcomeClass} data-testid="timeline-outcome" data-label="Outcome">
           {outcome}
@@ -118,7 +162,10 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
         <td className="r" data-label="Attained">
           {summaryAttained(period)}
         </td>
-        <td className={stepped ? "r coupon-cell up" : "r coupon-cell"} data-label="Coupon written">
+        <td
+          className={couponCellClass(stepped, entering)}
+          data-label="Coupon written"
+        >
           {period.missing ? "not written" : bps(period.rateAfterBps)}
         </td>
       </tr>
@@ -164,6 +211,33 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
       </tr>
     </>
   );
+}
+
+function motionRows(bonds: readonly BondTimelineData[]): MotionRow[] {
+  const rows: MotionRow[] = [];
+  for (const bond of bonds) {
+    for (const period of bond.periods) {
+      rows.push({
+        key: periodMotionKey(bond.address, period.index),
+        signature: periodMotionSignature(period.outcome, period.rateAfterBps),
+        metOrMissed: period.metOrMissed,
+        rateBeforeBps: period.rateBeforeBps,
+        rateAfterBps: period.rateAfterBps,
+      });
+    }
+  }
+  return rows;
+}
+
+function couponCellClass(stepped: boolean, entering: boolean): string {
+  const names = ["r", "coupon-cell"];
+  if (stepped) {
+    names.push("up");
+  }
+  if (entering && stepped) {
+    names.push("coupon-hot");
+  }
+  return names.join(" ");
 }
 
 function summaryAttained(period: PeriodRow): string {
