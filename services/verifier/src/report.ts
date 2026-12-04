@@ -1,5 +1,5 @@
 import { commitDocument } from "./commitment";
-import { computeAttained, computeNonCleanShare } from "./cii";
+import { DEFAULT_CLEAN_FUELS, computeAttained, computeNonCleanShare } from "./cii";
 import {
   applyCleanFuels,
   applyPeriod,
@@ -63,6 +63,26 @@ export function prepareReport(options: {
   };
 }
 
+/**
+ * The bunkering document that is hashed always states its clean set, so the
+ * commitment covers the definition of "clean" that produced the share.
+ * `--clean-fuels` replaces the set. A file that omits `clean_fuels` gets
+ * {@link DEFAULT_CLEAN_FUELS} written in. A file that states the set is
+ * hashed as stored.
+ */
+export function bindCleanFuels(
+  document: Record<string, unknown>,
+  cleanFuels?: readonly string[],
+): Record<string, unknown> {
+  if (cleanFuels !== undefined) {
+    return applyCleanFuels(document, cleanFuels);
+  }
+  if (document.clean_fuels === undefined) {
+    return applyCleanFuels(document, DEFAULT_CLEAN_FUELS);
+  }
+  return document;
+}
+
 function prepareBunkering(
   document: Record<string, unknown>,
   options: {
@@ -73,8 +93,7 @@ function prepareBunkering(
     cleanFuels?: string[];
   },
 ): PreparedReport {
-  const hashed =
-    options.cleanFuels === undefined ? document : applyCleanFuels(document, options.cleanFuels);
+  const hashed = bindCleanFuels(document, options.cleanFuels);
   const supply = validateBunkeringSupply(hashed, false);
   const computed = computeNonCleanShare(supply);
   let attainedScaled = computed.attainedScaled;

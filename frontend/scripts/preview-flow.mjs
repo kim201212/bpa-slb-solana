@@ -304,12 +304,12 @@ try {
       send,
       `document.querySelector("p.mismatch")?.textContent.trim() === "mismatch"`,
     );
-    if (mismatch && mismatchText.includes("b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9")) {
+    if (mismatch && mismatchText.includes("678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec")) {
       break;
     }
     await delay(200);
   }
-  if (!mismatchText.includes("b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9")) {
+  if (!mismatchText.includes("678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec")) {
     throw new Error(`auditor mismatch did not show the tampered hash\n${mismatchText}`);
   }
   console.log("auditor: tampered fixture mismatches");

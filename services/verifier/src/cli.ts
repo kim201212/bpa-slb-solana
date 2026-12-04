@@ -2,7 +2,7 @@ import { PublicKey } from "@solana/web3.js";
 import { formatCliError } from "./cli-error";
 import { commitDocument, parseSalt } from "./commitment";
 import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
-import { prepareReport } from "./report";
+import { bindCleanFuels, prepareReport } from "./report";
 import { ratingByte, signReport, verifySignature } from "./sign";
 import { DEFAULT_IDL, defaultPayerPath, defaultRpcUrl, submitKpiReport } from "./submit";
 import {
@@ -48,9 +48,11 @@ const COMMANDS: Record<string, { flags: Set<string>; booleanFlags: Set<string> }
 export async function main(argv: string[]): Promise<void> {
   const { command, flags } = parseArgs(argv);
   if (command === "commit") {
-    const document = readFixture(required(flags, "fixture"));
+    let document = readFixture(required(flags, "fixture"));
     if (isBunkeringSupply(document)) {
       validateBunkeringSupply(document, true);
+      // Same bytes `sign` hashes: the clean set is always in the document.
+      document = bindCleanFuels(document as Record<string, unknown>);
     } else {
       validateVoyage(document, true);
     }

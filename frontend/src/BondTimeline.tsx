@@ -81,7 +81,7 @@ export function BondTimeline() {
           record. Lower is better. The demo command submits{" "}
           <code className="timeline-path">fixtures/bunkering/share-met.json</code> then{" "}
           <code className="timeline-path">fixtures/bunkering/share-miss-period-1.json</code> (
-          <code className="timeline-path">busan-port-bunkering-supply/v1</code>, provisional default
+          <code className="timeline-path">busan-port-bunkering-supply/v1</code>, stated
           clean set: ammonia, biofuel, hydrogen, methanol; LNG excluded). Those attained integers are
           labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp. Supply ID is the account
           field <code>vessel_imo</code>. This screen is not a legal verification.
