@@ -6,9 +6,9 @@ import { PublicKey } from "@solana/web3.js";
 export const KPI_MESSAGE_LEN = 97;
 export const KPI_DOMAIN = Buffer.from("SLBKPI_1", "ascii");
 
-/** gCO2 per DWT-nm, times 1_000_000. Met fixture: 1,000 t HFO. */
+/** Shared integer, scaled by 1_000_000. Bunkering met share and the voyage met vector, not 1,000 t HFO only. */
 export const MET_ATTAINED_SCALED = 3_114_000;
-/** Miss fixture: 2,000 t HFO. */
+/** Shared integer, scaled by 1_000_000. Bunkering miss share and the voyage miss vector, not 2,000 t HFO only. */
 export const MISS_ATTAINED_SCALED = 6_228_000;
 
 /** Class letter A. The bond stores the letter; the crank ignores it. */

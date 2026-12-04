@@ -221,7 +221,7 @@ function assertOnTime(
     throw new Error("on-time verifier does not match the signing key");
   }
   if (report.onTimeAttainedScaled.toString() !== String(expected.attainedScaled)) {
-    throw new Error("on-time attained does not match the signed attained CII");
+    throw new Error("on-time attained does not match the signed attained KPI");
   }
   if (report.onTimeRating !== expected.rating) {
     throw new Error("on-time rating does not match");

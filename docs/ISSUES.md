@@ -2,7 +2,7 @@
 
 File these as GitHub issues. Numbers match the build list from the data/plugin pass. Days match [PLAN.md](PLAN.md). Field names, seeds, and the 97-byte message match [ARCHITECTURE.md](ARCHITECTURE.md). An issue is done when every acceptance box is checked by a command someone else can re-run.
 
-The boxes below are the text that was filed. This file did not check them off when the issues merged. Issues 1 through 8 are merged. On 2026-12-03 the repo also gained the off-chain auditor hash check (#48), the missed and late report edge tests in `tests/missed_late_edge.ts` (#49), the read-only bond timeline (#51), and the manual `deploy-devnet` workflow (#52). That workflow has not been run, so devnet is not deployed yet. The 4 Dec story pivot (issuer BPA, bunkering non-clean share in %, external verifier) is in [PLAN.md](PLAN.md) and on the demo screen. It does not rewrite these boxes.
+The boxes below are the text that was filed. This file did not check them off when the issues merged. Issues 1 through 8 are merged. On 2026-12-03 the repo also gained the off-chain auditor hash check (#48), the missed and late report edge tests in `tests/missed_late_edge.ts` (#49), the read-only bond timeline (#51), and the manual `deploy-devnet` workflow (#52). That workflow has not been run, so devnet is not deployed yet. The 4 Dec story pivot (issuer BPA, bunkering non-clean share in %, external verifier) is in [PLAN.md](PLAN.md) and on the demo screen. It does not rewrite these boxes, except the issue 8 acceptance line marked superseded by that pivot.
 
 Parents, if you want epics:
 
@@ -128,7 +128,7 @@ Issue 2 is split into 2.1 and 2.2 so the mint transaction can be reviewed on its
 **Done when:**
 
 - [ ] `frontend/` is Vite + React + TypeScript. `npm run lint` and `npm run build` pass in CI.
-- [ ] The page shows the bond title `해운 지속가능연계채권 (demo)`, IMO, target 5.000 gCO2/DWT-nm, deadline from the period account, on-time report if any, and late report if any.
+- [ ] The page shows the bond title `해운 지속가능연계채권 (demo)`, IMO, target 5.000 gCO2/DWT-nm, deadline from the period account, on-time report if any, and late report if any. **Superseded by the BPA pivot:** the issuer is BPA (부산항만공사) and the demo target is 5.000% non-clean-fuel share (`5000000`), not 5.000 gCO2/DWT-nm.
 - [ ] The large number is the coupon in basis points. It reads `Bond.current_rate_bps` and the mint's interest-bearing `current_rate`, and it shows a visible error state if they differ.
 - [ ] A side note says the Token-2022 UI amount compounds continuously and is not a cash payment.
 - [ ] Against a local validator, a person can run the met path and see the rate stay 500 after crank, then the miss path and see the rate become 525, without editing code between them. Poll interval is 2 seconds. The crank control reads the Clock sysvar, not the laptop clock alone.
