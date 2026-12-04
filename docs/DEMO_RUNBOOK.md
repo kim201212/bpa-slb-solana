@@ -210,7 +210,7 @@ A third result exists and the page buttons do not produce it: `number mismatch`.
 
 ## 7. Met path, crank (1:30)
 
-Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` The clock figure can already read `Deadline passed`, under the label `Report deadline`, a second or two earlier, because it ticks between polls. The brass bar is gone on that figure. **Crank** enables on the poll that flips the clock line, the hint goes away, and the button takes the navy fill while keeping the brass ring. Click **Crank**.
+Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` Under the label `Report deadline`, a quieter line already reads `Deadline passed`, a second or two earlier, because it ticks between polls. It is not a second big figure. The brass bar is gone. **Crank** enables on the poll that flips the clock line, the hint goes away, and the button takes the navy fill while keeping the brass ring. Click **Crank**.
 
 Expected:
 

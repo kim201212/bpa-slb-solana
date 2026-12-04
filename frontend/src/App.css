@@ -483,9 +483,11 @@ code {
   font-synthesis: none;
 }
 
-.clock .v-passed {
-  font-size: 28px;
-  line-height: 1.15;
+.clock .v.v-passed {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
   text-wrap: balance;
 }
 
