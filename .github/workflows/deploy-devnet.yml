@@ -24,7 +24,11 @@ jobs:
   deploy:
     name: devnet
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Each sign attempt waits out one blockhash, about 60 seconds.
+    # --max-sign-attempts 20 is about 20 minutes, and three of those fit in
+    # the 70-minute Deploy step. 120 minutes leaves install, the build, and
+    # the buffer close room to run after that.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -187,7 +191,21 @@ jobs:
             --require-program-id "$PROGRAM_ID" \
             --reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
+      - name: Create the buffer keypair
+        run: |
+          set -euo pipefail
+          # Separate step so BUFFER_PUBKEY is in the job environment before
+          # Deploy. A cancelled Deploy step does not publish its own
+          # GITHUB_ENV writes. Only the pubkey is recorded.
+          buffer="$RUNNER_TEMP/buffer.json"
+          solana-keygen new --no-bip39-passphrase --silent -o "$buffer"
+          chmod 600 "$buffer"
+          pubkey="$(solana-keygen pubkey "$buffer")"
+          echo "BUFFER_PUBKEY=$pubkey" >> "$GITHUB_ENV"
+          echo "Buffer: ${pubkey}"
+
       - name: Deploy
+        timeout-minutes: 70
         run: |
           set -euo pipefail
           # Same program id `anchor deploy` would use: the pubkey of
@@ -195,13 +213,9 @@ jobs:
           # Anchor 1.2.2 picks a priority fee from the cluster and its
           # deprecated `anchor deploy` alias cannot pass --use-rpc, so this
           # step stays on `solana program deploy` with a fixed price.
-          # `--buffer` is a keypair created here. `--silent` does not print
-          # the seed. A retry reuses the file, so writes resume into the
-          # same account instead of funding another buffer.
+          # The buffer file was created in the previous step. A retry reuses
+          # it, so writes resume into the same account.
           buffer="$RUNNER_TEMP/buffer.json"
-          solana-keygen new --no-bip39-passphrase --silent -o "$buffer"
-          chmod 600 "$buffer"
-          echo "Buffer: $(solana-keygen pubkey "$buffer")"
           ok=0
           for attempt in 1 2 3; do
             echo "Deploy attempt ${attempt}/3"
@@ -212,7 +226,7 @@ jobs:
               --program-id target/deploy/slb_bond-keypair.json \
               --buffer "$buffer" \
               --with-compute-unit-price 50000 \
-              --max-sign-attempts 100 \
+              --max-sign-attempts 20 \
               --use-rpc \
               target/deploy/slb_bond.so
             then
@@ -227,15 +241,20 @@ jobs:
           echo "Explorer: https://explorer.solana.com/address/${PROGRAM_ID}?cluster=devnet"
 
       - name: Close the leftover buffer
-        if: failure()
+        if: failure() || cancelled()
         run: |
           set -euo pipefail
-          buffer_file="$RUNNER_TEMP/buffer.json"
-          if [ ! -f "$buffer_file" ]; then
-            echo "No buffer keypair. Nothing to close."
+          # Pubkey from the earlier step, plus the deployer keypair. Cleanup
+          # deletes both keypair files after this step.
+          if [ -z "${BUFFER_PUBKEY:-}" ]; then
+            echo "No buffer pubkey. Nothing to close."
             exit 0
           fi
-          buffer="$(solana-keygen pubkey "$buffer_file")"
+          if [ ! -f "$RUNNER_TEMP/deployer.json" ]; then
+            echo "Deployer keypair is missing. Cannot close buffer ${BUFFER_PUBKEY}."
+            exit 1
+          fi
+          buffer="$BUFFER_PUBKEY"
           # A failed deploy may not have created the account yet. The error
           # file can contain the RPC URL, so it is not printed.
           set +e
