@@ -17,22 +17,33 @@ The final transaction also creates the 36-byte program account. The CLI's
 pre-flight balance check omits that rent; the transaction spends it, so the
 figure here includes it.
 
-Fees are the devnet base fee: 5000 lamports per signature, no priority fee.
-`anchor deploy` in Anchor 1.2.2 adds a compute-budget instruction and a
-recommended priority fee, which moves with the cluster, so the workflow
-calls `solana program deploy` with no compute-unit price. The program id is
-still the pubkey of `target/deploy/slb_bond-keypair.json`, which on the
-runner is the `DEVNET_PROGRAM_KEYPAIR` secret.
+Fees are the devnet base fee, 5000 lamports per signature, plus the
+priority fee from `--with-compute-unit-price 50000`. CLI 4.1.2 adds
+`SetComputeUnitPrice` and `SetComputeUnitLimit(1_400_000)` to the create,
+each write, and the deploy. The payer check calls `getFeeForMessage` before
+simulation, so it prices every message at that limit:
+`ceil(50000 * 1400000 / 1000000) = 70000` lamports. Simulation later lowers
+the limit to the units the message uses, and the landed fee is smaller. The
+balance has to cover the payer-check price. That overestimate is more than
+the program-account rent the payer check leaves out.
+
+`anchor deploy` in Anchor 1.2.2 picks a priority fee from recent cluster
+fees, which moves, so the workflow sets this fixed price instead. The
+program id is still the pubkey of `target/deploy/slb_bond-keypair.json`,
+which on the runner is the `DEVNET_PROGRAM_KEYPAIR` secret.
 
 Signature counts, from the 4.1.2 deploy messages when the fee payer is the
 upgrade authority:
 
 - create buffer: payer + buffer keypair (2)
-- each write: upgrade authority (1), 1012 bytes of ELF per write
+- each write: upgrade authority (1), 960 bytes of ELF per write
 - deploy: payer + program keypair (2)
 
-1012 is `calculate_max_chunk_size` for an empty Write message
-(PACKET_DATA_SIZE 1232 minus that transaction, minus 1).
+960 is `calculate_max_chunk_size` for an empty Write that also carries the
+two compute-budget instructions. Without them the transaction is 219 bytes
+and the chunk is 1012 (`1232 - 219 - 1`). The price and limit instructions
+plus the compute-budget program id make it 271 bytes, so the chunk is
+`1232 - 271 - 1 = 960`.
 """
 
 from __future__ import annotations
@@ -46,7 +57,12 @@ from pathlib import Path
 DEVNET_LAMPORTS_PER_BYTE_YEAR = 2575
 ACCOUNT_STORAGE_OVERHEAD = 128
 LAMPORTS_PER_SIGNATURE = 5000
-WRITE_CHUNK_SIZE = 1012
+# See the module docstring. 1012 was the chunk with no compute-budget ixs.
+WRITE_CHUNK_SIZE = 960
+COMPUTE_UNIT_PRICE_MICRO_LAMPORTS = 50_000
+# Payer check sees this limit. Simulation replaces it before send.
+MAX_COMPUTE_UNIT_LIMIT = 1_400_000
+MICRO_LAMPORTS_PER_LAMPORT = 1_000_000
 BUFFER_METADATA = 37
 PROGRAMDATA_METADATA = 45
 PROGRAM_ACCOUNT_SIZE = 36
@@ -65,6 +81,12 @@ def rent_exempt_lamports(data_len: int) -> int:
     if data_len < 0:
         raise ValueError("data_len must be >= 0")
     return (ACCOUNT_STORAGE_OVERHEAD + data_len) * DEVNET_LAMPORTS_PER_BYTE_YEAR
+
+
+def priority_fee_per_transaction() -> int:
+    """Lamports `getFeeForMessage` adds for one deploy message."""
+    micro = COMPUTE_UNIT_PRICE_MICRO_LAMPORTS * MAX_COMPUTE_UNIT_LIMIT
+    return (micro + MICRO_LAMPORTS_PER_LAMPORT - 1) // MICRO_LAMPORTS_PER_LAMPORT
 
 
 def write_count(elf_len: int) -> int:
@@ -115,7 +137,11 @@ class DeployCost:
     temporary_buffer_rent_lamports: int
     program_account_rent_lamports: int
     write_transactions: int
+    # Create buffer, each write, and deploy.
+    transactions: int
     signatures: int
+    base_fee_lamports: int
+    priority_fee_lamports: int
     fee_lamports: int
     # What the deployer must hold. The buffer is funded with program-data
     # rent, so temporary_buffer_rent_lamports is not added again.
@@ -140,7 +166,10 @@ def cost_for_elf(elf_len: int) -> DeployCost:
     program_account_rent = rent_exempt_lamports(PROGRAM_ACCOUNT_SIZE)
     writes = write_count(elf_len)
     signatures = 2 + writes + 2
-    fees = signatures * LAMPORTS_PER_SIGNATURE
+    transactions = writes + 2
+    base_fees = signatures * LAMPORTS_PER_SIGNATURE
+    priority_fees = transactions * priority_fee_per_transaction()
+    fees = base_fees + priority_fees
     exact = program_data_rent + program_account_rent + fees
     return DeployCost(
         elf_bytes=elf_len,
@@ -151,7 +180,10 @@ def cost_for_elf(elf_len: int) -> DeployCost:
         temporary_buffer_rent_lamports=buffer_rent,
         program_account_rent_lamports=program_account_rent,
         write_transactions=writes,
+        transactions=transactions,
         signatures=signatures,
+        base_fee_lamports=base_fees,
+        priority_fee_lamports=priority_fees,
         fee_lamports=fees,
         exact_lamports=exact,
         recommended_lamports=exact + SAFETY_LAMPORTS,
@@ -207,7 +239,16 @@ def render_report(cost: DeployCost) -> str:
             f"{cost.program_account_rent_lamports} ({format_sol(cost.program_account_rent_lamports)} SOL)",
         ),
         ("Write transactions", f"{cost.write_transactions}"),
+        ("Transactions", f"{cost.transactions}"),
         ("Signatures", f"{cost.signatures}"),
+        (
+            "Base fee lamports",
+            f"{cost.base_fee_lamports} ({format_sol(cost.base_fee_lamports)} SOL)",
+        ),
+        (
+            "Priority fee lamports",
+            f"{cost.priority_fee_lamports} ({format_sol(cost.priority_fee_lamports)} SOL)",
+        ),
         (
             "Fee lamports",
             f"{cost.fee_lamports} ({format_sol(cost.fee_lamports)} SOL)",
@@ -231,9 +272,15 @@ def assert_documented(cost: DeployCost, doc_text: str, workflow_text: str) -> No
         str(cost.program_data_rent_lamports),
         str(cost.temporary_buffer_rent_lamports),
         str(cost.program_account_rent_lamports),
+        str(cost.write_transactions),
+        str(cost.base_fee_lamports),
+        str(cost.priority_fee_lamports),
         str(cost.fee_lamports),
         str(cost.exact_lamports),
         str(cost.recommended_lamports),
+        format_sol(cost.base_fee_lamports),
+        format_sol(cost.priority_fee_lamports),
+        format_sol(cost.fee_lamports),
         format_sol(cost.exact_lamports),
         format_sol(cost.recommended_lamports),
     ]
