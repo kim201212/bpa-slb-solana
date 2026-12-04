@@ -231,7 +231,7 @@ The auditor panel follows the current period. A check now, with no report on per
 
 ## 9. Miss path, submit (0:10)
 
-Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This is the 2,000 t HFO voyage. The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
+Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This commits `fixtures/bunkering/share-miss.json` with `period_index` 1 (the same lines as `fixtures/bunkering/share-miss-period-1.json`): Busan bunkering supply, VLSFO 4000 t, LNG 2228 t, methanol 93772 t. With `clean_fuels` omitted, the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 6.228% (`6228000`). The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
 
 Expected:
 
@@ -251,7 +251,7 @@ Expected:
 - Period `1 · MissedAboveTarget`.
 - Bond timeline coupon line: `base 500 bp · step 25 bp · current 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
-- Period 1: outcome `MissedAboveTarget`, attained `6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`. Open `Coupon record`: `rate_after_bps 525` and `on_time_attained_scaled 6228000`.
+- Period 1: outcome `MissedAboveTarget`, attained `6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`. Open `Coupon record`: `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
 - **Crank** is disabled again. No button has the ring. The miss crank is the last scripted click.
 
 ## 11. Late report (optional, 0:40)

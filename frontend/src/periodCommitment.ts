@@ -18,22 +18,27 @@ interface SubtleDigest {
 }
 
 /**
- * Miss voyage with `period_index` set to the open on-chain period.
- * Fuel, distance, and capacity stay the 2,000 t HFO document.
+ * Bunkering miss document (`fixtures/bunkering/share-miss.json`) with
+ * `period_index` set to the open on-chain period. Supplies stay VLSFO 4000 t,
+ * LNG 2228 t, and methanol 93772 t. Period 1 is `share-miss-period-1.json`.
  */
 export function missVoyage(periodIndex: number): Record<string, unknown> {
   return {
-    capacity_dwt: 100000,
-    distance_nm: 10000,
-    fuels: [{ cf_tco2_per_t: "3.114", tonnes: "2000", type: "HFO" }],
+    example_data: true,
     imo: 1234567,
     period_index: periodIndex,
-    ship_type: "container",
+    port: "Busan",
+    schema: "busan-port-bunkering-supply/v1",
+    supplies: [
+      { fuel_type: "VLSFO", tonnes: "4000" },
+      { fuel_type: "LNG", tonnes: "2228" },
+      { fuel_type: "methanol", tonnes: "93772" },
+    ],
     vessel_name: "BUSAN DEMO",
   };
 }
 
-/** SHA-256 of the canonical miss document for this period, then the demo salt. */
+/** SHA-256 of the canonical bunkering miss document for this period, then the demo salt. */
 export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint8Array> {
   const canonical = canonicalJson(missVoyage(periodIndex));
   const body = new TextEncoder().encode(canonical);
@@ -46,9 +51,10 @@ export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint
 
 /**
  * Met stays the disclosed period-0 bunkering document (Submit met sends it
- * on period 0 and again into the late slot). Miss is hashed at the period
- * the bond is actually on, so the 97-byte message's period_index and
- * commitment preimage name the same period.
+ * on period 0 and again into the late slot). Submit miss hashes
+ * `fixtures/bunkering/share-miss.json` at the period the bond is actually on,
+ * so the 97-byte message's period_index and commitment preimage name the
+ * same period. Period 1 commits `652f9e93…fec3`.
  */
 export async function demoDataCommitment(
   kind: "met" | "miss",
