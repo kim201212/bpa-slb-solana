@@ -103,7 +103,7 @@ Times are the demo arguments, not constants in the program.
 6. **Miss path.** Either submit the 2,000 t fixture, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525.
 7. Optional beat: submit a late report and crank again. The late report is visible. The rate stays 525. The second crank fails as already closed.
 
-Wall clock for both paths is about eight minutes plus clicks. If the slot is shorter, skip step 4's wait by initializing the met period with a deadline 30 seconds ahead, and spend the stage time on the miss.
+Wall clock for both paths is about eight minutes plus clicks. If the slot is shorter, use the already-submitted laptop in [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) and spend the stage time on the miss. The page hardcodes that deadline at 40 seconds (`DEMO_WINDOW_SECONDS` inside `windowFrom` in `frontend/src/chain.ts`). There is no field that sets a different window. `npm run demo` defaults to a 150-second period and a 60-second report window.
 
 ## Day-by-day build order
 

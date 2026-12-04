@@ -1,6 +1,6 @@
 # Demo runner
 
-One command runs the [demo script](PLAN.md#demo-script-same-code-both-outcomes) on a clean stock `solana-test-validator` from Solana CLI 4.1.2. The same program takes both paths: period 0 stays at **500 bp** after the met fixture, and period 1 steps to **525 bp** after the miss fixture.
+One command runs the [demo script](PLAN.md#demo-script-same-code-both-outcomes) on a clean stock `solana-test-validator` from Solana CLI 4.1.2. The same program takes both paths: period 0 stays at **500 bp** after the met fixture, and period 1 steps to **525 bp** after the miss fixture. The timed stage script for the judges is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md).
 
 The runner adds no instruction and no account. It calls `initialize_bond`, `add_kyc`, `mint_to_investor`, and `open_next_period` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
 
