@@ -1,6 +1,22 @@
-# Shipping SLB — architecture
+# BPA bunkering SLB — architecture
 
-Solana Token-2022 bond whose interest rate steps from 500 bp to 525 bp when a crank finds no on-time class-society report, or an on-time report whose attained CII is above that period's target. Schedule and scope: [PLAN.md](PLAN.md). Issue text: [ISSUES.md](ISSUES.md).
+Solana Token-2022 bond whose interest rate steps from 500 bp to 525 bp when a crank finds no on-time report from the external verifier, or an on-time report whose attained figure is above that period's target. The issuer in the story is Busan Port Authority (부산항만공사, BPA). The KPI label is the non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better, and the frozen comparison is still `attained <= target`. Schedule and scope: [PLAN.md](PLAN.md). Issue text: [ISSUES.md](ISSUES.md).
+
+## Story labels (4 Dec 2026)
+
+Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL field, and it does not change an environment variable. `--clean-fuels` is already on the verifier CLI.
+
+| Label | Value |
+| --- | --- |
+| Issuer | BPA. Screen label `BPA`. Full name Busan Port Authority (부산항만공사). |
+| Verifier | External verifier. The demo key in `fixtures/keys/verifier.json` is that signer. It is not a BPA key. |
+| KPI unit | `%`. `target_scaled` and `attained_scaled` stay integers times `1_000_000`. `5_000_000` is **5.000%**. Met `3_114_000` is **3.114%** and leaves the coupon at 500 bp. Miss `6_228_000` is **6.228%** and steps it to 525 bp. |
+| Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
+| LNG | Whether LNG counts as clean is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. |
+
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. The demo still hashes the DCS documents in the commitment section below, so the auditor hashes stay valid.
+
+Voyage files with no `schema` key still go through `compute_cii`, which is how the demo DCS fixtures become the two scaled integers above. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
 The owner of this repo is new to Solana. Where two designs both work, this document picks the one with fewer PDAs, fewer instructions, and a localnet test that does not warp the clock.
 
@@ -39,7 +55,7 @@ flowchart LR
 | --- | --- |
 | `programs/slb_bond` | Bond terms, verifier registry, KPI report, crank, allowlist. Signs as the mint's authorities. |
 | Token-2022 | Holds the units, starts accounts frozen, displays an interest rate. Program id `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`. |
-| ed25519 precompile | Verifies the class-society signature. Program id `Ed25519SigVerify111111111111111111111111111`. Not callable by CPI. |
+| ed25519 precompile | Verifies the external-verifier signature. Program id `Ed25519SigVerify111111111111111111111111111`. Not callable by CPI. |
 | `services/verifier` | Builds the canonical payload, the commitment, the 97-byte message, the ed25519 instruction, and `submit_kpi_report`. |
 | `services/keeper` | One-shot `crank_period`. The UI has the same button. There is no always-on bot. |
 | `frontend/` | Polls the bond, the open period, the report, and the mint extension. Primary display is the bp rate. |
@@ -85,9 +101,9 @@ The bond PDA is the mint authority, the freeze authority, and the `InterestBeari
 
 | Field | Type | Demo value |
 | --- | --- | --- |
-| `admin` | Pubkey | securities-firm demo key |
+| `admin` | Pubkey | One demo pubkey. The pitch calls this a BPA multisig; the account is still a single key. |
 | `mint` | Pubkey | mint PDA |
-| `vessel_imo` | u64 | `1234567` (valid IMO check digit, synthetic ship) |
+| `vessel_imo` | u64 | `1234567`, the numeric supply-series ID. The field name stays. The voyage key `imo` carries the same number. |
 | `capacity_unit` | u8 | `0` = DWT. Init rejects anything else in the MVP. GT is reserved for a later ro-ro bond. |
 | `base_rate_bps` | u16 | `500` |
 | `step_up_bps` | u16 | `25` |
@@ -109,7 +125,7 @@ One per `(bond, period_index)`.
 | `period_start` | i64 | unix seconds |
 | `period_end` | i64 | unix seconds, `> period_start` |
 | `report_deadline` | i64 | unix seconds, `>= period_end` |
-| `target_scaled` | u64 | gCO2 per DWT-nm, times `1_000_000` |
+| `target_scaled` | u64 | Share in percent, times `1_000_000`. Demo `5_000_000` = 5.000%. The account type is unchanged. |
 | `outcome` | u8 | `0` Open, `1` Met, `2` MissedAbsent, `3` MissedAboveTarget |
 | `rate_after_bps` | u16 | copied from the bond at crank time |
 | `cranked_at` | i64 | `0` while open |
@@ -146,7 +162,7 @@ One account per period, two slots, so a late submission cannot erase the evidenc
 | `late_present` and the matching `late_*` fields, including `late_signature: [u8; 64]` | same shapes |
 | `bump` | u8 |
 
-Rating is stored because the class society signed it. The step-up compares attained with target. It does not compare the letter. `on_time_signature` and `late_signature` are the 64 bytes copied from the ed25519 instruction at submit time. Empty slots keep a zeroed signature.
+Rating is stored because the external verifier signed it. The step-up compares attained with target. It does not compare the letter. Lower attained is better: met is `attained <= target`. `on_time_signature` and `late_signature` are the 64 bytes copied from the ed25519 instruction at submit time. Empty slots keep a zeroed signature.
 
 ### VerifierRecord and KycRecord
 
@@ -320,7 +336,7 @@ data_commitment = SHA-256(canonical_json_utf8 || salt)
 
 - `canonical_json_utf8`: UTF-8 JSON, keys sorted lexicographically at every object, separators `,` and `:`, no whitespace, no trailing newline. Fuel quantities and emission factors are strings, so the hash does not depend on float formatting.
 - `salt`: 32 raw bytes appended after the JSON. Hex is display-only.
-- The raw JSON and the salt stay off-chain, in the disclosure the class society (in the demo, the fixture directory) hands to an auditor. `KpiReport` stores the 32-byte hash, the 64-byte signature, the attained integer, the rating, the IMO, and the period index. The signature is account state, so an auditor still has it after the submit transaction drops out of local validator history.
+- The raw JSON and the salt stay off-chain, in the disclosure the external verifier (in the demo, the fixture directory) hands to an auditor. `KpiReport` stores the 32-byte hash, the 64-byte signature, the attained integer, the rating, the supply-series ID in `vessel_imo`, and the period index. The signature is account state, so an auditor still has it after the submit transaction drops out of local validator history.
 
 Demo salt, all bytes `0xA5`:
 
@@ -328,7 +344,7 @@ Demo salt, all bytes `0xA5`:
 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 ```
 
-Met preimage (IMO check digit is valid; the ship is synthetic):
+Met preimage. `imo` is the numeric supply-series ID (`vessel_imo` on the bond). Voyage files with no `schema` key are still checked as a 7-digit IMO check digit, which `1234567` satisfies. `vessel_name` stays `BUSAN DEMO` because that string is inside this hash:
 
 ```json
 {"capacity_dwt":100000,"distance_nm":10000,"fuels":[{"cf_tco2_per_t":"3.114","tonnes":"1000","type":"HFO"}],"imo":1234567,"period_index":0,"ship_type":"container","vessel_name":"BUSAN DEMO"}
@@ -346,15 +362,15 @@ Miss preimage is the same document with `"tonnes":"2000"`. Commitment:
 4dfeb54ed7c81516a341f20883fbce3092822d26ed245c26735bed9e28db7870
 ```
 
-Attained CII for this shape, in gCO2 per DWT-nm:
+Voyage files with no `schema` key still go through `compute_cii`. For this DCS document that number is in gCO2 per DWT-nm, and the demo screen labels it as percent. The formula `compute_cii` applies:
 
 ```
 sum(tonnes * cf) * 1_000_000 / (capacity_dwt * distance_nm)
 ```
 
-HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`). The miss case is exactly **6.228** (`6_228_000`). Scale constant: `CII_SCALE = 1_000_000`.
+HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`), shown as **3.114%**. The miss case is exactly **6.228** (`6_228_000`), shown as **6.228%**. Scale constant: `1_000_000`. The coupon stays 500 bp on the first and steps to 525 bp on the second. Example share files with the same integers, marked as example data and not hashed here, are in `fixtures/bunkering/`.
 
-With one ship, the fleet-weighted attained CII is that ship's attained CII. Weighting across a real fleet is the verifier's off-chain job; the program sees one integer. The bulk fixture is a second file, checked by the calculator, and is not required on stage.
+The calculator can fold one ship's attained CII into a fleet figure. That weighting is not the bunkering KPI. The program sees one integer. The bulk fixture is a second calculator file and is not required on stage. The external verifier does the off-chain work.
 
 ### Message the ed25519 precompile signs
 
@@ -416,6 +432,8 @@ Build the precompile instruction with the SDK helper (`solana_ed25519_program::n
 
 ## Off-chain CII calculator
 
+Voyage files with no `schema` key still go through this calculator. It produces the demo integers from the DCS fixtures. The bond KPI label is the bunkering share described under [Story labels](#story-labels-4-dec-2026). The program never reads this calculator. A `busan-port-bunkering-supply/v1` file does not use this section.
+
 The plugin implements the IMO formulas as a **reference calculator**. The bond target is a separate integer. The tool's JSON labels regulatory fields `regulatory_reference: true` so a caller can see they are not the KPI.
 
 | Piece | Source | MVP behavior |
@@ -428,7 +446,7 @@ The plugin implements the IMO formulas as a **reference calculator**. The bond t
 | G3 reduction factors Z | MEPC.338(76), updated for later years by MEPC.400(83) | 2023–2026: 5, 7, 9, 11%. 2027–2030: 13.625, 16.25, 18.875, 21.5%. Required CII = reference × (1 − Z/100). Copied into `fixtures/cii/params.json` with the resolution id next to the table when issue 5 lands. The bond program never reads this file. |
 | G5 corrections | MEPC.355(78) (corrections guidelines, the v2 generation) | Not applied. Output field `corrections: "none"`. Fixtures are already the uncorrected activity the demo wants to hash. |
 
-For the sample container ship (100,000 DWT), the G2 reference is about **7.121 gCO2/DWT-nm**, and the 2026 required CII (Z = 11%) is about **6.338**. The bond target of **5.000** is tighter than that regulatory number on purpose, and the program stores 5.000 because init was given 5.000, not because it computed Z.
+For the sample container ship (100,000 DWT), the G2 reference is about **7.121 gCO2/DWT-nm**, and the 2026 required CII (Z = 11%) is about **6.338**. That regulatory line is not the bond target. The program stores `5_000_000` because init was given `5_000_000`, and the screen labels it **5.000%**.
 
 ClassNK's June 2023 slide deck reproduces the same container and bulk coefficients and is a readable cross-check: [CII_en.pdf](https://www.classnk.or.jp/hp/pdf/activities/statutory/seemp/CII_en.pdf). If a coefficient and the IMO PDF disagree, the IMO PDF wins.
 
@@ -517,7 +535,7 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 - The large figure is `Bond.current_rate_bps`, with the mint extension's `current_rate` beside it. They match after a confirmed crank.
 - A secondary line shows Token-2022's idea of a UI amount and a sentence that this is continuous compounding on the raw balance, not a cash coupon. Formula, from the interest-bearing source: scale by `exp(rate_bps / 10_000 * seconds / 31_556_736)`. At 500 bp for one year that is about ×1.0513. Over a three-minute demo the balance does not visibly move, which is why the bp figure is the headline.
 - Buttons for the scripted actions (submit met, submit miss, crank, open next period) call the verifier CLI's library functions with the demo keypairs. The crank button enables when the Clock sysvar is past `report_deadline`.
-- Copy is Korean for the bond title and the step-up sentence, English for pubkeys, bp, and IMO.
+- Copy is Korean for the bond title and the step-up sentence, English for pubkeys, bp, and the supply-series ID.
 
 ## Services
 
@@ -578,7 +596,7 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 What an observer of the chain learns: the bond exists, the IMO, the period timestamps, the target, the attained integer, the rating letter, who verified it, and whether the crank stepped the rate. That is the disclosure an SLB investor needs.
 
-What they do not learn from the chain: the fuel breakdown, the distance, or the salt. Those sit in the commitment preimage. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. A real class society would hand that package to the issuer, the securities firm, and the regulator, and would keep it off the public RPC.
+What they do not learn from the chain: the fuel breakdown, the distance, or the salt. Those sit in the commitment preimage. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. An external verifier would hand that package to BPA and the regulator, and would keep it off the public RPC. The pitch admin at BPA is a multisig; this program still stores one admin pubkey.
 
 Salt secrecy only hides a high-entropy payload. Fuel totals are low-entropy, so a short salt guessed from a small range would not hold. The demo salt is published on purpose. The property being demonstrated is the shape (hash on-chain, file off-chain), and the fixture README says the salt is public.
 
@@ -602,7 +620,7 @@ The status page also says the Token-2022 deployment stays upgradeable until audi
 
 ### Groth16, later
 
-`sol_alt_bn128_group_op` is the BN254 syscall (G1 add, G1 scalar mul, pairing), feature-gated and activated ([syscall reference](https://solana.com/developers/docs/core/programs/syscall-reference), [SIMD 0129](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0129-alt-bn128-simplified-error-code.md)). A future "this attained CII is the one in the commitment" Groth16 proof could verify there. It needs a circuit and a setup. It is out of this repo's hackathon scope.
+`sol_alt_bn128_group_op` is the BN254 syscall (G1 add, G1 scalar mul, pairing), feature-gated and activated ([syscall reference](https://solana.com/developers/docs/core/programs/syscall-reference), [SIMD 0129](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0129-alt-bn128-simplified-error-code.md)). A future proof that the attained integer is the one in the commitment could verify there. It needs a circuit and a setup. It is out of this repo's hackathon scope.
 
 Arcium's encrypted SPL work is too early to build on, and Elusiv has shut down. Neither is an interface in this design.
 

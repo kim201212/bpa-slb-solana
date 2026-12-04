@@ -86,11 +86,15 @@ export function App() {
 
   return (
     <main>
-      <p className="issuer">Demo issuer</p>
-      <h1>해운 지속가능연계채권 (demo)</h1>
+      <p className="issuer">BPA</p>
+      <h1>부산항 벙커링 지속가능연계채권 (demo)</h1>
       <p className="step-up">
-        목표 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가 없으면 525bp로 한 번
-        오르고, 그 뒤에는 내려가지 않습니다.
+        비청정 연료 비중이 목표(%) 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가
+        없으면 525bp로 한 번 오르고, 그 뒤에는 내려가지 않습니다.
+      </p>
+      <p className="side-note">
+        Issuer: Busan Port Authority (부산항만공사). KPI: non-clean-fuel share of Busan port
+        bunkering supply. Lower is better. An external verifier signs the figure.
       </p>
       <p className="side-note">
         The Token-2022 UI amount compounds continuously and is not a cash payment. It scales the
@@ -144,7 +148,7 @@ export function App() {
 
           <section className="panel facts">
             <p>
-              <span>IMO</span> {view.vesselImo}
+              <span>Supply ID</span> {view.vesselImo}
             </p>
             <p>
               <span>Target</span> {view.targetLabel}
@@ -158,6 +162,10 @@ export function App() {
             <p>
               <span>Bond</span> <code>{view.bond}</code>
             </p>
+            <div className="hint">
+              Supply ID is the account field <code>vessel_imo</code>, a numeric ID. Target and
+              attained are percent. Whether LNG counts as clean is undecided.
+            </div>
           </section>
 
           <section className="panel">
@@ -245,7 +253,8 @@ export function App() {
 function ReportLine({ slot }: { slot: { attainedLabel: string; ratingLetter: string; verifier: string; submittedAt: number } }) {
   return (
     <p>
-      {slot.attainedLabel}, rating {slot.ratingLetter}, verifier <code>{slot.verifier}</code>,{" "}
+      {slot.attainedLabel}, rating {slot.ratingLetter}, external verifier{" "}
+      <code>{slot.verifier}</code>,{" "}
       {formatUnix(slot.submittedAt)}
     </p>
   );

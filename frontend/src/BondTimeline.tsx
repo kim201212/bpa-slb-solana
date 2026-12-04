@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { demoConnection, errorText, formatScaled, POLL_MS } from "./chain";
+import { demoConnection, errorText, formatKpi, POLL_MS } from "./chain";
 import { loadBondTimelines, type BondTimelineData } from "./loadBondTimeline";
 import { outcomeLabel, type PeriodRow } from "./timelineModel";
 import "./BondTimeline.css";
@@ -43,11 +43,16 @@ export function BondTimeline() {
     <section className="panel bond-timeline" aria-label="Bond timeline" data-testid="bond-timeline">
       <h2>Bond timeline</h2>
       <p className="hint">
-        Read-only. Each row is a period account: target against attained CII, met or missed, the
-        coupon carried in, the coupon written at crank, and the coupon record. The container-ship
-        demo uses <code className="timeline-path">fixtures/dcs/container-met.json</code> then{" "}
-        <code className="timeline-path">fixtures/dcs/container-miss-period-1.json</code>. This screen is not a legal
-        verification.
+        Read-only. Each row is a period account: target against the attained non-clean-fuel share
+        (%), met or missed, the coupon carried in, the coupon written at crank, and the coupon
+        record. Lower is better. The demo submits{" "}
+        <code className="timeline-path">fixtures/dcs/container-met.json</code> then{" "}
+        <code className="timeline-path">fixtures/dcs/container-miss-period-1.json</code>. Those
+        attained integers are labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp.{" "}
+        <code className="timeline-path">fixtures/bunkering/share-met.json</code> and{" "}
+        <code className="timeline-path">fixtures/bunkering/share-miss.json</code> are example v1
+        files the demo command does not submit. Supply ID is the account field <code>vessel_imo</code>.
+        This screen is not a legal verification.
       </p>
       {error !== null ? (
         <p className="error" role="alert">
@@ -60,7 +65,7 @@ export function BondTimeline() {
         <article key={bond.address} className="timeline-bond" data-testid="timeline-bond">
           <div className="facts">
             <p>
-              <span>IMO</span> {bond.vesselImo}
+              <span>Supply ID</span> {bond.vesselImo}
             </p>
             <p>
               <span>Bond</span> <code>{bond.address}</code>
@@ -102,13 +107,13 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
       ) : (
         <>
           <p data-testid="timeline-cii">
-            <span className="timeline-k">Target</span> {cii(period.targetScaled)}
+            <span className="timeline-k">Target</span> {share(period.targetScaled)}
             {" · "}
             <span className="timeline-k">Attained</span> {attainedText(period)}
           </p>
           {period.lateAttainedScaled !== null ? (
             <p className="hint">
-              Late report {cii(period.lateAttainedScaled)}. Crank leaves it off the coupon record.
+              Late report {share(period.lateAttainedScaled)}. Crank leaves it off the coupon record.
             </p>
           ) : null}
           <p className="timeline-coupon" data-testid="timeline-coupon">
@@ -139,18 +144,18 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
   );
 }
 
-function cii(scaled: number | null): string {
+function share(scaled: number | null): string {
   if (scaled === null) {
     return "none";
   }
-  return `${formatScaled(scaled)} gCO2/DWT-nm (${scaled})`;
+  return `${formatKpi(scaled)} (${scaled})`;
 }
 
 function attainedText(period: PeriodRow): string {
   if (period.attainedScaled === null) {
     return period.metOrMissed === "open" ? "no report yet" : "no on-time report";
   }
-  const figure = cii(period.attainedScaled);
+  const figure = share(period.attainedScaled);
   if (period.attainedFrom === "on-time") {
     return `${figure}, on-time report not copied yet`;
   }

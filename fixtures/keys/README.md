@@ -1,6 +1,6 @@
 # Demo verifier key
 
-`verifier.json` is a public demo key. The secret is in this repository so the localnet tests and `services/verifier` can sign the same reports. It stands in for a class-society API such as DNV Veracity or a 한국선급 key. It is not one of those keys.
+`verifier.json` is a public demo key. The secret is in this repository so the localnet tests and `services/verifier` can sign the same reports. On the screen it is the external verifier. It is not a Busan Port Authority key, and it is not a class-society API.
 
 This key is public. It must not be funded on mainnet.
 

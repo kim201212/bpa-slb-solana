@@ -1,6 +1,6 @@
 # Demo runbook
 
-Timed stage script for the judges. Same program as the [demo script](PLAN.md#demo-script-same-code-both-outcomes): an on-time report inside the target leaves the coupon at **500 bp**, and a report above the target steps it to **525 bp**. The one-command rehearsal is [DEMO.md](DEMO.md). The page that the room looks at is the Vite app: the coupon figure, the [bond timeline](../frontend/src/BondTimeline.tsx), and the auditor check.
+Timed stage script for the judges. The issuer is Busan Port Authority (부산항만공사, BPA). The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An external verifier signs the figure. Same program as the [demo script](PLAN.md#demo-script-same-code-both-outcomes): an on-time share at or under the target leaves the coupon at **500 bp**, and a share above the target steps it to **525 bp**. The one-command rehearsal is [DEMO.md](DEMO.md). The page that the room looks at is the Vite app: the coupon figure, the [bond timeline](../frontend/src/BondTimeline.tsx), and the auditor check.
 
 Do the build before the slot. The clock below starts at the toolchain check, with `anchor build` already finished. **Start local demo** stores the report deadline as the Clock sysvar plus 40 seconds, and it does that before the page paints 500 bp. **Submit met** is the next click after that figure appears. The same rule applies to **Submit miss** after **Open next period**. Talking that can wait sits after the on-time click, or after crank. A short slot is the last section before the fallback.
 
@@ -12,7 +12,7 @@ The UI admin, the investor, and the outsider are fixed seeds. These addresses ar
 | --- | --- |
 | Program | `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5` |
 | Bond | `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo` |
-| Verifier | `CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA` |
+| External verifier | `CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA` |
 | Allowlisted wallet | `4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3` |
 | Second wallet | `JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2` |
 
@@ -121,8 +121,8 @@ Expected: Vite prints `Local: http://127.0.0.1:5173/`. Open that URL.
 
 The page shows:
 
-- Issuer line `DEMO ISSUER`, title `해운 지속가능연계채권 (demo)`.
-- The sentence that 500 bp holds when the target is met, and 525 bp is the one-time step when the target is missed or the report is absent.
+- Issuer line `BPA`, title `부산항 벙커링 지속가능연계채권 (demo)`.
+- The sentence that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Lower is better. An external verifier signs the figure.
 - `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
 - `Clock sysvar is unread.`
 - `No demo bond on this validator yet.` and the button **Start local demo**.
@@ -139,28 +139,28 @@ Expected, within a few seconds:
 
 - The big figure is `500 bp`.
 - `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
-- IMO `1234567`, target `5.000 gCO2/DWT-nm`, period `0 · Open`.
+- Supply ID `1234567`, target `5.000%`, period `0 · Open`. The account field is `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead. The clock line reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
 - On-time report `None`. Late report `None`.
 - `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.`
 - `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
 - **Crank** is disabled. **Submit met**, **Submit miss**, and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
 - Below the auditor panel, `Last signature` is the bond address `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo`. Later clicks replace that line with a transaction signature.
-- Bond timeline, period 0: outcome `Open`, `TARGET 5.000 gCO2/DWT-nm (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`.
+- Bond timeline, period 0: outcome `Open`, `TARGET 5.000% (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`.
 - That open row's coupon record is the unset placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `0000000000000000000000000000000000000000000000000000000000000000`. `AFTER not written` is that placeholder. The record stays this way until crank.
 
 ## 5. Met path, submit (0:05)
 
 Click **Submit met** while the clock line says `still at or before`. This is the next click after step 4, in the same breath. The deadline was stored when **Start local demo** began, which is a few seconds before the figure appeared, so the line already shows less than 40 seconds left.
 
-This is `fixtures/dcs/container-met.json`: 1,000 t HFO, attained 3.114, which is under the target 5.000. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
+This is `fixtures/dcs/container-met.json`: 1,000 t HFO. The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
 
 Expected:
 
 - The big figure stays `500 bp`. The rate moves at crank time.
-- On-time report: `3.114 gCO2/DWT-nm, rating A, verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`, then the submit time.
+- On-time report: `3.114%, rating A, external verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`, then the submit time.
 - Late report stays `None`.
-- On the next timeline poll (about 2 seconds) period 0 reads `ATTAINED 3.114 gCO2/DWT-nm (3114000), on-time report not copied yet` and `AFTER not written`.
+- On the next timeline poll (about 2 seconds) period 0 reads `ATTAINED 3.114% (3114000), on-time report not copied yet` and `AFTER not written`.
 - The coupon record on that open row is still the placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` of 64 hex zeros.
 - **Crank** stays disabled while the clock line says `still at or before`.
 
@@ -204,7 +204,7 @@ Expected:
 - The big figure stays `500 bp`.
 - `Bond.current_rate_bps 500 · mint current_rate 500`.
 - Period `0 · Met`.
-- Bond timeline, period 0: outcome `Met`, attained `3.114 gCO2/DWT-nm (3114000)`, `BEFORE 500 bp → AFTER 500 bp`.
+- Bond timeline, period 0: outcome `Met`, attained `3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`.
 - Coupon record: `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`.
 - **Crank** is disabled again.
 
@@ -225,12 +225,12 @@ The auditor panel follows the current period. A check now, with no report on per
 
 ## 9. Miss path, submit (0:10)
 
-Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This is the 2,000 t HFO voyage, attained 6.228, which is above the target 5.000. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
+Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This is the 2,000 t HFO voyage. The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
 
 Expected:
 
 - The big figure stays `500 bp`.
-- On-time report: `6.228 gCO2/DWT-nm, rating E, verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`.
+- On-time report: `6.228%, rating E, external verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`.
 - Period 1 stays open until crank, so its coupon record stays `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` of 64 hex zeros. The attained line updates on the next poll.
 - **Crank** stays disabled until the new deadline passes.
 
@@ -245,7 +245,7 @@ Expected:
 - Period `1 · MissedAboveTarget`.
 - Bond timeline coupon line: `base 500 bp · step 25 bp · current 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
-- Period 1: outcome `MissedAboveTarget`, attained `6.228 gCO2/DWT-nm (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, coupon record `rate_after_bps 525` and `on_time_attained_scaled 6228000`.
+- Period 1: outcome `MissedAboveTarget`, attained `6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, coupon record `rate_after_bps 525` and `on_time_attained_scaled 6228000`.
 - **Crank** is disabled again.
 
 ## 11. Late report (optional, 0:40)
@@ -255,9 +255,9 @@ The deadline on period 1 is already past. Click **Submit met** once more. The pr
 Expected:
 
 - The big figure stays `525 bp`, with `stepped_up` still on the line.
-- On-time report is still `6.228 gCO2/DWT-nm, rating E`.
-- Late report: `3.114 gCO2/DWT-nm, rating A, verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`.
-- Timeline period 1 adds `Late report 3.114 gCO2/DWT-nm (3114000). Crank leaves it off the coupon record.` The coupon record stays `rate_after_bps 525` and the on-time attained stays `6228000`.
+- On-time report is still `6.228%, rating E`.
+- Late report: `3.114%, rating A, external verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`.
+- Timeline period 1 adds `Late report 3.114% (3114000). Crank leaves it off the coupon record.` The coupon record stays `rate_after_bps 525` and the on-time attained stays `6228000`.
 - **Crank** stays disabled. The period is already closed, so the page does not send a second crank.
 
 To show the program error on the terminal, from the repo root:
@@ -331,7 +331,7 @@ The fallback laptop is already past step 5: validator up, program deployed, page
 | --- | --- |
 | Click **Crank**. The figure stayed 500 and the outcome is Met. | 0:20 |
 | Optional: **Matching fixture**, **Check commitment**, read `match`. Skip the tampered file. Period 0 is still current. | 0:20 |
-| **Open next period**, then **Submit miss** as the next click, while the new clock line says `still at or before`. The sentence on 6.228 against 5.000 waits until that report is on the page. | 0:20 |
+| **Open next period**, then **Submit miss** as the next click, while the new clock line says `still at or before`. The sentence on 6.228% against 5.000% waits until that report is on the page. | 0:20 |
 | Wait out the new deadline, click **Crank**, read 525 and the timeline arrow 500 → 525. | 1:20 |
 | | **2:20** |
 
