@@ -7,7 +7,7 @@ import {
   missVoyage,
 } from "../frontend/src/periodCommitment";
 import { commitDocument, parseSalt } from "../services/verifier/src/commitment";
-import { MET_COMMITMENT_HEX, MISS_COMMITMENT_HEX } from "../services/verifier/src/message";
+import { MISS_COMMITMENT_HEX } from "../services/verifier/src/message";
 import { canonicalJson } from "../services/verifier/src/canonical";
 
 const ROOT = path.join(__dirname, "..");
@@ -31,7 +31,11 @@ describe("demo miss commitment", () => {
     assert.notEqual(period1, MISS_COMMITMENT_HEX);
 
     assert.equal(Buffer.from(await demoDataCommitment("miss", 1)).toString("hex"), period1);
-    assert.equal(Buffer.from(await demoDataCommitment("met", 0)).toString("hex"), MET_COMMITMENT_HEX);
+    const matching = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "fixtures/auditor/matching.json"), "utf8"),
+    ) as unknown;
+    const met = commitDocument(matching, parseSalt(DEMO_SALT));
+    assert.equal(Buffer.from(await demoDataCommitment("met", 0)).toString("hex"), met.commitment.toString("hex"));
   });
 
   it("signs the miss button with the current on-chain period", () => {

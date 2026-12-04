@@ -12,7 +12,7 @@ The schema and the CLI flag are specified in the README and in `docs/ARCHITECTUR
 
 ## Demo-scale v1 files
 
-`share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are **example data**. They are `busan-port-bunkering-supply/v1` documents, so `verifier sign` accepts them. They are not a Busan Port Authority measurement. `npm run demo` submits `share-met.json` and `share-miss-period-1.json` and does not pass `--clean-fuels`. The DCS voyage files are unchanged and remain on the verifier test path. The auditor hashes stay the ones in `fixtures/auditor/` and in [ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
+`share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are **example data**. They are `busan-port-bunkering-supply/v1` documents, so `verifier sign` accepts them. They are not a Busan Port Authority measurement. `npm run demo` submits `share-met.json` and `share-miss-period-1.json` and does not pass `--clean-fuels`. The DCS voyage files are unchanged and remain on the verifier test path. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, and the page's met button commits that document. The commitments are below and in [ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
 
 Each share file omits `clean_fuels`. The provisional default then applies: `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. Each file includes an LNG line, and that line counts as non-clean under the default. `--clean-fuels` can replace the set. That default is provisional pending the team's LNG definition. The share formula does not special-case LNG.
 

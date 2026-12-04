@@ -81,7 +81,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.
-- The auditor check recomputes the hash of a disclosed file. The demo files are `fixtures/auditor/matching.json` and `fixtures/auditor/tampered.json`, the same synthetic DCS shape as the voyage fixtures. The page calls the screen a local demonstration.
+- The auditor check recomputes the hash of a disclosed file. The demo files are `fixtures/auditor/matching.json` and `fixtures/auditor/tampered.json`. The matching file is the `busan-port-bunkering-supply/v1` example in `fixtures/bunkering/share-met.json`. The tampered file changes VLSFO tonnes to `2001`. The page calls the screen a local demonstration.
 
 ### Roadmap (not in the 12.1–12.15 build)
 
