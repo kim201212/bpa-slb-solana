@@ -68,7 +68,7 @@ export function BondTimeline() {
               <span>Supply ID</span> {bond.vesselImo}
             </p>
             <p>
-              <span>Bond</span> <code>{bond.address}</code>
+              <span>Bond</span> <code title={bond.address}>{shortenKey(bond.address)}</code>
             </p>
             <p>
               <span>Coupon</span> base {bond.baseRateBps} bp · step {bond.stepUpBps} bp · current{" "}
@@ -124,8 +124,8 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
             <span className="timeline-k">after</span> {bps(period.rateAfterBps)}
           </p>
           {period.record === null ? null : (
-            <div className="timeline-record" data-testid="timeline-record">
-              <p className="timeline-k">Coupon record</p>
+            <details className="timeline-record disclosure" data-testid="timeline-record">
+              <summary>Coupon record</summary>
               <p>
                 rate_after_bps {period.record.rateAfterBps}
                 {period.record.settled ? "" : " (open, not a coupon)"}
@@ -133,10 +133,8 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
               <p>cranked_at {crankedAt(period.record.crankedAt, period.record.settled)}</p>
               <p>on_time_attained_scaled {period.record.onTimeAttainedScaled}</p>
               <p>on_time_commitment</p>
-              <p>
-                <code className="timeline-hash">{period.record.commitmentHex}</code>
-              </p>
-            </div>
+              <p>{commitmentText(period.record.commitmentHex)}</p>
+            </details>
           )}
         </>
       )}
@@ -167,6 +165,20 @@ function attainedText(period: PeriodRow): string {
 
 function bps(rate: number | null): string {
   return rate === null ? "not written" : `${rate} bp`;
+}
+
+function commitmentText(hex: string): string | JSX.Element {
+  if (/^0+$/.test(hex)) {
+    return "not used in demo";
+  }
+  return <code className="timeline-hash">{hex}</code>;
+}
+
+function shortenKey(value: string): string {
+  if (value.length <= 8) {
+    return value;
+  }
+  return `${value.slice(0, 4)}...${value.slice(-4)}`;
 }
 
 function crankedAt(seconds: number, settled: boolean): string {

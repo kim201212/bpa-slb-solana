@@ -269,7 +269,7 @@ try {
   await waitFor(
     send,
     "demo bond",
-    `document.body.innerText.includes("balance 1000") && document.body.innerText.includes("thawed") && document.body.innerText.includes("balance 0") && document.body.innerText.includes("frozen") && document.body.innerText.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
+    `document.body.textContent.includes("balance 1000") && document.body.textContent.includes("thawed") && document.body.textContent.includes("balance 0") && document.body.textContent.includes("frozen") && document.body.textContent.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
     60_000,
   );
   console.log("start: rate 500, allowlisted 1000 thawed, second wallet frozen at 0");
@@ -281,11 +281,11 @@ try {
     `(() => {
       const heading = [...document.querySelectorAll("h2")].find((node) => node.textContent === "On-time report");
       const next = heading?.nextElementSibling;
-      return Boolean(next && next.textContent.includes("rating A"));
+      return Boolean(next && next.textContent.includes("3.114%") && !next.textContent.includes("rating"));
     })()`,
     30_000,
   );
-  console.log("submit met: on-time rating A");
+  console.log("submit met: on-time 3.114%");
   await assertSignedCommitment(send, 0, "fixtures/dcs/container-met.json");
   await shot(send, "submit_met");
 
@@ -322,11 +322,11 @@ try {
     `(() => {
       const heading = [...document.querySelectorAll("h2")].find((node) => node.textContent === "On-time report");
       const next = heading?.nextElementSibling;
-      return Boolean(next && next.textContent.includes("rating E"));
+      return Boolean(next && next.textContent.includes("6.228%") && !next.textContent.includes("rating"));
     })()`,
     30_000,
   );
-  console.log("submit miss: on-time rating E");
+  console.log("submit miss: on-time 6.228%");
   await assertSignedCommitment(send, 1, "fixtures/dcs/container-miss-period-1.json");
 
   await waitFor(
@@ -343,7 +343,7 @@ try {
     send,
     "miss crank at 525",
     `(() => {
-      const text = document.body.innerText;
+      const text = document.body.textContent;
       return text.includes("1 · MissedAboveTarget") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up") && text.includes("balance 1000") && text.includes("thawed") && text.includes("balance 0") && text.includes("frozen");
     })()`,
     30_000,

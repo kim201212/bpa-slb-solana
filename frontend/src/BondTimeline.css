@@ -3,8 +3,8 @@
 }
 
 .timeline-bond + .timeline-bond {
-  border-top: 1px solid #e4d9c8;
-  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  margin-top: var(--gap-row);
   padding-top: 0.4rem;
 }
 
@@ -15,29 +15,29 @@
 }
 
 .timeline-period {
-  border-left: 4px solid #cfc6b8;
+  border-left: 4px solid var(--track);
   margin: 0.75rem 0 0;
-  padding: 0.15rem 0 0.15rem 0.9rem;
+  padding: var(--space-2xs) 0 var(--space-2xs) 0.9rem;
 }
 
 .timeline-period h3 {
-  font-size: 1rem;
+  font-size: var(--text-md);
   margin: 0;
 }
 
 .timeline-period-head {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--gap-row);
   align-items: baseline;
 }
 
 .timeline-met {
-  border-left-color: #2f6f4e;
+  border-left-color: var(--met);
 }
 
 .timeline-missed {
-  border-left-color: #8a3b12;
+  border-left-color: var(--missed);
 }
 
 .timeline-outcome {
@@ -47,42 +47,49 @@
 }
 
 .timeline-met .timeline-outcome {
-  color: #2f6f4e;
+  color: var(--met);
 }
 
 .timeline-missed .timeline-outcome {
-  color: #8a3b12;
+  color: var(--missed);
 }
 
 .timeline-open .timeline-outcome,
 .timeline-missing .timeline-outcome {
-  color: #6b6256;
+  color: var(--label);
 }
 
 .timeline-k {
-  color: #6b6256;
-  font-size: 0.78rem;
+  color: var(--label);
+  font-size: var(--text-k);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .timeline-coupon {
-  font-size: 1.35rem;
+  font-size: var(--text-coupon);
   font-variant-numeric: tabular-nums;
-  margin: 0.35rem 0;
+  margin: var(--space-sm) 0;
 }
 
 .timeline-arrow {
   margin: 0 0.45rem;
-  color: #6b6256;
+  color: var(--label);
 }
 
 .timeline-record {
-  color: #3f3a33;
+  color: var(--muted);
 }
 
 .timeline-record p {
-  margin: 0.15rem 0;
+  margin: var(--space-2xs) 0;
+}
+
+.timeline-record summary {
+  color: var(--label);
+  font-size: var(--text-k);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .bond-timeline code.timeline-path {
@@ -99,7 +106,7 @@
 @media (max-width: 640px) {
   .timeline-period-head {
     flex-direction: column;
-    gap: 0.15rem;
+    gap: var(--space-2xs);
   }
 
   .timeline-coupon {
