@@ -2,6 +2,8 @@
 
 File these as GitHub issues. Numbers match the build list from the data/plugin pass. Days match [PLAN.md](PLAN.md). Field names, seeds, and the 97-byte message match [ARCHITECTURE.md](ARCHITECTURE.md). An issue is done when every acceptance box is checked by a command someone else can re-run.
 
+The boxes below are the text that was filed. This file did not check them off when the issues merged. Issues 1 through 8 are merged. On 2026-12-03 the repo also gained the off-chain auditor hash check (#48), the missed and late report edge tests in `tests/missed_late_edge.ts` (#49), the read-only bond timeline (#51), and the manual `deploy-devnet` workflow (#52). That workflow has not been run, so devnet is not deployed yet.
+
 Parents, if you want epics:
 
 | Epic | Children | Days |
