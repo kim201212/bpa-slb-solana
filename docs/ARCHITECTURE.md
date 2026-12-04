@@ -12,9 +12,9 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Verifier | External verifier. The demo key in `fixtures/keys/verifier.json` is that signer. It is not a BPA key. |
 | KPI unit | `%`. `target_scaled` and `attained_scaled` stay integers times `1_000_000`. `5_000_000` is **5.000%**. Met `3_114_000` is **3.114%** and leaves the coupon at 500 bp. Miss `6_228_000` is **6.228%** and steps it to 525 bp. |
 | Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
-| LNG | Whether LNG counts as clean is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. |
+| LNG | LNG is not counted as clean (decided 2026-12-04, #86). When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. |
 
-`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` omitted. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **Submit met** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **Submit met** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
 
 Voyage files with no `schema` key still go through `compute_cii`, which is how the DCS fixtures become the two scaled integers above. `npm run demo` reads the same integers from the bunkering share files. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
@@ -346,28 +346,28 @@ Demo salt, all bytes `0xA5`:
 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 ```
 
-Met preimage. This is `fixtures/bunkering/share-met.json`, the same canonical bytes as `fixtures/auditor/matching.json`. `imo` is the numeric supply-series ID (`vessel_imo` on the bond). The hidden preimage is these supply rows. `vessel_name` stays `BUSAN DEMO` because that string is inside the hash. `clean_fuels` is omitted. The file is example data.
+Met preimage. This is `fixtures/bunkering/share-met.json`, the same canonical bytes as `fixtures/auditor/matching.json`. `imo` is the numeric supply-series ID (`vessel_imo` on the bond). The hidden preimage is these supply rows. `vessel_name` stays `BUSAN DEMO` because that string is inside the hash. `clean_fuels` states the default set, so it is inside the hash. The file is example data.
 
 ```json
-{"example_data":true,"imo":1234567,"period_index":0,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"2000"},{"fuel_type":"LNG","tonnes":"1114"},{"fuel_type":"methanol","tonnes":"96886"}],"vessel_name":"BUSAN DEMO"}
+{"clean_fuels":["ammonia","biofuel","hydrogen","methanol"],"example_data":true,"imo":1234567,"period_index":0,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"2000"},{"fuel_type":"LNG","tonnes":"1114"},{"fuel_type":"methanol","tonnes":"96886"}],"vessel_name":"BUSAN DEMO"}
 ```
 
 `SHA-256(preimage || salt)` =
 
 ```
-3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996
+13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574
 ```
 
 `npm run demo` submits this file, and **Submit met** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
 
-Miss preimage. `fixtures/bunkering/share-miss-period-1.json` is the same shape with `period_index` 1. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` is omitted. `npm run demo` submits this file for period 1.
+Miss preimage. `fixtures/bunkering/share-miss-period-1.json` is the same shape with `period_index` 1. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` states the default set, so it is inside the hash. `npm run demo` submits this file for period 1.
 
 ```json
-{"example_data":true,"imo":1234567,"period_index":1,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"4000"},{"fuel_type":"LNG","tonnes":"2228"},{"fuel_type":"methanol","tonnes":"93772"}],"vessel_name":"BUSAN DEMO"}
+{"clean_fuels":["ammonia","biofuel","hydrogen","methanol"],"example_data":true,"imo":1234567,"period_index":1,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"4000"},{"fuel_type":"LNG","tonnes":"2228"},{"fuel_type":"methanol","tonnes":"93772"}],"vessel_name":"BUSAN DEMO"}
 ```
 
 ```
-652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3
+db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d
 ```
 
 The screen's percent on the miss path is the bunkering non-clean share **6.228%** (`6_228_000`). The coupon steps to 525 bp. Scale constant: `1_000_000`. These percents are the bunkering share. They are not a gCO2/DWT-nm figure relabeled as percent.
@@ -375,7 +375,7 @@ The screen's percent on the miss path is the bunkering non-clean share **6.228%*
 `fixtures/auditor/tampered.json` is the met document with VLSFO tonnes `2001`. Its commitment does not match:
 
 ```
-b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9
+678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec
 ```
 
 ### Verifier-test vectors
@@ -600,7 +600,7 @@ A fixture whose top-level `schema` is `busan-port-bunkering-supply/v1` is not a 
 
 The attained value is the non-clean-fuel share in percent, times `1_000_000`, rounded half away from zero. That is the same scale constant as attained CII (`CII_SCALE`). 95% is `attained_scaled = 95000000`. A line is entirely clean or entirely not. Lines of the same type are summed. A total of zero tonnes is an error. The issuer who wants this KPI sets `target_scaled` to the target percent times `1_000_000`. The demo target `5000000` is 5.000% non-clean share (demo target).
 
-`clean_fuels` is the set of fuel types counted as clean. It is data, not a branch in the formula. LNG is a known type and is not in the default. That default is provisional pending the team's LNG definition. The default, used only when the file omits `clean_fuels`, is `ammonia, biofuel, hydrogen, methanol`. Change the set with the file's `clean_fuels` or with `--clean-fuels`. `--clean-fuels` replaces that whole set. It does not add one name. `commit` does not take the flag and hashes the file as stored. On `sign` and `submit`, the flag rewrites `clean_fuels` on the hashed copy to the canonical names, sorted lexicographically, and leaves the file on disk alone. Without the flag, `sign` hashes the same bytes as `commit`. An override that disagrees with the share is refused unless `--allow-mismatch`. `--rating` is still required. The share does not produce an A–E letter.
+`clean_fuels` is the set of fuel types counted as clean. It is data, not a branch in the formula. LNG is a known type and is not in the default. LNG stays out of the default by decision (2026-12-04, #86). The default, used only when the file omits `clean_fuels`, is `ammonia, biofuel, hydrogen, methanol`. Change the set with the file's `clean_fuels` or with `--clean-fuels`. `--clean-fuels` replaces that whole set. It does not add one name. `commit` does not take the flag. The hashed document always states `clean_fuels`: when the file omits it, `commit`, `sign`, and `submit` write the default set into the hashed copy, so the commitment covers the set that produced the share. On `sign` and `submit`, the flag rewrites `clean_fuels` on the hashed copy to the canonical names, sorted lexicographically. The file on disk is left alone. Without the flag, `sign` hashes the same bytes as `commit`. An override that disagrees with the share is refused unless `--allow-mismatch`. `--rating` is still required. The share does not produce an A–E letter.
 
 `fixtures/bunkering/busan-supply.example.json` is example data, not a Busan Port Authority statistic. Under the default set its share is 95% (`95000000`): 700 t VLSFO, 200 t MGO, and 50 t LNG are non-clean, and 50 t methanol is clean.
 
@@ -630,7 +630,7 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 `fixtures/dcs/container-miss-period-1.json` is the voyage miss document with `period_index` 1. The verifier tests still submit it. After a met crank on period 0 leaves the coupon at 500, an on-time submit of a `6228000` report and a crank on period 1 step the coupon to 525.
 
-`npm run demo` does that step with `fixtures/bunkering/share-met.json` then `fixtures/bunkering/share-miss-period-1.json`. Both omit `clean_fuels`. The provisional default is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the commitments are `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996` and `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
+`npm run demo` does that step with `fixtures/bunkering/share-met.json` then `fixtures/bunkering/share-miss-period-1.json`. Both state `clean_fuels`. The set is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the commitments are `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574` and `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
 
 `services/keeper crank --bond <pubkey> --period <index> [--bond-id <u64>] [--url <rpc>] [--payer <file>] [--idl <file>]` sends `crank_period`. It reads the deadline from the period account and exits non-zero, naming program error `DeadlineNotReached` (6022), when the clock is not past it. A second crank fails with `PeriodAlreadyClosed` (6023).
 

@@ -33,7 +33,7 @@ describe("demo miss commitment", () => {
 
     const expected = commitDocument(JSON.parse(period1File) as unknown, parseSalt(DEMO_SALT));
     const period1 = Buffer.from(await missCommitmentForPeriod(1)).toString("hex");
-    assert.equal(period1, "652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3");
+    assert.equal(period1, "db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d");
     assert.equal(period1, expected.commitment.toString("hex"));
     assert.notEqual(period1, MISS_COMMITMENT_HEX);
 

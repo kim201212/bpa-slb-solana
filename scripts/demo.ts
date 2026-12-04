@@ -3,8 +3,8 @@
 // Starts a clean Solana CLI 4.1.2 solana-test-validator, deploys the built
 // program, and drives initialize / allowlist / mint with the Anchor client.
 // The met and miss reports go through the verifier CLI as
-// busan-port-bunkering-supply/v1. The fixtures omit clean_fuels, so sign uses
-// the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded).
+// busan-port-bunkering-supply/v1. The fixtures state clean_fuels as the
+// default set (ammonia, biofuel, hydrogen, methanol; LNG excluded).
 // Both cranks go through the keeper CLI. No new instruction or account.
 
 import { spawn, spawnSync, type ChildProcess } from "child_process";
@@ -576,15 +576,20 @@ function runCli(script: string, args: string[], session: Session): { stdout: str
   return { stdout, stderr };
 }
 
+/** The clean set every demo supply file states. Same as the verifier's DEFAULT_CLEAN_FUELS. */
+const DEMO_CLEAN_FUELS = ["ammonia", "biofuel", "hydrogen", "methanol"];
+
 function loadDemoSupply(fixture: string): Record<string, unknown> {
   const document = JSON.parse(fs.readFileSync(path.join(ROOT, fixture), "utf8")) as Record<string, unknown>;
   if (document.schema !== BUNKERING_SCHEMA) {
     throw new DemoFailure(`${fixture} schema is not ${BUNKERING_SCHEMA}`);
   }
-  if (Object.prototype.hasOwnProperty.call(document, "clean_fuels")) {
+  const stated = JSON.stringify(document.clean_fuels);
+  const expected = JSON.stringify(DEMO_CLEAN_FUELS);
+  if (stated !== expected) {
     throw new DemoFailure(
-      `${fixture} sets clean_fuels; the demo omits it so the provisional default applies ` +
-        "(ammonia, biofuel, hydrogen, methanol; LNG excluded)",
+      `${fixture} clean_fuels is ${stated}; the demo files state the default set ${expected} ` +
+        "(LNG excluded), so the commitment covers it",
     );
   }
   return document;

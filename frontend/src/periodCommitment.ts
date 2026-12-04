@@ -1,6 +1,13 @@
 import { canonicalJson } from "../../services/verifier/src/canonical";
 import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
 
+/**
+ * The clean set every demo document states, sorted. It is the verifier's
+ * `DEFAULT_CLEAN_FUELS` (LNG is not in it). The set is part of the hashed
+ * bytes, so the commitment covers the definition of "clean".
+ */
+const DEMO_CLEAN_FUELS = ["ammonia", "biofuel", "hydrogen", "methanol"];
+
 /** Demo salt: 32 bytes of 0xA5. The hash appends these raw bytes, not the hex text. */
 const DEMO_SALT = new Uint8Array(32).fill(0xa5);
 
@@ -12,10 +19,11 @@ interface SubtleDigest {
  * Bunkering met document (`fixtures/bunkering/share-met.json`, the same
  * bytes as `fixtures/auditor/matching.json`) with `period_index` set to the
  * open on-chain period. Supplies stay VLSFO 2000 t, LNG 1114 t, and
- * methanol 96886 t. Period 0 commits `3d237e9d…d996`.
+ * methanol 96886 t. Period 0 commits `13bf0474…9574`.
  */
 export function metVoyage(periodIndex: number): Record<string, unknown> {
   return {
+    clean_fuels: [...DEMO_CLEAN_FUELS],
     example_data: true,
     imo: 1234567,
     period_index: periodIndex,
@@ -37,6 +45,7 @@ export function metVoyage(periodIndex: number): Record<string, unknown> {
  */
 export function missVoyage(periodIndex: number): Record<string, unknown> {
   return {
+    clean_fuels: [...DEMO_CLEAN_FUELS],
     example_data: true,
     imo: 1234567,
     period_index: periodIndex,
@@ -87,8 +96,8 @@ export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint
  * Both buttons hash their document at the period the bond is actually on,
  * so the 97-byte message's period_index and the commitment preimage name
  * the same period. `services/verifier` does the same with `--period`.
- * Met on period 0 commits `3d237e9d…d996`. Miss on period 1 commits
- * `652f9e93…fec3`.
+ * Met on period 0 commits `13bf0474…9574`. Miss on period 1 commits
+ * `db9bc977…aa3d`.
  */
 export async function demoDataCommitment(
   kind: "met" | "miss",
