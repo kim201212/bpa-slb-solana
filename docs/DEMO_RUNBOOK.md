@@ -57,6 +57,19 @@ Steps 3 and the reading after each crank are where the sentences go. Steps 4 and
 
 `npm run stage`, from the repo root, does sections 2 and 3 below: a fresh validator with the program loaded, then the page, then the browser. It builds first when `target/deploy/slb_bond.so` is missing. Ctrl-C stops the validator and the page. Use it for rehearsal and as the fast way back after a reset. The sections below are the same steps by hand, with the expected output of each.
 
+```bash
+npm run stage               # install if needed, build if needed, validator, page, browser
+npm run stage -- --build    # run `anchor build --ignore-keys` first, even when the binary exists
+npm run stage -- --no-open  # start everything, leave the browser alone
+npm run stage -- --help     # print this list
+```
+
+- It runs `npm ci` in the root and in `frontend/` when `node_modules` is missing.
+- It stops with a message when port 8899 or 5173 is already in use. Stop the old validator or page first.
+- Every run starts an empty chain (`--reset`). A bond from the last run is gone.
+- The validator and page logs are `target/stage-logs/validator.log` and `target/stage-logs/frontend.log`.
+- An unknown flag exits 2. A missing tool, a busy port, or a process that does not come up within 60 seconds exits 1.
+
 ## 1. Toolchain check (0:30)
 
 From the repo root:
