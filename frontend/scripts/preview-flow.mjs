@@ -362,7 +362,7 @@ try {
     30_000,
   );
   console.log("submit miss: on-time 6.228%");
-  await assertSignedCommitment(send, 1, "fixtures/dcs/container-miss-period-1.json");
+  await assertSignedCommitment(send, 1, "fixtures/bunkering/share-miss-period-1.json");
 
   await waitFor(
     send,

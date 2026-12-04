@@ -14,19 +14,24 @@ const ROOT = path.join(__dirname, "..");
 const DEMO_SALT = "a5".repeat(32);
 
 describe("demo miss commitment", () => {
-  it("hashes the miss voyage for the requested period instead of the period-0 constant", async () => {
-    const missFile = fs.readFileSync(path.join(ROOT, "fixtures/dcs/container-miss.json"), "utf8").trim();
+  it("hashes the bunkering share-miss document for the requested period", async () => {
+    const missFile = fs
+      .readFileSync(path.join(ROOT, "fixtures/bunkering/share-miss.json"), "utf8")
+      .trim();
     const period1File = fs
-      .readFileSync(path.join(ROOT, "fixtures/dcs/container-miss-period-1.json"), "utf8")
+      .readFileSync(path.join(ROOT, "fixtures/bunkering/share-miss-period-1.json"), "utf8")
       .trim();
     assert.equal(canonicalJson(missVoyage(0)), missFile);
     assert.equal(canonicalJson(missVoyage(1)), period1File);
 
+    const period0Expected = commitDocument(JSON.parse(missFile) as unknown, parseSalt(DEMO_SALT));
     const period0 = Buffer.from(await missCommitmentForPeriod(0)).toString("hex");
-    assert.equal(period0, MISS_COMMITMENT_HEX);
+    assert.equal(period0, period0Expected.commitment.toString("hex"));
+    assert.notEqual(period0, MISS_COMMITMENT_HEX);
 
     const expected = commitDocument(JSON.parse(period1File) as unknown, parseSalt(DEMO_SALT));
     const period1 = Buffer.from(await missCommitmentForPeriod(1)).toString("hex");
+    assert.equal(period1, "652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3");
     assert.equal(period1, expected.commitment.toString("hex"));
     assert.notEqual(period1, MISS_COMMITMENT_HEX);
 
