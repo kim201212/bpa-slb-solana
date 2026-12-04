@@ -1,6 +1,6 @@
 # Demo runbook
 
-Timed stage script for the judges. The issuer is Busan Port Authority (부산항만공사, BPA). The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An external verifier signs the figure. Same program as the [demo script](PLAN.md#demo-script-same-code-both-outcomes): an on-time share at or under the target leaves the coupon at **500 bp**, and a share above the target steps it to **525 bp**. The one-command rehearsal is [DEMO.md](DEMO.md). The page that the room looks at is the Vite app: the coupon figure, the [bond timeline](../frontend/src/BondTimeline.tsx), and the auditor check.
+Timed stage script for the judges. The issuer is Busan Port Authority (부산항만공사, BPA). The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An external verifier signs the figure. Same program as the [demo script](PLAN.md#demo-script-same-code-both-outcomes): an on-time share at or under the target leaves the coupon at **500 bp**, and a share above the target steps it to **525 bp**. The one-command rehearsal is [DEMO.md](DEMO.md). The page that the room looks at is the Vite app: the coupon figure on the navy stage, the [bond timeline](../frontend/src/BondTimeline.tsx), and the auditor check in the work area beside it. At a wide window, including 1920, 1440, and 1280, the stage stays on the left and the work area scrolls on the right. Below about 1100px the work area stacks under the stage.
 
 Do the build before the slot. The clock below starts at the toolchain check, with `anchor build` already finished. **Start local demo** stores the report deadline as the Clock sysvar plus 40 seconds, and it does that before the page paints 500 bp. **Submit met** is the next click after that figure appears. The same rule applies to **Submit miss** after **Open next period**. Talking that can wait sits after the on-time click, or after crank. A short slot is the last section before the fallback.
 
@@ -16,7 +16,7 @@ The UI admin, the investor, and the outsider are fixed seeds. These addresses ar
 | Allowlisted wallet | `4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3` |
 | Second wallet | `JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2` |
 
-On the page, the bond line and the timeline bond line show `4VdG...GVDo`. A report row shows the verifier as `CvW3...CBJA`. The title tooltip on either one is the full address. The allowlisted wallet and the second wallet keep these full addresses inside the `Wallet accounts` disclosure. `Last signature` after **Start local demo** is still the full bond address.
+On the page, the bond line under Demo steps shows `4VdG...GVDo`. A report row shows the verifier as `CvW3...CBJA`. The title tooltip on either one is the full address. The allowlisted wallet and the second wallet keep these full addresses inside the `Wallet accounts` disclosure. `Last signature` after **Start local demo** is still the full bond address.
 
 `npm run demo` uses a new payer every run. Its bond address changes. The rehearsal log is the place those addresses appear.
 
@@ -123,13 +123,15 @@ Expected: Vite prints `Local: http://127.0.0.1:5173/`. Open that URL.
 
 The page shows:
 
-- Issuer line `BPA`, title `부산항 벙커링 지속가능연계채권 (demo)`.
-- The sentence that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Lower is better. An external verifier signs the figure.
-- `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
-- `Clock sysvar is unread.`
-- `No demo bond on this validator yet.` and the button **Start local demo**. That button has the dark ring. It is the next click. There is no countdown until a period exists.
-- The auditor panel is already on this empty page. It opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
-- Bond timeline: `No bond accounts on this validator.`
+- A context line at the top of the stage: `부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI`. That line names the route and the non-clean-fuel share. Lower is better. The measured KPI is the non-clean-fuel share of Busan port bunkering supply.
+- Issuer line `Busan Port Authority` with `부산항만공사`, a `Demo, localnet` tag, and the title `BPA 친환경 북극항로 연계 SLB`. Under it, `Sustainability-linked bond, Token-2022 on Solana`.
+- The Korean sentence, on a brass rule, that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Then `KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.`
+- `Clock sysvar is unread.` in a small mono caption.
+- `No demo bond on this validator yet.` The disclaimer sits at the bottom of the navy stage.
+- In the work area, under `Demo steps`, the button **Start local demo**. That button has the navy fill and brass ring. It is the next click. There is no countdown until a period exists.
+- The auditor panel is already on this empty page, under the timeline. It opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
+- Bond timeline: `No bond accounts on this validator.` The long fixture note sits behind `Demo fixture files`.
+- At the foot of the work area: `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
 
 Read the title here. **Start local demo** is what starts the 40-second clock.
 
@@ -137,43 +139,43 @@ Read the title here. **Start local demo** is what starts the 40-second clock.
 
 Click **Start local demo**. When the figure shows 500 bp, the clock line should still say `still at or before`, and `Time left` should be counting. Step 5 is the next click. If that line already says `past`, startup took the whole window. Reset the validator and deploy again, then repeat this step, so the met report is not written into the late slot.
 
-The clock line moves into the coupon cluster, beside `Time left`. The polls sentence stays above that cluster. The action buttons sit directly under the cluster. Deadline, supply ID, and the bond line sit in the next panel.
+The figure, the target bar, and `Time left` are on the navy stage. The clock line is a small mono caption under that bar. The polls sentence stays at the foot of the work area. The action buttons are the first block there, under `Demo steps`. Deadline, supply ID, and the bond line sit once, in one row under those buttons. The account-field note sits behind `Supply ID field`.
 
 Expected, within a few seconds:
 
-- The big figure is `500 bp`.
+- The big figure is `500 bp`. Under it, `Base rate, held while the target is met.`
 - `Display rate only; coupon is paid separately.` The compounding formula sits behind `Compounding formula`.
-- `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
-- Supply ID `1234567`, target `5.000%`, attained `no report yet`, period `0 · Open`. The account field is `vessel_imo`. The bond line shows `4VdG...GVDo`. The full address is the title tooltip.
-- The deadline is a UTC time about 40 seconds ahead. Beside the clock line, `Time left` counts down one second at a time from the last clock sample, for example `Time left 0:32`. The clock line reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
-- On-time report `None`. Late report `None`.
-- Wallets, one row: `Transfers only between KYC-allowlisted wallets`, a green dot `Allowlisted wallet, thawed`, and a grey dot `Second wallet, frozen`.
+- A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
+- The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `4VdG...GVDo` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
+- The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `Time left` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
+- One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` heading and its buttons are on that first screen while only period 0 is open.
+- Wallets, along the bottom of the stage: `Transfers only between KYC-allowlisted wallets`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
 - Open `Wallet accounts` for the full lines: `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.` and `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
-- **Submit met** has the dark ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
+- **Submit met** has the navy fill and brass ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
 - Below the auditor panel, `Last signature` is the bond address `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo`. Later clicks replace that line with a transaction signature.
-- Bond timeline, period 0: outcome `Open`, `TARGET 5.000% (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`. The timeline bond line is `4VdG...GVDo`.
-- Open `Coupon record` on that row. It is the unset placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. `AFTER not written` is that placeholder. The record stays this way until crank.
+- Bond timeline table, period 0: outcome `Open`, attained `no report yet`, coupon written `not written`. Above the table: `base 500 bp · step 25 bp · current 500 bp`.
+- Open `Coupon record` on that row. It holds `TARGET 5.000% (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`, and the unset placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. `AFTER not written` is that placeholder. The record stays this way until crank.
 
 ## 5. Met path, submit (0:05)
 
-Click **Submit met** while the clock line says `still at or before` and `Time left` is still counting. This is the next click after step 4, in the same breath. The deadline was stored when **Start local demo** began, which is a few seconds before the figure appeared, so `Time left` already shows less than `0:40`.
+Click **Submit met** while the clock line says `still at or before` and the `Time left` figure is still counting. This is the next click after step 4, in the same breath. The deadline was stored when **Start local demo** began, which is a few seconds before the figure appeared, so the `Time left` figure already shows less than `0:40`.
 
 This commits `fixtures/auditor/matching.json`: Busan bunkering supply, VLSFO 2000 t, LNG 1114 t, methanol 96886 t. With `clean_fuels` omitted, the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 3.114% (`3114000`). The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
 
 Expected:
 
 - The big figure stays `500 bp`. The rate moves at crank time.
-- On-time report: `3.114%, external verifier CvW3...CBJA`, then the submit time. The full verifier address is the title tooltip. The row has no rating letter. Attained in the coupon cluster reads `3.114%`.
-- Late report stays `None`.
-- On the next timeline poll (about 2 seconds) period 0 reads `ATTAINED 3.114% (3114000), on-time report not copied yet` and `AFTER not written`.
-- Open `Coupon record`. It is still the placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`.
-- **Crank** stays disabled while the clock line says `still at or before`. It now has the dark ring, and the hint `Crank stays off until the deadline passes.` stays. `Time left` is still counting.
+- The `Reports` row, `On-time`: `3.114%, external verifier CvW3...CBJA`, then the submit time. The full verifier address is the title tooltip. The row has no rating letter. The target bar's attained mark reads `3.114%`, above the track and to the left of the `5.000%` target.
+- `Late` stays `None`.
+- On the next timeline poll (about 2 seconds) the table attained cell reads `3.114%`. Open `Coupon record` for `ATTAINED 3.114% (3114000), on-time report not copied yet` and `AFTER not written`.
+- That same disclosure is still the placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`.
+- **Crank** stays disabled while the clock line says `still at or before`. It is the gray disabled button with the brass ring, and the hint `Crank stays off until the deadline passes.` stays. The navy fill appears when Crank enables. The `Time left` figure is still counting.
 
 ## 6. Auditor hash-verify (0:45)
 
 Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. Use the seconds that remain while the clock line says `still at or before`. If that line has flipped to `past`, do step 7 first, then come back to this check before **Open next period**. Crank leaves the on-time commitment in place.
 
-The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits above the `Last signature` line.
+The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under the `Reports` row, and above the `Last signature` line. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put. Scroll the work area if a later period pushes the check down.
 
 The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**.
 
@@ -202,16 +204,16 @@ After npm's script header, each command prints the canonical JSON, then the hex 
 
 ## 7. Met path, crank (1:30)
 
-Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` `Time left` can already read `Deadline passed` a second or two earlier, because it ticks between polls. **Crank** enables on the poll that flips the clock line, the hint goes away, and the button keeps the dark ring. Click **Crank**.
+Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` The clock figure can already read `Deadline passed`, under the label `Report deadline`, a second or two earlier, because it ticks between polls. The brass bar is gone on that figure. **Crank** enables on the poll that flips the clock line, the hint goes away, and the button takes the navy fill while keeping the brass ring. Click **Crank**.
 
 Expected:
 
 - The big figure stays `500 bp`.
 - `Bond.current_rate_bps 500 · mint current_rate 500`.
 - Period `0 · Met`.
-- Bond timeline, period 0: outcome `Met`, attained `3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`.
-- Open `Coupon record`: `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.
-- **Crank** is disabled again. **Open next period** has the dark ring.
+- Bond timeline, period 0: outcome `Met`, attained `3.114%`, coupon written `500 bp`.
+- Open `Coupon record`: `ATTAINED 3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`, `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.
+- **Crank** is disabled again. **Open next period** has the navy fill and brass ring.
 
 ## 8. Open the next period (0:10)
 
@@ -221,11 +223,11 @@ Expected:
 
 - The big figure stays `500 bp`.
 - Period `1 · Open`.
-- A new deadline about 40 seconds ahead. `Time left` starts again beside the clock line, and the clock line says `still at or before` that new deadline.
-- On-time report `None` and late report `None` on this period. Period 0 stays on the timeline as Met, 500 → 500.
-- Period 1 on the timeline: `Open`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`.
-- Open period 1's `Coupon record`. It is the open placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`.
-- **Submit miss** has the dark ring. **Crank** is disabled again, with `Crank stays off until the deadline passes.`
+- A new deadline about 40 seconds ahead. `Time left` starts again over the shrinking bar, and the clock line says `still at or before` that new deadline.
+- The `Reports` row reads `On-time` `None` and `Late` `None`. Period 0 stays on the timeline as Met, 500 bp.
+- Period 1 on the timeline: `Open`, attained `no report yet`, coupon written `not written`.
+- Open period 1's `Coupon record`. It holds `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`, and the open placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`.
+- **Submit miss** has the navy fill and brass ring. **Crank** is disabled again, with `Crank stays off until the deadline passes.`
 
 The auditor panel follows the current period. A check now, with no report on period 1, says the period has no commitment to compare. The match in step 6 is the one the room already saw.
 
@@ -236,9 +238,9 @@ Click **Submit miss** while the new clock line says `still at or before`. This i
 Expected:
 
 - The big figure stays `500 bp`.
-- On-time report: `6.228%, external verifier CvW3...CBJA`. No rating letter. The full verifier address is the title tooltip. Attained in the coupon cluster reads `6.228%`.
-- Period 1 stays open until crank. Open `Coupon record`: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. The attained line updates on the next poll.
-- **Crank** stays disabled until the new deadline passes. It has the dark ring, and the hint `Crank stays off until the deadline passes.` is back.
+- The `Reports` row, `On-time`: `6.228%, external verifier CvW3...CBJA`. No rating letter. The full verifier address is the title tooltip. The target bar's attained mark reads `6.228%`, above the track and to the right of the `5.000%` target.
+- Period 1 stays open until crank. Open `Coupon record`: `ATTAINED 6.228% (6228000), on-time report not copied yet`, `BEFORE 500 bp → AFTER not written`, `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. The attained cell updates on the next poll.
+- **Crank** stays disabled until the new deadline passes. It is the gray disabled button with the brass ring, and the hint `Crank stays off until the deadline passes.` is back. The navy fill appears when Crank enables.
 
 ## 10. Miss path, crank (1:40)
 
@@ -246,13 +248,13 @@ When the clock line says the new deadline is past, click **Crank**.
 
 Expected:
 
-- The big figure is `525 bp`.
+- The big figure is `525 bp`. Under it, `Stepped up from 500 bp after a missed target. It does not step down.`
 - `Bond.current_rate_bps 525 · mint current_rate 525 · stepped_up`.
 - Period `1 · MissedAboveTarget`.
 - Bond timeline coupon line: `base 500 bp · step 25 bp · current 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
-- Period 1: outcome `MissedAboveTarget`, attained `6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`. Open `Coupon record`: `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
-- **Crank** is disabled again. No button has the ring. The miss crank is the last scripted click.
+- Period 1: outcome `MissedAboveTarget`, attained `6.228%`, coupon written `525 bp`. Open `Coupon record`: `ATTAINED 6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
+- **Crank** is disabled again. No button has the brass ring. The miss crank is the last scripted click.
 
 ## 11. Late report (optional, 0:40)
 
@@ -261,9 +263,9 @@ The deadline on period 1 is already past. Click **Submit met** once more. The pr
 Expected:
 
 - The big figure stays `525 bp`, with `stepped_up` still on the line.
-- On-time report is still `6.228%, external verifier CvW3...CBJA`.
-- Late report: `3.114%, external verifier CvW3...CBJA`, then the submit time. No rating letter on either row.
-- Timeline period 1 adds `Late report 3.114% (3114000). Crank leaves it off the coupon record.` The coupon record stays `rate_after_bps 525` and the on-time attained stays `6228000`.
+- `On-time` is still `6.228%, external verifier CvW3...CBJA`.
+- `Late`: `3.114%, external verifier CvW3...CBJA`, then the submit time. No rating letter on either row.
+- Open period 1's `Coupon record` for `Late report 3.114% (3114000). Crank leaves it off the coupon record.` The coupon record stays `rate_after_bps 525` and the on-time attained stays `6228000`.
 - **Crank** stays disabled. The period is already closed, so the page does not send a second crank.
 
 To show the program error on the terminal, from the repo root:

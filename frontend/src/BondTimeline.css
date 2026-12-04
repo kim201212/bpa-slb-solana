@@ -3,113 +3,167 @@
 }
 
 .timeline-bond + .timeline-bond {
-  border-top: 1px solid var(--line);
-  margin-top: var(--gap-row);
-  padding-top: 0.4rem;
+  border-top: 1px solid var(--color-rule);
+  margin-top: var(--space-m);
+  padding-top: var(--space-m);
 }
 
-.timeline-periods {
-  list-style: none;
-  margin: 0.4rem 0 0;
-  padding: 0;
+.bond-timeline .facts {
+  margin-bottom: var(--space-s);
 }
 
-.timeline-period {
-  border-left: 4px solid var(--track);
-  margin: 0.75rem 0 0;
-  padding: var(--space-2xs) 0 var(--space-2xs) 0.9rem;
-}
-
-.timeline-period h3 {
+.bond-timeline table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: var(--text-md);
-  margin: 0;
 }
 
-.timeline-period-head {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--gap-row);
-  align-items: baseline;
+.bond-timeline th {
+  text-align: left;
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  padding: 0 12px var(--space-2xs) 0;
+  border-bottom: 1px solid var(--color-ink);
+  white-space: nowrap;
 }
 
-.timeline-met {
-  border-left-color: var(--met);
+.bond-timeline tbody th {
+  color: var(--color-ink);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  padding: 12px 12px 12px 0;
+  border-bottom: 1px solid var(--color-rule);
 }
 
-.timeline-missed {
-  border-left-color: var(--missed);
+.bond-timeline td {
+  padding: 12px 12px 12px 0;
+  border-bottom: 1px solid var(--color-rule);
+  vertical-align: top;
 }
 
-.timeline-outcome {
-  margin: 0;
-  font-weight: 700;
+.bond-timeline th.r,
+.bond-timeline td.r {
+  text-align: right;
+  padding-right: 0;
+}
+
+.bond-timeline td.coupon-cell {
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.timeline-met .timeline-outcome {
-  color: var(--met);
+.bond-timeline td.up {
+  color: var(--color-step);
 }
 
-.timeline-missed .timeline-outcome {
-  color: var(--missed);
+.out-met {
+  color: var(--color-met);
+  font-weight: 600;
 }
 
-.timeline-open .timeline-outcome,
-.timeline-missing .timeline-outcome {
-  color: var(--label);
+.out-miss {
+  color: var(--color-step);
+  font-weight: 600;
+}
+
+.out-open {
+  color: var(--color-ink-2);
+}
+
+.timeline-more td {
+  padding-top: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.timeline-coupon-line {
+  margin: 0 0 8px;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .timeline-k {
-  color: var(--label);
-  font-size: var(--text-k);
+  color: var(--color-ink-2);
+  font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .timeline-coupon {
-  font-size: var(--text-coupon);
   font-variant-numeric: tabular-nums;
-  margin: var(--space-sm) 0;
+  margin: 8px 0;
 }
 
 .timeline-arrow {
   margin: 0 0.45rem;
-  color: var(--label);
-}
-
-.timeline-record {
-  color: var(--muted);
-}
-
-.timeline-record p {
-  margin: var(--space-2xs) 0;
+  color: var(--color-ink-2);
 }
 
 .timeline-record summary {
-  color: var(--label);
-  font-size: var(--text-k);
+  color: var(--color-ink-2);
+  font-size: 13px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
+.timeline-record p {
+  margin: 4px 0;
+}
+
 .bond-timeline code.timeline-path {
   word-break: normal;
+  font-size: 14px;
 }
 
 .bond-timeline code.timeline-hash {
   display: inline-block;
   max-width: 100%;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   line-height: 1.35;
 }
 
-@media (max-width: 640px) {
-  .timeline-period-head {
-    flex-direction: column;
-    gap: var(--space-2xs);
+.timeline-fixture {
+  margin-bottom: var(--space-s);
+}
+
+@media (max-width: 60rem) {
+  .bond-timeline table,
+  .bond-timeline thead,
+  .bond-timeline tbody,
+  .bond-timeline tr,
+  .bond-timeline th,
+  .bond-timeline td {
+    display: block;
+    width: 100%;
   }
 
-  .timeline-coupon {
-    font-size: 1.15rem;
+  .bond-timeline thead {
+    display: none;
+  }
+
+  .bond-timeline td,
+  .bond-timeline th.r,
+  .bond-timeline td.r {
+    text-align: left;
+    padding-right: 0;
+    border-bottom: 0;
+  }
+
+  .bond-timeline tr {
+    border-bottom: 1px solid var(--color-rule);
+    padding: 8px 0;
+  }
+
+  .timeline-summary td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--color-ink-2);
+    font-size: 13px;
+    font-weight: 400;
   }
 }

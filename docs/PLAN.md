@@ -234,7 +234,7 @@ Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-sol
 
 ## Open questions
 
-The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is issuer label `BPA` and `부산항 벙커링 지속가능연계채권 (demo)`.
+The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is `BPA 친환경 북극항로 연계 SLB`. The measured KPI stays the bunkering non-clean share.
 
 Still open, and not decided by this document:
 

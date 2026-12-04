@@ -279,9 +279,8 @@ try {
     send,
     "on-time met report",
     `(() => {
-      const heading = [...document.querySelectorAll("h2")].find((node) => node.textContent === "On-time report");
-      const next = heading?.nextElementSibling;
-      return Boolean(next && next.textContent.includes("3.114%") && !next.textContent.includes("rating"));
+      const row = document.querySelector("[data-report='on-time']");
+      return Boolean(row && row.textContent.includes("3.114%") && !row.textContent.includes("rating"));
     })()`,
     30_000,
   );
@@ -355,9 +354,8 @@ try {
     send,
     "on-time miss report",
     `(() => {
-      const heading = [...document.querySelectorAll("h2")].find((node) => node.textContent === "On-time report");
-      const next = heading?.nextElementSibling;
-      return Boolean(next && next.textContent.includes("6.228%") && !next.textContent.includes("rating"));
+      const row = document.querySelector("[data-report='on-time']");
+      return Boolean(row && row.textContent.includes("6.228%") && !row.textContent.includes("rating"));
     })()`,
     30_000,
   );
