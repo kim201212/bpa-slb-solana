@@ -35,7 +35,7 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 | --- | --- |
 | KPI | Non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better. The program compares signed `attained` with the period's `target`. Met means `attained <= target`. The target is one integer per period, scaled by 10^6. The screen labels `5_000_000` as **5.000%**. How BPA picked the target stays off-chain. The program does not read a direction flag and does not read IMO reduction factors. Demo targets are illustrative. Decided 4 Dec 2026. |
 | Why a custom target | The ceiling is BPA's bond-specific share, not a regulatory CII line. The offline CII calculator can still print a MEPC reference. That printout is not this bond's target. |
-| LNG | LNG is not counted as clean (decided 2026-12-04, #86). When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. The share formula does not special-case LNG. |
+| LNG | Whether LNG counts as clean was decided 2026-12-04 (#86): LNG is excluded from the default `clean_fuels` set: ammonia, biofuel, hydrogen, methanol. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, that default applies. The share formula does not special-case LNG. |
 | Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo passes a period of about 2.5 minutes and a deadline one minute after period end, so both outcomes run live on the same code. |
 | Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
 | Subject | One numeric supply-series ID in `vessel_imo` (demo `1234567`). Capacity fields stay; the share does not divide by deadweight. See [Field mapping](#field-mapping-frozen-names). The bulk-carrier file remains a calculator golden test. It is not the demo KPI. |
@@ -235,8 +235,6 @@ Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-sol
 ## Open questions
 
 The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is `BPA 친환경 북극항로 연계 SLB`. The measured KPI stays the bunkering non-clean share.
-
-Whether LNG counts as clean was decided 2026-12-04 (#86): it does not. The clean set is zero or near-zero fuels, and fossil LNG has methane slip on a well-to-wake basis. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. The share formula does not special-case LNG. `share-met.json` and `share-miss.json` state the default `clean_fuels` and include an LNG line, so that line counts as non-clean until `--clean-fuels` replaces the set.
 
 The stage script is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). It uses the same issuer, external verifier, and percent labels as the page.
 
