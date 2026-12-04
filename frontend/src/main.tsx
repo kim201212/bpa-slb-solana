@@ -1,9 +1,8 @@
 import "./buffer-polyfill";
-import "@fontsource/noto-serif-kr/400.css";
-import "@fontsource/noto-serif-kr/700.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import "./fonts.css";
 import "./App.css";
 
 const root = document.getElementById("root");

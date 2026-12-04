@@ -42,17 +42,20 @@ export function BondTimeline() {
   return (
     <section className="panel bond-timeline" aria-label="Bond timeline" data-testid="bond-timeline">
       <h2>Bond timeline</h2>
-      <p className="hint">
-        Read-only. Each row is a period account: target against the attained non-clean-fuel share
-        (%), met or missed, the coupon carried in, the coupon written at crank, and the coupon
-        record. Lower is better. The demo command submits{" "}
-        <code className="timeline-path">fixtures/bunkering/share-met.json</code> then{" "}
-        <code className="timeline-path">fixtures/bunkering/share-miss-period-1.json</code> (
-        <code className="timeline-path">busan-port-bunkering-supply/v1</code>, provisional default
-        clean set: ammonia, biofuel, hydrogen, methanol; LNG excluded). Those attained integers are
-        labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp. Supply ID is the account
-        field <code>vessel_imo</code>. This screen is not a legal verification.
-      </p>
+      <details className="disclosure timeline-fixture">
+        <summary>Demo fixture files</summary>
+        <p className="hint">
+          Read-only. Each row is a period account: target against the attained non-clean-fuel share
+          (%), met or missed, the coupon carried in, the coupon written at crank, and the coupon
+          record. Lower is better. The demo command submits{" "}
+          <code className="timeline-path">fixtures/bunkering/share-met.json</code> then{" "}
+          <code className="timeline-path">fixtures/bunkering/share-miss-period-1.json</code> (
+          <code className="timeline-path">busan-port-bunkering-supply/v1</code>, provisional default
+          clean set: ammonia, biofuel, hydrogen, methanol; LNG excluded). Those attained integers are
+          labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp. Supply ID is the account
+          field <code>vessel_imo</code>. This screen is not a legal verification.
+        </p>
+      </details>
       {error !== null ? (
         <p className="error" role="alert">
           {error}
@@ -80,11 +83,25 @@ export function BondTimeline() {
               {bond.carriedRateBps} bp).
             </p>
           ) : null}
-          <ol className="timeline-periods">
-            {bond.periods.map((period) => (
-              <PeriodRowView key={period.index} period={period} />
-            ))}
-          </ol>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Period</th>
+                <th scope="col">Outcome</th>
+                <th className="r" scope="col">
+                  Attained
+                </th>
+                <th className="r" scope="col">
+                  Coupon written
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {bond.periods.map((period) => (
+                <PeriodRowView key={period.index} period={period} />
+              ))}
+            </tbody>
+          </table>
         </article>
       ))}
     </section>
@@ -92,53 +109,79 @@ export function BondTimeline() {
 }
 
 function PeriodRowView({ period }: { period: PeriodRow }) {
-  const kind = period.metOrMissed === "missing" ? "timeline-missing" : `timeline-${period.metOrMissed}`;
+  const outcome = period.outcome === null ? "account missing" : outcomeLabel(period.outcome);
+  const outcomeClass =
+    period.metOrMissed === "met" ? "out-met" : period.metOrMissed === "missed" ? "out-miss" : "out-open";
+  const stepped =
+    period.rateAfterBps !== null &&
+    period.rateBeforeBps !== null &&
+    period.rateAfterBps > period.rateBeforeBps;
   return (
-    <li className={`timeline-period ${kind}`} data-testid={`timeline-period-${period.index}`}>
-      <div className="timeline-period-head">
-        <h3>Period {period.index}</h3>
-        <p className="timeline-outcome" data-testid="timeline-outcome">
-          {period.outcome === null ? "account missing" : outcomeLabel(period.outcome)}
-        </p>
-      </div>
-      {period.missing ? (
-        <p>Period account missing.</p>
-      ) : (
-        <>
-          <p data-testid="timeline-cii">
-            <span className="timeline-k">Target</span> {share(period.targetScaled)}
-            {" · "}
-            <span className="timeline-k">Attained</span> {attainedText(period)}
-          </p>
-          {period.lateAttainedScaled !== null ? (
-            <p className="hint">
-              Late report {share(period.lateAttainedScaled)}. Crank leaves it off the coupon record.
-            </p>
-          ) : null}
-          <p className="timeline-coupon" data-testid="timeline-coupon">
-            <span className="timeline-k">before</span> {bps(period.rateBeforeBps)}
-            <span className="timeline-arrow" aria-hidden="true">
-              →
-            </span>
-            <span className="timeline-k">after</span> {bps(period.rateAfterBps)}
-          </p>
-          {period.record === null ? null : (
-            <details className="timeline-record disclosure" data-testid="timeline-record">
-              <summary>Coupon record</summary>
-              <p>
-                rate_after_bps {period.record.rateAfterBps}
-                {period.record.settled ? "" : " (open, not a coupon)"}
+    <>
+      <tr className="timeline-summary" data-testid={`timeline-period-${period.index}`}>
+        <th scope="row">{period.index}</th>
+        <td className={outcomeClass} data-testid="timeline-outcome" data-label="Outcome">
+          {outcome}
+        </td>
+        <td className="r" data-label="Attained">
+          {summaryAttained(period)}
+        </td>
+        <td className={stepped ? "r coupon-cell up" : "r coupon-cell"} data-label="Coupon written">
+          {period.missing ? "not written" : bps(period.rateAfterBps)}
+        </td>
+      </tr>
+      <tr className="timeline-more">
+        <td colSpan={4}>
+          {period.missing ? (
+            <p>Period account missing.</p>
+          ) : (
+            <>
+              <p data-testid="timeline-cii">
+                <span className="timeline-k">Target</span> {share(period.targetScaled)}
+                {" · "}
+                <span className="timeline-k">Attained</span> {attainedText(period)}
               </p>
-              <p>cranked_at {crankedAt(period.record.crankedAt, period.record.settled)}</p>
-              <p>on_time_attained_scaled {period.record.onTimeAttainedScaled}</p>
-              <p>on_time_commitment</p>
-              <p>{commitmentText(period.record.commitmentHex)}</p>
-            </details>
+              {period.lateAttainedScaled !== null ? (
+                <p className="hint">
+                  Late report {share(period.lateAttainedScaled)}. Crank leaves it off the coupon record.
+                </p>
+              ) : null}
+              <p className="timeline-coupon" data-testid="timeline-coupon">
+                <span className="timeline-k">before</span> {bps(period.rateBeforeBps)}
+                <span className="timeline-arrow" aria-hidden="true">
+                  →
+                </span>
+                <span className="timeline-k">after</span> {bps(period.rateAfterBps)}
+              </p>
+              {period.record === null ? null : (
+                <details className="timeline-record disclosure" data-testid="timeline-record">
+                  <summary>Coupon record</summary>
+                  <p>
+                    rate_after_bps {period.record.rateAfterBps}
+                    {period.record.settled ? "" : " (open, not a coupon)"}
+                  </p>
+                  <p>cranked_at {crankedAt(period.record.crankedAt, period.record.settled)}</p>
+                  <p>on_time_attained_scaled {period.record.onTimeAttainedScaled}</p>
+                  <p>on_time_commitment</p>
+                  <p>{commitmentText(period.record.commitmentHex)}</p>
+                </details>
+              )}
+            </>
           )}
-        </>
-      )}
-    </li>
+        </td>
+      </tr>
+    </>
   );
+}
+
+function summaryAttained(period: PeriodRow): string {
+  if (period.missing) {
+    return "none";
+  }
+  if (period.attainedScaled === null) {
+    return attainedText(period);
+  }
+  return share(period.attainedScaled).replace(/ \(.+\)$/, "");
 }
 
 function share(scaled: number | null): string {
