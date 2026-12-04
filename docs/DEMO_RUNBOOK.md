@@ -208,7 +208,7 @@ Wait until the clock line reads `Clock sysvar <now> is past report_deadline <dea
 
 Expected:
 
-- The big figure stays `500 bp`.
+- The big figure stays `500 bp`. It does not count.
 - `Bond.current_rate_bps 500 · mint current_rate 500`.
 - Period `0 · Met`.
 - Bond timeline, period 0: outcome `Met`, attained `3.114%`, coupon written `500 bp`.
@@ -248,12 +248,12 @@ When the clock line says the new deadline is past, click **Crank**.
 
 Expected:
 
-- The big figure is `525 bp`. Under it, `Stepped up from 500 bp after a missed target. It does not step down.`
+- The big figure counts from 500 to 525, then holds `525 bp`. It does not count again on the next poll. With reduced motion it shows `525 bp` immediately. Under it, `Stepped up from 500 bp after a missed target. It does not step down.`
 - `Bond.current_rate_bps 525 · mint current_rate 525 · stepped_up`.
 - Period `1 · MissedAboveTarget`.
 - Bond timeline coupon line: `base 500 bp · step 25 bp · current 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
-- Period 1: outcome `MissedAboveTarget`, attained `6.228%`, coupon written `525 bp`. Open `Coupon record`: `ATTAINED 6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
+- Period 1 fades in: outcome `MissedAboveTarget`, attained `6.228%`, coupon written `525 bp`. Open `Coupon record`: `ATTAINED 6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
 - **Crank** is disabled again. No button has the brass ring. The miss crank is the last scripted click.
 
 ## 11. Late report (optional, 0:40)
