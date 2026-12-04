@@ -25,7 +25,8 @@ The owner of this repo is new to Solana. Where two designs both work, this docum
 ```mermaid
 flowchart LR
   subgraph off [Off-chain]
-    DCS["fixtures/dcs synthetic voyage JSON"]
+    BUNK["fixtures/bunkering/ demo supply JSON"]
+    DCS["fixtures/dcs voyage JSON, verifier tests"]
     THETIS["fixtures/thetis cached XLSX extract"]
     PLUGIN["plugin/ stdio MCP"]
     CLI["services/verifier"]
@@ -39,6 +40,7 @@ flowchart LR
     T22["Token-2022 mint"]
   end
 
+  BUNK --> CLI
   DCS --> PLUGIN
   THETIS --> PLUGIN
   PLUGIN --> CLI
@@ -344,7 +346,43 @@ Demo salt, all bytes `0xA5`:
 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 ```
 
-Met preimage. `imo` is the numeric supply-series ID (`vessel_imo` on the bond). Voyage files with no `schema` key are still checked as a 7-digit IMO check digit, which `1234567` satisfies. `vessel_name` stays `BUSAN DEMO` because that string is inside this hash:
+Met preimage. This is `fixtures/bunkering/share-met.json`, the same canonical bytes as `fixtures/auditor/matching.json`. `imo` is the numeric supply-series ID (`vessel_imo` on the bond). The hidden preimage is these supply rows. `vessel_name` stays `BUSAN DEMO` because that string is inside the hash. `clean_fuels` is omitted. The file is example data.
+
+```json
+{"example_data":true,"imo":1234567,"period_index":0,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"2000"},{"fuel_type":"LNG","tonnes":"1114"},{"fuel_type":"methanol","tonnes":"96886"}],"vessel_name":"BUSAN DEMO"}
+```
+
+`SHA-256(preimage || salt)` =
+
+```
+3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996
+```
+
+`npm run demo` submits this file, and **Submit met** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
+
+Miss preimage. `fixtures/bunkering/share-miss-period-1.json` is the same shape with `period_index` 1. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` is omitted. `npm run demo` submits this file for period 1.
+
+```json
+{"example_data":true,"imo":1234567,"period_index":1,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"4000"},{"fuel_type":"LNG","tonnes":"2228"},{"fuel_type":"methanol","tonnes":"93772"}],"vessel_name":"BUSAN DEMO"}
+```
+
+```
+652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3
+```
+
+The screen's percent on the miss path is the bunkering non-clean share **6.228%** (`6_228_000`). The coupon steps to 525 bp. Scale constant: `1_000_000`. These percents are the bunkering share. They are not a gCO2/DWT-nm figure relabeled as percent.
+
+`fixtures/auditor/tampered.json` is the met document with VLSFO tonnes `2001`. Its commitment does not match:
+
+```
+b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9
+```
+
+### Verifier-test vectors
+
+Voyage files with no `schema` key still go through `compute_cii`. The commitments below are the verifier-test vectors (`MET_COMMITMENT_HEX` / `MISS_COMMITMENT_HEX`). They are not the bunkering preimage above. The screen's percent stays the bunkering share. A submit path may still hash one of these voyage files; the verifier tests lock these hashes either way. Voyage files are still checked as a 7-digit IMO check digit, which `1234567` satisfies.
+
+Met voyage, `fixtures/dcs/container-met.json`:
 
 ```json
 {"capacity_dwt":100000,"distance_nm":10000,"fuels":[{"cf_tco2_per_t":"3.114","tonnes":"1000","type":"HFO"}],"imo":1234567,"period_index":0,"ship_type":"container","vessel_name":"BUSAN DEMO"}
@@ -356,31 +394,19 @@ Met preimage. `imo` is the numeric supply-series ID (`vessel_imo` on the bond). 
 3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b
 ```
 
-Miss preimage is the same document with `"tonnes":"2000"`. Commitment:
+Miss voyage is the same document with `"tonnes":"2000"` (`fixtures/dcs/container-miss.json`). Commitment:
 
 ```
 4dfeb54ed7c81516a341f20883fbce3092822d26ed245c26735bed9e28db7870
 ```
 
-The auditor panel discloses the bunkering preimage `npm run demo` submits. `fixtures/auditor/matching.json` is the same canonical bytes as `fixtures/bunkering/share-met.json` (`example_data: true`, `clean_fuels` omitted). **Submit met** on the page stores this commitment. The DCS preimage above stays the voyage vector for the verifier tests.
-
-```
-3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996
-```
-
-`fixtures/auditor/tampered.json` is that document with VLSFO tonnes `2001`. Its commitment does not match:
-
-```
-b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9
-```
-
-Voyage files with no `schema` key still go through `compute_cii`. For this DCS document that number is in gCO2 per DWT-nm, and the demo screen labels it as percent. The formula `compute_cii` applies:
+The formula `compute_cii` applies:
 
 ```
 sum(tonnes * cf) * 1_000_000 / (capacity_dwt * distance_nm)
 ```
 
-HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`), shown as **3.114%**. The miss case is exactly **6.228** (`6_228_000`), shown as **6.228%**. Scale constant: `1_000_000`. The coupon stays 500 bp on the first and steps to 525 bp on the second. Example share files with the same integers, marked as example data, are in `fixtures/bunkering/`. `npm run demo` hashes those files. The met example is the auditor preimage above. The voyage preimages in this section stay the verifier-test vectors.
+HFO `cf = 3.114`. That formula yields **3.114** gCO2/DWT-nm (`attained_scaled = 3_114_000`) and **6.228** gCO2/DWT-nm (`6_228_000`). Those integers match the bunkering share above. The gCO2 unit belongs to this calculator. The percent on the screen is the bunkering share.
 
 The calculator can fold one ship's attained CII into a fleet figure. That weighting is not the bunkering KPI. The program sees one integer. The bulk fixture is a second calculator file and is not required on stage. The external verifier does the off-chain work.
 
@@ -570,7 +596,7 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 
 A fixture whose top-level `schema` is `busan-port-bunkering-supply/v1` is not a voyage. `commit`, `sign`, and `submit` accept it as a second input. Voyage files have no `schema` key, and their flags and outputs are unchanged. `--clean-fuels` on a voyage fixture is an error. The 97-byte `SLBKPI_1` message and the ed25519 signature are the same bytes either way. The program and the IDL do not grow a bunkering account or instruction. Lower is better: the crank still sets Met when `attained <= target`.
 
-The attained value is the non-clean-fuel share in percent, times `1_000_000`, rounded half away from zero. That is the same scale constant as attained CII (`CII_SCALE`). 95% is `attained_scaled = 95000000`. A line is entirely clean or entirely not. Lines of the same type are summed. A total of zero tonnes is an error. The issuer who wants this KPI sets `target_scaled` to the target percent times `1_000_000`. The demo target `5000000` is 5.000 gCO2/DWT-nm, not a bunkering target.
+The attained value is the non-clean-fuel share in percent, times `1_000_000`, rounded half away from zero. That is the same scale constant as attained CII (`CII_SCALE`). 95% is `attained_scaled = 95000000`. A line is entirely clean or entirely not. Lines of the same type are summed. A total of zero tonnes is an error. The issuer who wants this KPI sets `target_scaled` to the target percent times `1_000_000`. The demo target `5000000` is 5.000% non-clean share (demo target).
 
 `clean_fuels` is the set of fuel types counted as clean. It is data, not a branch in the formula. LNG is a known type and is not in the default. That default is provisional pending the team's LNG definition. The default, used only when the file omits `clean_fuels`, is `ammonia, biofuel, hydrogen, methanol`. Change the set with the file's `clean_fuels` or with `--clean-fuels`. `--clean-fuels` replaces that whole set. It does not add one name. `commit` does not take the flag and hashes the file as stored. On `sign` and `submit`, the flag rewrites `clean_fuels` on the hashed copy to the canonical names, sorted lexicographically, and leaves the file on disk alone. Without the flag, `sign` hashes the same bytes as `commit`. An override that disagrees with the share is refused unless `--allow-mismatch`. `--rating` is still required. The share does not produce an A–E letter.
 
@@ -608,11 +634,11 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 ## Privacy
 
-What an observer of the chain learns: the bond exists, the IMO, the period timestamps, the target, the attained integer, the rating letter, who verified it, and whether the crank stepped the rate. That is the disclosure an SLB investor needs.
+What an observer of the chain learns: the bond exists, the supply-series ID in `vessel_imo`, the period timestamps, the target, the attained integer, the rating letter, who verified it, and whether the crank stepped the rate. That is the disclosure an SLB investor needs.
 
-What they do not learn from the chain: the fuel breakdown, the distance, or the salt. Those sit in the commitment preimage. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. An external verifier would hand that package to BPA and the regulator, and would keep it off the public RPC. The pitch admin at BPA is a multisig; this program still stores one admin pubkey.
+What they do not learn from the chain: the supply rows or the salt. The hidden preimage is those supply rows, not a distance. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. An external verifier would hand that package to BPA and the regulator, and would keep it off the public RPC. The pitch admin at BPA is a multisig; this program still stores one admin pubkey.
 
-Salt secrecy only hides a high-entropy payload. Fuel totals are low-entropy, so a short salt guessed from a small range would not hold. The demo salt is published on purpose. The property being demonstrated is the shape (hash on-chain, file off-chain), and the fixture README says the salt is public.
+Salt secrecy only hides a high-entropy payload. Supply totals are low-entropy, so a short salt guessed from a small range would not hold. The demo salt is published on purpose. The property being demonstrated is the shape (hash on-chain, file off-chain), and the fixture README says the salt is public.
 
 ### Confidential Balances — follow-on, no-go for 1–15 Dec
 

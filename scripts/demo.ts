@@ -890,6 +890,7 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   );
 
   requireFuture(await clockUnixTime(session.connection), first.deadline);
+  // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
   submitReport(session, MET_FIXTURE, "A", MET_ATTAINED_SCALED);
   const afterMetDeadline = await waitUntilClockAfter(session.connection, first.deadline);
   log(`clock ${afterMetDeadline} passed period 0 deadline ${first.deadline}`);
@@ -920,6 +921,7 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   log(`opened period 1 deadline=${second.deadline} target_scaled=${TARGET_SCALED}`);
 
   requireFuture(await clockUnixTime(session.connection), second.deadline);
+  // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
   submitReport(session, MISS_FIXTURE, "E", MISS_ATTAINED_SCALED);
   const afterMissDeadline = await waitUntilClockAfter(session.connection, second.deadline);
   log(`clock ${afterMissDeadline} passed period 1 deadline ${second.deadline}`);

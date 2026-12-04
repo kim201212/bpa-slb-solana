@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Stdio MCP server for the shipping SLB plugin.
+"""Stdio MCP server for the BPA bunkering SLB plugin.
 
-Stdlib only. `compute_cii` and `get_cii_params` implement the IMO CII
-reference calculator. `thetis_lookup` and `thetis_search` read the committed
-THETIS-MRV extract. `make_commitment` stays unimplemented. `ais_distance`
-is deferred.
+Stdlib only. The bond KPI is the bunkering non-clean-fuel share. `compute_cii`
+and `get_cii_params` stay an IMO CII reference cross-check. `thetis_lookup`
+and `thetis_search` stay a THETIS-MRV reference cross-check. `make_commitment`
+stays unimplemented. `ais_distance` is deferred.
 """
 
 import json
