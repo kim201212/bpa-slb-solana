@@ -20,12 +20,12 @@ This repository is a hackathon prototype. The verifier key, the voyage files, an
 | Path | What it does |
 | --- | --- |
 | `programs/slb_bond` | Anchor program. Instructions: `initialize_bond`, `add_verifier`, `deactivate_verifier`, `add_kyc`, `deactivate_kyc`, `mint_to_investor`, `submit_kpi_report`, `crank_period`, `open_next_period`. |
-| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, and `verify-local`. The auditor hash check calls `auditCommitment` in `services/verifier/src/commitment.ts`, which runs `commitDocument` (SHA-256 of the canonical JSON bytes concatenated with the raw salt) and compares that digest to one `KpiReport` slot. |
+| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, and `verify-local`. Voyage files still go through `compute_cii`. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The auditor hash check calls `auditCommitment` in `services/verifier/src/commitment.ts`, which runs `commitDocument` (SHA-256 of the canonical JSON bytes concatenated with the raw salt) and compares that digest to one `KpiReport` slot. |
 | `services/keeper` | One-shot crank. The only command is `crank`. |
 | `frontend` | Vite + React demo. It initializes a bond on the local validator, submits a met or miss report, cranks after the Clock sysvar passes the deadline, and shows the coupon in basis points. **Auditor check** pastes KPI JSON and a salt, calls `auditCommitment`, and shows `match` or `mismatch`. With no `KpiReport` commitment on the period it shows the recomputed digest and the sentence "This period has no KpiReport commitment to compare." It reads the on-time commitment when that slot is filled, and the late commitment otherwise. The buttons are `Matching fixture`, `Tampered fixture`, and `Check commitment`. **Bond timeline** is read-only. It lists every bond on the validator. Each period row shows the target against attained CII, met or missed (`Open`, `Met`, `MissedAbsent`, `MissedAboveTarget`), the coupon carried in, the coupon written at crank, and the coupon record. The panel says the screen is not a legal verification. CI runs `lint` and `build`. |
 | `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
-| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), a cached THETIS-MRV extract, the demo verifier key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document) and `fixtures/auditor/tampered.json` (that document with fuel tonnes `1001`). |
-| `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, and `tests/bond_timeline_view.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
+| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), example Busan bunkering supply (`fixtures/bunkering/busan-supply.example.json`), a cached THETIS-MRV extract, the demo verifier key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document) and `fixtures/auditor/tampered.json` (that document with fuel tonnes `1001`). |
+| `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, `tests/bond_timeline_view.ts`, and `tests/bunkering_supply_chain.ts`. Share parsing tests are `tests/bunkering_share.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
 | `scripts` | `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` writes the devnet program id into `Anchor.toml` on the runner. |
 | `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
 | `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It has not been run. Devnet is not deployed yet. |
@@ -36,11 +36,29 @@ Labeled as fakes.
 
 - The verifier is a demo keypair in `fixtures/keys/`. It is a stand-in for DNV Veracity or a 한국선급 API, which are partner-only.
 - Voyage data is synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- `fixtures/bunkering/busan-supply.example.json` is example data. It is not a Busan Port Authority bunkering statistic and not a legal KPI source.
 - KYC is the admin writing an allowlist account. There is no identity provider.
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.
 - The auditor check recomputes the hash of a disclosed file. The demo files are `fixtures/auditor/matching.json` and `fixtures/auditor/tampered.json`, the same synthetic DCS shape as the voyage fixtures. The page calls the screen a local demonstration.
+
+## Bunkering-supply input
+
+`services/verifier` accepts a second fixture shape. A voyage file is unchanged: no `schema` key, `compute_cii` supplies `attained_scaled`, and the met fixture still signs `3114000`. A document with `"schema": "busan-port-bunkering-supply/v1"` is Busan port bunkering supply. The attained KPI is the non-clean-fuel share in percent, times `1000000`, rounded half away from zero. Lower is better. The program still treats `attained <= target` as met. `SLBKPI_1` and the ed25519 signature are unchanged, and the program and IDL are unchanged.
+
+The example file `fixtures/bunkering/busan-supply.example.json` is example data. Under the default clean set it is 95% non-clean, so `sign` writes `95000000`.
+
+Default clean fuels, when the file omits `clean_fuels`: `ammonia, biofuel, hydrogen, methanol`. LNG is a known fuel and is not in that list. That default is provisional pending the team's LNG definition. Change it with the file's `clean_fuels` or with `--clean-fuels`. The share formula does not special-case LNG. `--clean-fuels` replaces the whole set (it does not add one name). `commit` does not take the flag and hashes the file as stored. `sign` and `submit` copy the canonical names, sorted, into the hashed document and leave the file on disk as it is. Without the flag, `sign` hashes the same bytes as `commit`.
+
+```bash
+npm run verifier -- commit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars>
+npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey>
+npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --clean-fuels methanol,LNG
+npm run verifier -- submit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey>
+```
+
+`--rating` is still required. The share does not choose the letter. `--clean-fuels methanol,LNG` on the example is 90% (`90000000`). The full key table, the closed fuel list, and the aliases are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Toolchain
 

@@ -526,8 +526,8 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 | Command | Behavior |
 | --- | --- |
 | `commit --fixture <file> --salt <hex>` | print canonical JSON and commitment |
-| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>]` | print the 97-byte message and the signature. `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set |
-| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]` | build `[ed25519 ix, submit_kpi_report]` and send |
+| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>]` | print the 97-byte message and the signature. On a voyage, `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set. On a bunkering-supply document, it is the non-clean-fuel share. |
+| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]` | build `[ed25519 ix, submit_kpi_report]` and send |
 | `verify-local --pubkey <base58> --message <hex> --signature <hex>` | check that signature against that pubkey and that exact message. It does not rebuild the message from a fixture. A wrong pubkey, a tampered message, or any other mismatch exits non-zero. The chain does its own check |
 
 `--period`, when set, replaces `period_index` on a copy of the fixture before the commitment is hashed, and writes that same index into the 97-byte message. The fixture file on disk is left as it is.
@@ -535,6 +535,40 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 `capacity_unit` on a voyage file is the string `DWT` or `GT` (the bond account's field is a separate `u8`, `0` for DWT, and init rejects anything else). When the string is omitted, `capacity_dwt` means DWT and `capacity_gt` means GT. It has to match the ship type in MEPC.352(78): container and bulk use DWT. A fuel line may include `cf_tco2_per_t`. `compute_cii` projects the line to `{type, tonnes}` and refuses a factor that disagrees with MEPC.308(73).
 
 `sign` and `submit` call `compute_cii` on that projected input. With no `--attained-scaled`, the met fixture signs `3114000` and the miss fixture signs `6228000`. An override that disagrees is refused unless `--allow-mismatch` is passed. The demo does not pass that flag.
+
+### Busan port bunkering supply
+
+A fixture whose top-level `schema` is `busan-port-bunkering-supply/v1` is not a voyage. `commit`, `sign`, and `submit` accept it as a second input. Voyage files have no `schema` key, and their flags and outputs are unchanged. `--clean-fuels` on a voyage fixture is an error. The 97-byte `SLBKPI_1` message and the ed25519 signature are the same bytes either way. The program and the IDL do not grow a bunkering account or instruction. Lower is better: the crank still sets Met when `attained <= target`.
+
+The attained value is the non-clean-fuel share in percent, times `1_000_000`, rounded half away from zero. That is the same scale constant as attained CII (`CII_SCALE`). 95% is `attained_scaled = 95000000`. A line is entirely clean or entirely not. Lines of the same type are summed. A total of zero tonnes is an error. The issuer who wants this KPI sets `target_scaled` to the target percent times `1_000_000`. The demo target `5000000` is 5.000 gCO2/DWT-nm, not a bunkering target.
+
+`clean_fuels` is the set of fuel types counted as clean. It is data, not a branch in the formula. LNG is a known type and is not in the default. That default is provisional pending the team's LNG definition. The default, used only when the file omits `clean_fuels`, is `ammonia, biofuel, hydrogen, methanol`. Change the set with the file's `clean_fuels` or with `--clean-fuels`. `--clean-fuels` replaces that whole set. It does not add one name. `commit` does not take the flag and hashes the file as stored. On `sign` and `submit`, the flag rewrites `clean_fuels` on the hashed copy to the canonical names, sorted lexicographically, and leaves the file on disk alone. Without the flag, `sign` hashes the same bytes as `commit`. An override that disagrees with the share is refused unless `--allow-mismatch`. `--rating` is still required. The share does not produce an A–E letter.
+
+`fixtures/bunkering/busan-supply.example.json` is example data, not a Busan Port Authority statistic. Under the default set its share is 95% (`95000000`): 700 t VLSFO, 200 t MGO, and 50 t LNG are non-clean, and 50 t methanol is clean.
+
+Closed object. Unknown keys are rejected.
+
+| Key | Required | Rule |
+| --- | --- | --- |
+| `schema` | yes | the string `busan-port-bunkering-supply/v1` |
+| `port` | yes | the string `Busan` |
+| `imo` | yes | 7-digit IMO with the same check digit as a voyage |
+| `period_index` | yes | non-negative safe integer |
+| `supplies` | yes | non-empty list of `{fuel_type, tonnes}`. `tonnes` is a decimal string `[0-9]+(\.[0-9]+)?`. No other line keys. |
+| `vessel_name` | no | string |
+| `clean_fuels` | no | list of known fuel types. Omitted means the default set. `[]` means nothing is clean. Duplicates are rejected. Array order is part of the hash when the flag is not used. |
+| `example_data` | no | boolean label. The share does not read it. The example file sets `true`. |
+
+Canonical fuel names: `HFO`, `LFO`, `VLSFO`, `ULSFO`, `MDO`, `MGO`, `LNG`, `LPG`, `methanol`, `biofuel`, `ammonia`, `hydrogen`. Matching ignores case and drops spaces, hyphens, and underscores. Aliases: HSFO and heavy fuel oil → HFO; light fuel oil → LFO; LSFO and very low sulphur/sulfur fuel oil → VLSFO; ultra low sulphur/sulfur fuel oil → ULSFO; marine diesel oil → MDO; LSMGO and marine gas oil → MGO; liquefied natural gas → LNG; liquefied petroleum gas → LPG; MeOH → methanol; NH3 → ammonia; H2 → hydrogen. Any other string, including `biodiesel`, is an unknown fuel type and is rejected. A supply line keeps the spelling from the file. The clean set is compared on the canonical name.
+
+```bash
+verifier commit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars>
+verifier sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey>
+verifier sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --clean-fuels methanol,LNG
+verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey>
+```
+
+`--clean-fuels methanol,LNG` on the example counts LNG and methanol as clean, so the share is 90% (`90000000`) and the commitment covers `clean_fuels` `["LNG","methanol"]`. `--clean-fuels=` is an empty set, so the share is 100% (`100000000`). `--period` still replaces `period_index` on the copy before the hash.
 
 `fixtures/dcs/container-miss-period-1.json` is the miss document with `period_index` 1. After a met crank on period 0 leaves the coupon at 500, an on-time submit of this file and a crank on period 1 step the coupon to 525.
 
@@ -597,6 +631,7 @@ fixtures/
   dcs/container-miss.json
   dcs/container-miss-period-1.json
   dcs/bulk-carrier.json
+  bunkering/busan-supply.example.json   example data, not a port statistic
   kpi/message-vector.json
   thetis/snapshot.json
   thetis/SOURCE.md
