@@ -125,7 +125,7 @@ The page shows:
 
 - A context line at the top of the stage: `부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI`. That line names the route and the non-clean-fuel share. Lower is better. The measured KPI is the non-clean-fuel share of Busan port bunkering supply.
 - Issuer line `Busan Port Authority` with `부산항만공사`, a `Demo, localnet` tag, and the title `BPA 친환경 북극항로 연계 SLB`. Under it, `Sustainability-linked bond, Token-2022 on Solana`.
-- The Korean sentence, on a brass rule, that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Then `KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.`
+- The Korean sentence, on a brass rule, that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Then `KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.` Under that, above the clock line: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.`
 - `Clock sysvar is unread.` in a small mono caption.
 - `No demo bond on this validator yet.` The disclaimer sits at the bottom of the navy stage.
 - In the work area, under `Demo steps`, the button **Start local demo**. That button has the navy fill and brass ring. It is the next click. There is no countdown until a period exists.
@@ -139,7 +139,7 @@ Read the title here. **Start local demo** is what starts the 40-second clock.
 
 Click **Start local demo**. When the figure shows 500 bp, the clock line should still say `still at or before`, and `Time left` should be counting. Step 5 is the next click. If that line already says `past`, startup took the whole window. Reset the validator and deploy again, then repeat this step, so the met report is not written into the late slot.
 
-The figure, the target bar, and `Time left` are on the navy stage. The clock line is a small mono caption under that bar. The polls sentence stays at the foot of the work area. The action buttons are the first block there, under `Demo steps`. Deadline, supply ID, and the bond line sit once, in one row under those buttons. The account-field note sits behind `Supply ID field`.
+The figure, the target bar, and `Time left` are on the navy stage. Under `Non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.`, and above the clock line: `공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.` · `Supply figures are example data for this demo, not a BPA statistic.` The clock line is a small mono caption under that bar. The polls sentence stays at the foot of the work area. The action buttons are the first block there, under `Demo steps`. Deadline, supply ID, and the bond line sit once, in one row under those buttons. The account-field note sits behind `Supply ID field`.
 
 Expected, within a few seconds:
 

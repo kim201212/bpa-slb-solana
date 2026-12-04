@@ -455,6 +455,16 @@ code {
   font-size: var(--text-sm);
 }
 
+.example-note {
+  margin: var(--space-s) 0 0;
+  color: var(--color-on-navy-2);
+  font-size: var(--text-sm);
+}
+
+.example-note [lang="ko"] {
+  word-break: keep-all;
+}
+
 .restrict {
   margin-top: auto;
   padding-top: 20px;

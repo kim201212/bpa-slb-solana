@@ -125,6 +125,7 @@ export function App() {
               KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external
               verifier signs the figure.
             </p>
+            <ExampleDataNote />
             <p className="empty-lead">No demo bond on this validator yet.</p>
             <p className="mono-caption">{clockPastDeadline}</p>
           </>
@@ -169,6 +170,7 @@ export function App() {
               </div>
               <ClockRemaining remaining={remaining} />
             </div>
+            <ExampleDataNote />
             <p className="mono-caption">{clockPastDeadline}</p>
           </>
         )}
@@ -350,6 +352,16 @@ export function App() {
         </p>
       </section>
     </main>
+  );
+}
+
+function ExampleDataNote() {
+  return (
+    <p className="example-note">
+      <span lang="ko">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</span>
+      {" · "}
+      Supply figures are example data for this demo, not a BPA statistic.
+    </p>
   );
 }
 
