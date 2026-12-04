@@ -45,14 +45,13 @@ export function BondTimeline() {
       <p className="hint">
         Read-only. Each row is a period account: target against the attained non-clean-fuel share
         (%), met or missed, the coupon carried in, the coupon written at crank, and the coupon
-        record. Lower is better. The demo submits{" "}
-        <code className="timeline-path">fixtures/dcs/container-met.json</code> then{" "}
-        <code className="timeline-path">fixtures/dcs/container-miss-period-1.json</code>. Those
-        attained integers are labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp.{" "}
-        <code className="timeline-path">fixtures/bunkering/share-met.json</code> and{" "}
-        <code className="timeline-path">fixtures/bunkering/share-miss.json</code> are example v1
-        files the demo command does not submit. Supply ID is the account field <code>vessel_imo</code>.
-        This screen is not a legal verification.
+        record. Lower is better. The demo command submits{" "}
+        <code className="timeline-path">fixtures/bunkering/share-met.json</code> then{" "}
+        <code className="timeline-path">fixtures/bunkering/share-miss-period-1.json</code> (
+        <code className="timeline-path">busan-port-bunkering-supply/v1</code>, provisional default
+        clean set: ammonia, biofuel, hydrogen, methanol; LNG excluded). Those attained integers are
+        labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp. Supply ID is the account
+        field <code>vessel_imo</code>. This screen is not a legal verification.
       </p>
       {error !== null ? (
         <p className="error" role="alert">

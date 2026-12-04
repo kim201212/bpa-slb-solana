@@ -12,7 +12,7 @@ The schema and the CLI flag are specified in the README and in `docs/ARCHITECTUR
 
 ## Demo-scale v1 files
 
-`share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are **example data**. They are `busan-port-bunkering-supply/v1` documents, so `verifier sign` accepts them. They are not a Busan Port Authority measurement. `npm run demo` does not submit them. It submits `fixtures/dcs/container-met.json` and `fixtures/dcs/container-miss-period-1.json`. Those DCS files are unchanged, so the auditor hashes stay the ones in `fixtures/auditor/` and in [ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
+`share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are **example data**. They are `busan-port-bunkering-supply/v1` documents, so `verifier sign` accepts them. They are not a Busan Port Authority measurement. `npm run demo` submits `share-met.json` and `share-miss-period-1.json` and does not pass `--clean-fuels`. The DCS voyage files are unchanged and remain on the verifier test path. The auditor hashes stay the ones in `fixtures/auditor/` and in [ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
 
 Each share file omits `clean_fuels`. The provisional default then applies: `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. Each file includes an LNG line, and that line counts as non-clean under the default. `--clean-fuels` can replace the set. That default is provisional pending the team's LNG definition. The share formula does not special-case LNG.
 
@@ -23,6 +23,8 @@ Each share file omits `clean_fuels`. The provisional default then applies: `ammo
 | `share-miss-period-1.json` | 1 | same lines as `share-miss.json` | 6.228% | `6228000` |
 
 `3114000` is at or under the demo target `5000000` (5.000%), so the coupon stays **500 bp**. `6228000` is above it, so the coupon steps to **525 bp**. `busan-supply.example.json` is a different example: it signs `95000000` (95%) under the same default.
+
+With the demo salt (32 bytes of `0xA5`), `share-met.json` commits to `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996` and `share-miss-period-1.json` commits to `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`. The DCS voyage vector stays `3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`.
 
 ## Field mapping
 

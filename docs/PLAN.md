@@ -49,7 +49,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 - Met: **3.114%** (`attained_scaled = 3_114_000`). Coupon stays **500 bp**.
 - Miss: **6.228%** (`attained_scaled = 6_228_000`). Coupon steps to **525 bp**.
 
-`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With `clean_fuels` omitted, `verifier sign` writes `3114000` and `6228000`. `npm run demo` does not submit those files. It submits `fixtures/dcs/container-met.json` and `fixtures/dcs/container-miss-period-1.json`. Voyage files with no `schema` key still go through `compute_cii`, which yields attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the provisional default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
+`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With `clean_fuels` omitted, `verifier sign` writes `3114000` and `6228000`. `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` on that path and does not pass `--clean-fuels`. Voyage files with no `schema` key still go through `compute_cii`, which yields the same attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Those voyage files stay in the verifier tests. Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the provisional default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
 
 ## Field mapping (frozen names)
 
@@ -76,7 +76,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 ### Fakes, labeled as fakes in the UI and the README
 
 - The external verifier is a demo keypair in `fixtures/keys/`. It is not a BPA key and not a class-society API.
-- `fixtures/bunkering/busan-supply.example.json` is example data and not a BPA statistic. `share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are the same schema and are also example data. `npm run demo` still submits synthetic DCS-shaped JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- `fixtures/bunkering/busan-supply.example.json` is example data and not a BPA statistic. `share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are the same schema and are also example data. `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, not the synthetic DCS voyage JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
 - KYC is the admin writing an allowlist account. There is no identity provider. Admin succession in the pitch is a multisig; the program still stores one admin pubkey.
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
@@ -115,10 +115,10 @@ Times are the demo arguments, not constants in the program.
 
 1. Start a clean local validator and run init. Period length **150 seconds**. Report window **60 seconds**. Deadline = period end + 60 seconds. Target scaled `5_000_000`. Rate **500**.
 2. Allowlist the investor wallet, mint units, show the frozen-by-default behavior with a second wallet that was never allowlisted.
-3. **Met path.** The external verifier submits the on-time report. The UI shows attained **3.114%** and still shows 500, because the rate moves at crank time. The runner submits `fixtures/dcs/container-met.json`. Voyage files with no `schema` key still go through `compute_cii`, which yields attained scaled `3_114_000`.
+3. **Met path.** The external verifier submits the on-time report. The UI shows attained **3.114%** and still shows 500, because the rate moves at crank time. The runner submits `fixtures/bunkering/share-met.json`. The file omits `clean_fuels`, so the provisional default yields attained scaled `3_114_000`.
 4. Wait until the UI, which reads the Clock sysvar, says the deadline has passed. Crank. UI stays **500**. Outcome on the period account is Met.
 5. Admin opens the next period with the same short durations.
-6. **Miss path.** Either submit the miss report, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525. The runner's miss file is `fixtures/dcs/container-miss-period-1.json` (attained scaled `6_228_000`, shown as **6.228%**).
+6. **Miss path.** Either submit the miss report, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525. The runner's miss file is `fixtures/bunkering/share-miss-period-1.json` (attained scaled `6_228_000`, shown as **6.228%**).
 7. Optional beat: submit a late report and crank again. The late report is visible. The rate stays 525. The second crank fails as already closed.
 
 Wall clock for both paths is about eight minutes plus clicks. If the slot is shorter, use the already-submitted laptop in [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) and spend the stage time on the miss. The page hardcodes that deadline at 40 seconds (`DEMO_WINDOW_SECONDS` inside `windowFrom` in `frontend/src/chain.ts`). There is no field that sets a different window. `npm run demo` defaults to a 150-second period and a 60-second report window.

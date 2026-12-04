@@ -343,6 +343,60 @@ describe("bunkering supply CLI", () => {
     assert.match(onCommit.stderr, /unknown flag --clean-fuels/);
   });
 
+  it("signs the demo share files at 3114000 and 6228000 under the default clean set", () => {
+    const metPath = "fixtures/bunkering/share-met.json";
+    const missPath = "fixtures/bunkering/share-miss-period-1.json";
+    const metText = fs.readFileSync(path.join(ROOT, metPath), "utf8").trim();
+    const missText = fs.readFileSync(path.join(ROOT, missPath), "utf8").trim();
+    const metDoc = JSON.parse(metText) as { schema: string; period_index: number; clean_fuels?: unknown };
+    const missDoc = JSON.parse(missText) as { schema: string; period_index: number; clean_fuels?: unknown };
+    assert.equal(metDoc.schema, BUNKERING_SCHEMA);
+    assert.equal(missDoc.schema, BUNKERING_SCHEMA);
+    assert.equal(metDoc.period_index, 0);
+    assert.equal(missDoc.period_index, 1);
+    assert.equal(metDoc.clean_fuels, undefined);
+    assert.equal(missDoc.clean_fuels, undefined);
+
+    const metCommitment = commitDocument(JSON.parse(metText), parseSalt(DEMO_SALT)).commitment.toString("hex");
+    const missCommitment = commitDocument(JSON.parse(missText), parseSalt(DEMO_SALT)).commitment.toString("hex");
+    assert.equal(metCommitment, "3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996");
+    assert.equal(missCommitment, "652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3");
+    // The DCS voyage vector stays the 1,000 t HFO commitment. The demo no longer submits it.
+    assert.notEqual(metCommitment, "3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b");
+
+    const metSigned = run(signArgs([], metPath));
+    assert.equal(metSigned.status, 0, metSigned.stderr);
+    assert.equal(readU64(messageHex(metSigned.stdout), 48), 0);
+    assert.equal(readU64(messageHex(metSigned.stdout), 56), 3_114_000);
+    assert.equal(messageHex(metSigned.stdout).slice(65 * 2), metCommitment);
+
+    const missSigned = run(signArgs([], missPath));
+    assert.equal(missSigned.status, 0, missSigned.stderr);
+    assert.equal(readU64(messageHex(missSigned.stdout), 48), 1);
+    assert.equal(readU64(messageHex(missSigned.stdout), 56), 6_228_000);
+    assert.equal(messageHex(missSigned.stdout).slice(65 * 2), missCommitment);
+
+    const demo = fs.readFileSync(path.join(ROOT, "scripts/demo.ts"), "utf8");
+    assert.include(demo, metPath);
+    assert.include(demo, missPath);
+    assert.notInclude(demo, "fixtures/dcs/container-met.json");
+    assert.notInclude(demo, "fixtures/dcs/container-miss-period-1.json");
+    assert.notInclude(demo, "--clean-fuels");
+
+    const runbook = fs.readFileSync(path.join(ROOT, "docs/DEMO_RUNBOOK.md"), "utf8");
+    assert.include(runbook, "demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A");
+    assert.include(
+      runbook,
+      "demo: submitted fixtures/bunkering/share-miss-period-1.json attained=6228000 rating=E",
+    );
+    assert.notInclude(runbook, "demo: submitted fixtures/dcs/");
+
+    const timeline = fs.readFileSync(path.join(ROOT, "frontend/src/BondTimeline.tsx"), "utf8");
+    assert.include(timeline, metPath);
+    assert.include(timeline, missPath);
+    assert.notInclude(timeline, "fixtures/dcs/container-met.json");
+  });
+
   it("documents the schema, the default clean set, and the CLI knob", () => {
     const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
     const architecture = fs.readFileSync(path.join(ROOT, "docs/ARCHITECTURE.md"), "utf8");

@@ -14,9 +14,9 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
 | LNG | Whether LNG counts as clean is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. |
 
-`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. The demo still hashes the DCS documents in the commitment section below, so the auditor hashes stay valid.
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` omitted. The page and the auditor fixtures still hash the DCS documents in the commitment section below, so those auditor hashes stay valid.
 
-Voyage files with no `schema` key still go through `compute_cii`, which is how the demo DCS fixtures become the two scaled integers above. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
+Voyage files with no `schema` key still go through `compute_cii`, which is how the DCS fixtures become the two scaled integers above. `npm run demo` reads the same integers from the bunkering share files. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
 The owner of this repo is new to Solana. Where two designs both work, this document picks the one with fewer PDAs, fewer instructions, and a localnet test that does not warp the clock.
 
@@ -368,7 +368,7 @@ Voyage files with no `schema` key still go through `compute_cii`. For this DCS d
 sum(tonnes * cf) * 1_000_000 / (capacity_dwt * distance_nm)
 ```
 
-HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`), shown as **3.114%**. The miss case is exactly **6.228** (`6_228_000`), shown as **6.228%**. Scale constant: `1_000_000`. The coupon stays 500 bp on the first and steps to 525 bp on the second. Example share files with the same integers, marked as example data and not hashed here, are in `fixtures/bunkering/`.
+HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`), shown as **3.114%**. The miss case is exactly **6.228** (`6_228_000`), shown as **6.228%**. Scale constant: `1_000_000`. The coupon stays 500 bp on the first and steps to 525 bp on the second. Example share files with the same integers, marked as example data, are in `fixtures/bunkering/`. `npm run demo` hashes those files. The preimages in this section stay the voyage vectors.
 
 The calculator can fold one ship's attained CII into a fleet figure. That weighting is not the bunkering KPI. The program sees one integer. The bulk fixture is a second calculator file and is not required on stage. The external verifier does the off-chain work.
 
@@ -588,7 +588,9 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 `--clean-fuels methanol,LNG` on the example counts LNG and methanol as clean, so the share is 90% (`90000000`) and the commitment covers `clean_fuels` `["LNG","methanol"]`. `--clean-fuels=` is an empty set, so the share is 100% (`100000000`). `--period` still replaces `period_index` on the copy before the hash.
 
-`fixtures/dcs/container-miss-period-1.json` is the miss document with `period_index` 1. After a met crank on period 0 leaves the coupon at 500, an on-time submit of this file and a crank on period 1 step the coupon to 525.
+`fixtures/dcs/container-miss-period-1.json` is the voyage miss document with `period_index` 1. The verifier tests still submit it. After a met crank on period 0 leaves the coupon at 500, an on-time submit of a `6228000` report and a crank on period 1 step the coupon to 525.
+
+`npm run demo` does that step with `fixtures/bunkering/share-met.json` then `fixtures/bunkering/share-miss-period-1.json`. Both omit `clean_fuels`. The provisional default is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the commitments are `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996` and `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
 
 `services/keeper crank --bond <pubkey> --period <index> [--bond-id <u64>] [--url <rpc>] [--payer <file>] [--idl <file>]` sends `crank_period`. It reads the deadline from the period account and exits non-zero, naming program error `DeadlineNotReached` (6022), when the clock is not past it. A second crank fails with `PeriodAlreadyClosed` (6023).
 
