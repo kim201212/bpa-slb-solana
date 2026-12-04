@@ -5,12 +5,18 @@ import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
 import { prepareReport } from "./report";
 import { ratingByte, signReport, verifySignature } from "./sign";
 import { DEFAULT_IDL, defaultPayerPath, defaultRpcUrl, submitKpiReport } from "./submit";
-import { readFixture, validateVoyage } from "./voyage";
+import {
+  isBunkeringSupply,
+  parseCleanFuelList,
+  readFixture,
+  validateBunkeringSupply,
+  validateVoyage,
+} from "./voyage";
 
 const USAGE = `usage:
   verifier commit --fixture <file> --salt <hex>
-  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>]
-  verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]
+  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>]
+  verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]
   verifier verify-local --pubkey <base58> --message <hex> --signature <hex>
 `;
 
@@ -23,6 +29,7 @@ const SIGN_FLAGS = [
   "period",
   "keypair",
   "allow-mismatch",
+  "clean-fuels",
 ];
 
 const COMMANDS: Record<string, { flags: Set<string>; booleanFlags: Set<string> }> = {
@@ -42,7 +49,11 @@ export async function main(argv: string[]): Promise<void> {
   const { command, flags } = parseArgs(argv);
   if (command === "commit") {
     const document = readFixture(required(flags, "fixture"));
-    validateVoyage(document, true);
+    if (isBunkeringSupply(document)) {
+      validateBunkeringSupply(document, true);
+    } else {
+      validateVoyage(document, true);
+    }
     const { canonical, commitment } = commitDocument(document, parseSalt(required(flags, "salt")));
     process.stdout.write(`${canonical}\n${commitment.toString("hex")}\n`);
     return;
@@ -78,6 +89,7 @@ export async function main(argv: string[]): Promise<void> {
       allowMismatch: flags["allow-mismatch"] === "true",
       rating: ratingByte(required(flags, "rating")),
       bond: parsePubkey(required(flags, "bond"), "bond"),
+      cleanFuels: cleanFuelsFlag(flags),
       periodIndex: flags.period === undefined ? undefined : parseU64(flags.period, "period"),
       keypairPath: flags.keypair ?? DEFAULT_VERIFIER_KEYPAIR,
       url,
@@ -116,7 +128,15 @@ function prepareFromFlags(flags: Record<string, string>) {
     attainedScaled: flag(flags, "attained-scaled"),
     allowMismatch: flags["allow-mismatch"] === "true",
     rating: ratingByte(required(flags, "rating")),
+    cleanFuels: cleanFuelsFlag(flags),
   });
+}
+
+function cleanFuelsFlag(flags: Record<string, string>): string[] | undefined {
+  if (flags["clean-fuels"] === undefined) {
+    return undefined;
+  }
+  return parseCleanFuelList(flags["clean-fuels"]);
 }
 
 function flag(flags: Record<string, string>, name: string): number | undefined {

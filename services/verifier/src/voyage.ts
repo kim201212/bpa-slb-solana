@@ -258,3 +258,228 @@ function projectFuels(value: unknown): FuelLine[] {
 function decimalString(value: unknown): value is string {
   return typeof value === "string" && /^[0-9]+(\.[0-9]+)?$/.test(value);
 }
+
+/** Discriminator for the Busan port bunkering-supply document. Voyage files omit `schema`. */
+export const BUNKERING_SCHEMA = "busan-port-bunkering-supply/v1";
+
+export interface SupplyLine {
+  /** Canonical fuel type. The file text is not rewritten. */
+  fuelType: string;
+  tonnes: string;
+}
+
+export interface BunkeringSupply {
+  imo: number;
+  periodIndex: number;
+  lines: SupplyLine[];
+  /**
+   * Canonical names from the file, in file order.
+   * Undefined when the file omits `clean_fuels` (the caller applies the default).
+   * An empty list means no fuel type is clean.
+   */
+  cleanFuels?: string[];
+}
+
+const BUNKERING_KEYS = new Set([
+  "schema",
+  "port",
+  "imo",
+  "period_index",
+  "vessel_name",
+  "supplies",
+  "clean_fuels",
+  "example_data",
+]);
+
+/**
+ * Known bunker grades. The clean/non-clean decision is not in this table.
+ * LNG is a known type; whether it is clean is the clean-fuel set, not an alias.
+ */
+const FUEL_ALIASES: Record<string, string> = {
+  hfo: "HFO",
+  hsfo: "HFO",
+  heavyfueloil: "HFO",
+  lfo: "LFO",
+  lightfueloil: "LFO",
+  vlsfo: "VLSFO",
+  lsfo: "VLSFO",
+  verylowsulphurfueloil: "VLSFO",
+  verylowsulfurfueloil: "VLSFO",
+  ulsfo: "ULSFO",
+  ultralowsulphurfueloil: "ULSFO",
+  ultralowsulfurfueloil: "ULSFO",
+  mdo: "MDO",
+  marinedieseloil: "MDO",
+  mgo: "MGO",
+  lsmgo: "MGO",
+  marinegasoil: "MGO",
+  lng: "LNG",
+  liquefiednaturalgas: "LNG",
+  lpg: "LPG",
+  liquefiedpetroleumgas: "LPG",
+  methanol: "methanol",
+  meoh: "methanol",
+  biofuel: "biofuel",
+  ammonia: "ammonia",
+  nh3: "ammonia",
+  hydrogen: "hydrogen",
+  h2: "hydrogen",
+};
+
+/** True when the document carries `schema`. Voyage fixtures do not. */
+export function isBunkeringSupply(document: unknown): boolean {
+  if (typeof document !== "object" || document === null || Array.isArray(document)) {
+    return false;
+  }
+  return Object.prototype.hasOwnProperty.call(document, "schema");
+}
+
+/**
+ * Replace `clean_fuels` on a copy. Names are sorted so the same set hashes once.
+ * The file on disk is not modified.
+ */
+export function applyCleanFuels(
+  document: Record<string, unknown>,
+  cleanFuels: readonly string[],
+): Record<string, unknown> {
+  const sorted = [...cleanFuels].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  return { ...document, clean_fuels: sorted };
+}
+
+/** Comma-separated `--clean-fuels` value. Empty string means an empty set. */
+export function parseCleanFuelList(text: string): string[] {
+  if (text === "") {
+    return [];
+  }
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(",")) {
+    const token = part.trim();
+    if (token === "") {
+      throw new Error("--clean-fuels has an empty entry");
+    }
+    const canonical = canonicalFuelType(token);
+    if (seen.has(canonical)) {
+      throw new Error(`duplicate clean fuel ${canonical}`);
+    }
+    seen.add(canonical);
+    names.push(canonical);
+  }
+  return names;
+}
+
+export function canonicalFuelType(name: string): string {
+  const key = name.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  const canonical = FUEL_ALIASES[key];
+  if (canonical === undefined) {
+    throw new Error(`unknown fuel type ${JSON.stringify(name)}`);
+  }
+  return canonical;
+}
+
+/** Sign and submit require a complete bunkering document. Commit checks fields that are present. */
+export function validateBunkeringSupply(document: unknown, partial: boolean): BunkeringSupply {
+  const object = asObject(document);
+  const extra = Object.keys(object)
+    .filter((key) => !BUNKERING_KEYS.has(key))
+    .sort();
+  if (extra.length > 0) {
+    throw new Error(
+      `fixture only accepts schema, port, imo, period_index, vessel_name, supplies, clean_fuels, and example_data; unknown field ${extra.join(", ")}.`,
+    );
+  }
+  if (object.schema !== BUNKERING_SCHEMA) {
+    throw new Error(`fixture schema must be ${BUNKERING_SCHEMA}`);
+  }
+  requirePort(object.port, partial);
+  requireExampleData(object.example_data);
+  requireVesselName(object.vessel_name);
+  const imo = requireImo(object.imo, partial);
+  const periodIndex = requireIndex(object.period_index, "period_index", partial);
+  const lines = projectSupplies(object.supplies, partial);
+  const cleanFuels =
+    object.clean_fuels === undefined ? undefined : parseCleanFuelNames(object.clean_fuels);
+  if (partial) {
+    return {
+      imo: imo ?? 0,
+      periodIndex: periodIndex ?? 0,
+      lines,
+      cleanFuels,
+    };
+  }
+  if (imo === undefined || periodIndex === undefined) {
+    throw new Error("fixture is missing a required bunkering field");
+  }
+  return { imo, periodIndex, lines, cleanFuels };
+}
+
+function requirePort(value: unknown, partial: boolean): void {
+  if (value === undefined && partial) {
+    return;
+  }
+  if (value !== "Busan") {
+    throw new Error("fixture port must be Busan");
+  }
+}
+
+function requireExampleData(value: unknown): void {
+  if (value === undefined) {
+    return;
+  }
+  if (typeof value !== "boolean") {
+    throw new Error("fixture example_data must be a boolean");
+  }
+}
+
+function parseCleanFuelNames(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error("fixture clean_fuels must be a list of fuel types");
+  }
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index];
+    if (typeof entry !== "string" || entry.trim() === "") {
+      throw new Error(`fixture clean_fuels[${index}] must be a non-empty string`);
+    }
+    const canonical = canonicalFuelType(entry);
+    if (seen.has(canonical)) {
+      throw new Error(`duplicate clean fuel ${canonical}`);
+    }
+    seen.add(canonical);
+    names.push(canonical);
+  }
+  return names;
+}
+
+const SUPPLY_LINE_KEYS = new Set(["fuel_type", "tonnes"]);
+
+function projectSupplies(value: unknown, partial: boolean): SupplyLine[] {
+  if (value === undefined && partial) {
+    return [];
+  }
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("fixture supplies must be a non-empty list");
+  }
+  return value.map((row, index) => {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) {
+      throw new Error(`fixture supplies[${index}] must be an object`);
+    }
+    const supply = row as Record<string, unknown>;
+    const extra = Object.keys(supply)
+      .filter((key) => !SUPPLY_LINE_KEYS.has(key))
+      .sort();
+    if (extra.length > 0) {
+      throw new Error(
+        `fixture supplies[${index}] only accepts fuel_type and tonnes; unknown field ${extra.join(", ")}.`,
+      );
+    }
+    if (typeof supply.fuel_type !== "string" || supply.fuel_type.trim() === "") {
+      throw new Error(`fixture supplies[${index}].fuel_type must be a non-empty string`);
+    }
+    if (!decimalString(supply.tonnes)) {
+      throw new Error(`fixture supplies[${index}].tonnes must be a decimal string`);
+    }
+    return { fuelType: canonicalFuelType(supply.fuel_type), tonnes: supply.tonnes };
+  });
+}

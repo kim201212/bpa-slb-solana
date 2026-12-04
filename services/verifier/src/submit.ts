@@ -77,6 +77,7 @@ export async function submitKpiReport(options: {
   rating: number;
   bond: PublicKey;
   periodIndex?: number;
+  cleanFuels?: string[];
   keypairPath: string;
   url: string;
   payerPath: string;
@@ -94,6 +95,7 @@ export async function submitKpiReport(options: {
     attainedScaled: options.attainedScaled,
     allowMismatch: options.allowMismatch ?? false,
     rating: options.rating,
+    cleanFuels: options.cleanFuels,
   });
   const verifier = loadKeypair(options.keypairPath);
   const signed = signReport({
