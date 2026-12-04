@@ -431,6 +431,8 @@ describe("bunkering supply CLI", () => {
     assert.notInclude(demo, "--clean-fuels");
 
     const runbook = fs.readFileSync(path.join(ROOT, "docs/DEMO_RUNBOOK.md"), "utf8");
+    assert.include(runbook, "The files state `clean_fuels`");
+    assert.notInclude(runbook, "The files omit `clean_fuels`");
     assert.include(runbook, "demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A");
     assert.include(
       runbook,
