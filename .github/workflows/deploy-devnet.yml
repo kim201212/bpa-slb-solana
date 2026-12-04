@@ -16,14 +16,19 @@ env:
   ANCHOR_VERSION: "1.2.2"
   SOLANA_VERSION: "4.1.2"
   # Filled from scripts/devnet_rent.py for this program binary.
-  # Program-data rent + program account rent + fees. See docs/DEPLOY_DEVNET.md.
-  REQUIRED_LAMPORTS: "839043175"
+  # Program-data rent + program account rent + base fees + priority fees.
+  # See docs/DEPLOY_DEVNET.md.
+  REQUIRED_LAMPORTS: "862998175"
 
 jobs:
   deploy:
     name: devnet
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Each sign attempt waits out one blockhash, about 60 seconds.
+    # --max-sign-attempts 20 is about 20 minutes, and three of those fit in
+    # the 70-minute Deploy step. 120 minutes leaves install, the build, and
+    # the buffer close room to run after that.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -95,6 +100,20 @@ jobs:
               path.chmod(0o600)
           PY
 
+      - name: Resolve the devnet RPC
+        env:
+          DEVNET_RPC_URL: ${{ secrets.DEVNET_RPC_URL }}
+        run: |
+          set -euo pipefail
+          # The secret value is not printed. Later steps read RPC_URL.
+          if [ -n "${DEVNET_RPC_URL:-}" ]; then
+            printf 'RPC_URL=%s\n' "$DEVNET_RPC_URL" >> "$GITHUB_ENV"
+            echo "RPC: DEVNET_RPC_URL secret"
+          else
+            echo "RPC_URL=https://api.devnet.solana.com" >> "$GITHUB_ENV"
+            echo "RPC: https://api.devnet.solana.com"
+          fi
+
       - name: Check the deployer balance
         run: |
           set -euo pipefail
@@ -117,7 +136,7 @@ jobs:
           # Removed again in the cleanup step. Never commit it.
           mkdir -p target/deploy
           install -m 600 "$RUNNER_TEMP/program.json" target/deploy/slb_bond-keypair.json
-          balance_json="$(solana balance "$authority" --url devnet --output json)"
+          balance_json="$(solana balance "$authority" --url "$RPC_URL" --output json)"
           balance="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["lamports"])' <<<"$balance_json")"
           echo "Deployer balance: ${balance} lamports"
           if [ "$balance" -lt "$REQUIRED_LAMPORTS" ]; then
@@ -172,26 +191,94 @@ jobs:
             --require-program-id "$PROGRAM_ID" \
             --reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
+      - name: Create the buffer keypair
+        run: |
+          set -euo pipefail
+          # Separate step so BUFFER_PUBKEY is in the job environment before
+          # Deploy. A cancelled Deploy step does not publish its own
+          # GITHUB_ENV writes. Only the pubkey is recorded.
+          buffer="$RUNNER_TEMP/buffer.json"
+          solana-keygen new --no-bip39-passphrase --silent -o "$buffer"
+          chmod 600 "$buffer"
+          pubkey="$(solana-keygen pubkey "$buffer")"
+          echo "BUFFER_PUBKEY=$pubkey" >> "$GITHUB_ENV"
+          echo "Buffer: ${pubkey}"
+
       - name: Deploy
+        timeout-minutes: 70
         run: |
           set -euo pipefail
           # Same program id `anchor deploy` would use: the pubkey of
           # target/deploy/slb_bond-keypair.json, checked above against declare_id!.
-          # Anchor 1.2.2's deployer adds a compute-budget instruction on every
-          # write and the deprecated `anchor deploy` alias cannot pass --use-rpc.
-          # Either change moves the SOL figure below, so this step stays on
-          # `solana program deploy` with no compute-unit price.
-          solana program deploy \
-            --url devnet \
-            --keypair "$RUNNER_TEMP/deployer.json" \
-            --upgrade-authority "$RUNNER_TEMP/deployer.json" \
-            --program-id target/deploy/slb_bond-keypair.json \
-            --use-rpc \
-            target/deploy/slb_bond.so
+          # Anchor 1.2.2 picks a priority fee from the cluster and its
+          # deprecated `anchor deploy` alias cannot pass --use-rpc, so this
+          # step stays on `solana program deploy` with a fixed price.
+          # The buffer file was created in the previous step. A retry reuses
+          # it, so writes resume into the same account.
+          buffer="$RUNNER_TEMP/buffer.json"
+          ok=0
+          for attempt in 1 2 3; do
+            echo "Deploy attempt ${attempt}/3"
+            if solana program deploy \
+              --url "$RPC_URL" \
+              --keypair "$RUNNER_TEMP/deployer.json" \
+              --upgrade-authority "$RUNNER_TEMP/deployer.json" \
+              --program-id target/deploy/slb_bond-keypair.json \
+              --buffer "$buffer" \
+              --with-compute-unit-price 50000 \
+              --max-sign-attempts 20 \
+              --use-rpc \
+              target/deploy/slb_bond.so
+            then
+              ok=1
+              break
+            fi
+            echo "Deploy attempt ${attempt} failed."
+          done
+          test "$ok" = 1
           echo "Program id: ${PROGRAM_ID}"
           echo "Upgrade authority: ${UPGRADE_AUTHORITY}"
           echo "Explorer: https://explorer.solana.com/address/${PROGRAM_ID}?cluster=devnet"
 
+      - name: Close the leftover buffer
+        if: failure() || cancelled()
+        run: |
+          set -euo pipefail
+          # Pubkey from the earlier step, plus the deployer keypair. Cleanup
+          # deletes both keypair files after this step.
+          if [ -z "${BUFFER_PUBKEY:-}" ]; then
+            echo "No buffer pubkey. Nothing to close."
+            exit 0
+          fi
+          if [ ! -f "$RUNNER_TEMP/deployer.json" ]; then
+            echo "Deployer keypair is missing. Cannot close buffer ${BUFFER_PUBKEY}."
+            exit 1
+          fi
+          buffer="$BUFFER_PUBKEY"
+          # A failed deploy may not have created the account yet. The error
+          # file can contain the RPC URL, so it is not printed.
+          set +e
+          solana account "$buffer" --url "$RPC_URL" --output json \
+            >/dev/null 2>"$RUNNER_TEMP/buffer-account.err"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if grep -q "AccountNotFound" "$RUNNER_TEMP/buffer-account.err"; then
+              echo "Buffer ${buffer} is not on devnet. Nothing to close."
+              rm -f "$RUNNER_TEMP/buffer-account.err"
+              exit 0
+            fi
+            echo "Could not read buffer ${buffer} before close."
+            rm -f "$RUNNER_TEMP/buffer-account.err"
+            exit "$status"
+          fi
+          rm -f "$RUNNER_TEMP/buffer-account.err"
+          echo "Closing buffer ${buffer}"
+          solana program close "$buffer" \
+            --url "$RPC_URL" \
+            --keypair "$RUNNER_TEMP/deployer.json" \
+            --recipient "$UPGRADE_AUTHORITY"
+
       - name: Remove keypair files
         if: always()
-        run: rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/program.json" target/deploy/slb_bond-keypair.json target/deploy/slb_bond-upgrade-buffer.json
+        run: rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/program.json" "$RUNNER_TEMP/buffer.json" target/deploy/slb_bond-keypair.json target/deploy/slb_bond-upgrade-buffer.json

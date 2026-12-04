@@ -21,27 +21,40 @@ Devnet rent sysvar on 2026-12-03: `lamports_per_byte_year` 2575, exemption thres
 | Program-data rent | 836990875 lamports (0.836990875 SOL) |
 | Temporary buffer rent | 836970275 lamports (0.836970275 SOL) |
 | Program account rent | 422300 lamports (0.000422300 SOL) |
-| Write transactions | 322 (1012 bytes of ELF each) |
-| Signatures | 326 |
-| Fees | 1630000 lamports (0.001630000 SOL) |
-| Exact balance required | 839043175 lamports (0.839043175 SOL) |
-| Recommended balance | 939043175 lamports (0.939043175 SOL) |
+| Write transactions | 339 (960 bytes of ELF each) |
+| Signatures | 343 |
+| Transactions | 341 |
+| Base fees | 1715000 lamports (0.001715000 SOL) |
+| Priority fees | 23870000 lamports (0.023870000 SOL) |
+| Fees | 25585000 lamports (0.025585000 SOL) |
+| Exact balance required | 862998175 lamports (0.862998175 SOL) |
+| Recommended balance | 962998175 lamports (0.962998175 SOL) |
 
 `solana program deploy` in CLI 4.1.2 creates the buffer with the program-data length's rent, 836990875 lamports. That deposit becomes the program-data account when the deploy transaction lands. The buffer account's own rent-exempt minimum is 836970275 lamports, and the CLI's deposit already covers it. The final transaction also creates the 36-byte program account (422300 lamports) and pays the fees.
 
-Exact balance required = program-data rent + program account rent + fees = **0.839043175 SOL** (839043175 lamports).
+The workflow passes `--with-compute-unit-price 50000` (micro-lamports per compute unit). CLI 4.1.2 then puts `SetComputeUnitPrice` and `SetComputeUnitLimit(1400000)` on the create, each write, and the deploy. `1400000` is the max compute-unit limit. The payer check calls `getFeeForMessage` before it simulates, so it prices each of those 341 messages at `ceil(50000 * 1400000 / 1000000) = 70000` lamports of priority, on top of the signature fee. Simulation later lowers the limit to the units the message uses, and the landed priority fee is smaller. The balance still has to cover the payer-check price. That gap is larger than the 422300 lamport program account, which the payer check does not add.
 
-Recommended balance adds 0.1 SOL (100000000 lamports) for a resigned transaction and a short retry. Fund the deployer with **0.939043175 SOL** (939043175 lamports).
+Those two compute-budget instructions, and the compute-budget program id, grow the empty write transaction from 219 bytes to 271. The chunk size is `1232 - 271 - 1 = 960` bytes of ELF. Without the compute-budget instructions the chunk is 1012. 324872 bytes take 339 writes. Signatures are 343: create 2, each write 1, deploy 2. Base fees are `343 * 5000 = 1715000`. Priority fees are `341 * 70000 = 23870000`. Fees are 25585000 lamports.
+
+Exact balance required = program-data rent + program account rent + fees = **0.862998175 SOL** (862998175 lamports).
+
+Recommended balance adds 0.1 SOL (100000000 lamports) for a resigned transaction and a short retry. That margin covers another pass of these fees. A retry reuses the same buffer, which is already funded. Fund the deployer with **0.962998175 SOL** (962998175 lamports).
 
 Signature layout when the deployer is the fee payer and the upgrade authority:
 
-- create the buffer: deployer and the ephemeral buffer keypair (2)
+- create the buffer: deployer and the buffer keypair (2)
 - each write: deployer (1)
 - deploy: deployer and the program keypair (2)
 
-The workflow calls `solana program deploy` with `--program-id target/deploy/slb_bond-keypair.json` and no compute-unit price. On the runner that file is the `DEVNET_PROGRAM_KEYPAIR` secret, and the job checks its pubkey is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` before the build. `anchor deploy` reads the same file, so it would land at that program id, with the provider wallet set to the deployer secret. Anchor 1.2.2's deployer also adds a compute-budget instruction on every write, and the deprecated `anchor deploy` alias cannot pass `--use-rpc`. Either change moves this figure, so the job stays on `solana program deploy` and passes `--use-rpc` so the runner does not have to reach a TPU. The cleanup step deletes the keypair.
+The workflow calls `solana program deploy` with `--program-id target/deploy/slb_bond-keypair.json`. On the runner that file is the `DEVNET_PROGRAM_KEYPAIR` secret, and the job checks its pubkey is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` before the build. The same command passes `--buffer` set to a keypair the job creates with `solana-keygen new --no-bip39-passphrase --silent`, so the CLI does not print a recovery seed. The buffer pubkey is saved before Deploy. Up to three attempts reuse that file. A failed attempt leaves the buffer in place, and the next attempt writes only the chunks that are still empty. If the deploy fails or the job is cancelled, the next step closes the buffer and sends the lamports to the deployer. That step uses the saved pubkey and the deployer keypair. The cleanup step then deletes the buffer file along with the two secret keypairs.
 
-The workflow prints the deployer balance and stops before the build when the balance is below 839043175 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
+`--use-rpc` stays. The runner does not reach a leader TPU, and the optional `DEVNET_RPC_URL` repository secret is an RPC URL. When that secret is unset, the URL is `https://api.devnet.solana.com`. The log names which one is in use and does not print the secret.
+
+`--max-sign-attempts` is 20. The default is 5, and each blockhash lasts about 60 seconds, so the default stops after about five minutes with `Max retries exceeded`. Twenty attempts are about 20 minutes. The Deploy step runs at most three of those and has its own limit of 70 minutes. The job limit is 120 minutes, which leaves install, the build, and the buffer close. The attempt cap resends the same messages. It does not change the signature count or `REQUIRED_LAMPORTS`.
+
+`anchor deploy` reads the same program keypair, so it would land at that program id, with the provider wallet set to the deployer secret. Anchor 1.2.2 picks a priority fee from recent cluster fees, and the deprecated `anchor deploy` alias cannot pass `--use-rpc`. Either change moves this figure, so the job stays on `solana program deploy`.
+
+The workflow prints the deployer balance and stops before the build when the balance is below 862998175 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
 
 A later run upgrades the same program id. The balance check still requires the first-deploy figure above.
 
@@ -60,7 +73,7 @@ Each file is a JSON array of 64 bytes, with an empty passphrase. GitHub: Setting
 
 ## Fund and run
 
-Send at least 0.939043175 SOL to `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` on devnet. The exact minimum the workflow accepts is 0.839043175 SOL.
+Send at least 0.962998175 SOL to `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` on devnet. The exact minimum the workflow accepts is 0.862998175 SOL. Optional: add a repository secret named `DEVNET_RPC_URL` if the public devnet RPC is dropping writes. Leave it unset to use `https://api.devnet.solana.com`.
 
 Then Actions → deploy-devnet → Run workflow. The log prints, in order:
 

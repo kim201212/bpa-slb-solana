@@ -44,8 +44,11 @@ class RentFormulaTest(unittest.TestCase):
     def test_empty_elf_charges_four_signatures_and_no_writes(self) -> None:
         cost = rent.cost_for_elf(0)
         self.assertEqual(cost.write_transactions, 0)
+        self.assertEqual(cost.transactions, 2)
         self.assertEqual(cost.signatures, 4)
-        self.assertEqual(cost.fee_lamports, 20_000)
+        self.assertEqual(cost.base_fee_lamports, 20_000)
+        self.assertEqual(cost.priority_fee_lamports, 140_000)
+        self.assertEqual(cost.fee_lamports, 160_000)
         self.assertEqual(
             cost.exact_lamports,
             cost.program_data_rent_lamports
@@ -55,11 +58,17 @@ class RentFormulaTest(unittest.TestCase):
         self.assertEqual(cost.recommended_lamports, cost.exact_lamports + 100_000_000)
 
     def test_chunk_boundary_adds_one_write(self) -> None:
-        under = rent.cost_for_elf(1012)
-        over = rent.cost_for_elf(1013)
+        self.assertEqual(rent.WRITE_CHUNK_SIZE, 960)
+        self.assertEqual(rent.priority_fee_per_transaction(), 70_000)
+        under = rent.cost_for_elf(rent.WRITE_CHUNK_SIZE)
+        over = rent.cost_for_elf(rent.WRITE_CHUNK_SIZE + 1)
         self.assertEqual(under.write_transactions, 1)
         self.assertEqual(over.write_transactions, 2)
-        self.assertEqual(over.fee_lamports - under.fee_lamports, 5_000)
+        self.assertEqual(over.base_fee_lamports - under.base_fee_lamports, 5_000)
+        self.assertEqual(
+            over.priority_fee_lamports - under.priority_fee_lamports, 70_000
+        )
+        self.assertEqual(over.fee_lamports - under.fee_lamports, 75_000)
 
     def test_exact_balance_does_not_add_buffer_rent_twice(self) -> None:
         cost = rent.cost_for_elf(200_000)
@@ -129,7 +138,41 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("target/deploy/slb_bond-keypair.json", self.text)
         self.assertNotIn("echo \"$DEVNET_", self.text)
         self.assertNotIn("echo ${{ secrets", self.text)
-        self.assertNotIn("solana-keygen new", self.text)
+        self.assertNotIn("echo \"$RPC_URL\"", self.text)
+        self.assertNotIn("echo \"$DEVNET_RPC_URL\"", self.text)
+        self.assertEqual(self.text.count("solana-keygen new"), 1)
+        self.assertIn(
+            "solana-keygen new --no-bip39-passphrase --silent -o",
+            self.text,
+        )
+        self.assertIn("secrets.DEVNET_RPC_URL", self.text)
+        self.assertIn("https://api.devnet.solana.com", self.text)
+        self.assertIn("--with-compute-unit-price 50000", self.text)
+        self.assertIn("--max-sign-attempts 20", self.text)
+        self.assertNotIn("--max-sign-attempts 100", self.text)
+        self.assertIn("--buffer", self.text)
+        self.assertIn("--use-rpc", self.text)
+        self.assertIn("for attempt in 1 2 3", self.text)
+        self.assertIn("timeout-minutes: 120", self.text)
+        self.assertIn("timeout-minutes: 70", self.text)
+        self.assertIn("if: failure() || cancelled()", self.text)
+        self.assertNotIn("if: failure()\n", self.text)
+        self.assertIn("BUFFER_PUBKEY=", self.text)
+        self.assertIn("solana program close", self.text)
+        self.assertIn("--recipient", self.text)
+        self.assertIn('rm -f "$RUNNER_TEMP/deployer.json"', self.text)
+        self.assertIn('"$RUNNER_TEMP/buffer.json"', self.text)
+        created = self.text.index("Create the buffer keypair")
+        deploy = self.text.index("name: Deploy")
+        close = self.text.index("Close the leftover buffer")
+        cleanup = self.text.index("Remove keypair files")
+        self.assertLess(created, deploy)
+        self.assertLess(deploy, close)
+        self.assertLess(close, cleanup)
+        close_step = self.text[close:cleanup]
+        self.assertIn("BUFFER_PUBKEY", close_step)
+        self.assertIn("deployer.json", close_step)
+        self.assertNotIn("buffer.json", close_step)
 
     def test_prints_balance_before_the_explorer_link(self) -> None:
         balance = self.text.index("Deployer balance:")
