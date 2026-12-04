@@ -288,7 +288,7 @@ The page stays on 525 bp.
 
 ## Rehearsal: one command, both outcomes
 
-Run this the morning of the demo, or any time the stage validator is not on that port. It boots its own validator, deploys, runs the met path and the miss path, prints one `demo:` line per step, and then stops the validator. It does not click the page, and it does not submit a late report.
+Run this the morning of the demo, or any time the stage validator is not on that port. It boots its own validator, deploys, runs the met path and the miss path, prints one `demo:` line per step, and then stops the validator. It does not click the page, and it does not submit a late report. The two submit lines are `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json`. The verifier takes them as `busan-port-bunkering-supply/v1`. The files omit `clean_fuels`, so the provisional default applies: ammonia, biofuel, hydrogen, methanol; LNG is excluded.
 
 Full slot, the 150-second period and 60-second report window from the plan. Wall clock is about eight minutes, almost all of it the two deadline waits (210 seconds each):
 
@@ -314,11 +314,11 @@ demo: initialized bond <bond> target_scaled=5000000 rate=500 period_secs=150 rep
 demo: allowlisted investor <investor>
 demo: minted 1000 units to <investor>; amount=1000 thawed
 demo: outsider <outsider> cannot receive (AccountNotInitialized); frozen=true amount=0
-demo: submitted fixtures/dcs/container-met.json attained=3114000 rating=A
+demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A
 demo: clock <unix> passed period 0 deadline <unix>
 demo: cranked period 0 outcome=Met current_rate_bps=500 mint_current_rate=500
 demo: opened period 1 deadline=<unix> target_scaled=5000000
-demo: submitted fixtures/dcs/container-miss-period-1.json attained=6228000 rating=E
+demo: submitted fixtures/bunkering/share-miss-period-1.json attained=6228000 rating=E
 demo: clock <unix> passed period 1 deadline <unix>
 demo: cranked period 1 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
 demo: ok

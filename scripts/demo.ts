@@ -2,8 +2,10 @@
 //
 // Starts a clean Solana CLI 4.1.2 solana-test-validator, deploys the built
 // program, and drives initialize / allowlist / mint with the Anchor client.
-// The met and miss reports go through the verifier CLI. Both cranks go
-// through the keeper CLI. No new instruction or account.
+// The met and miss reports go through the verifier CLI as
+// busan-port-bunkering-supply/v1. The fixtures omit clean_fuels, so sign uses
+// the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded).
+// Both cranks go through the keeper CLI. No new instruction or account.
 
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import * as fs from "fs";
@@ -25,9 +27,10 @@ import {
   SYSVAR_CLOCK_PUBKEY,
   SystemProgram,
 } from "@solana/web3.js";
-import { DEMO_SALT_HEX } from "../services/verifier/src/commitment";
+import { commitDocument, DEMO_SALT_HEX, parseSalt } from "../services/verifier/src/commitment";
 import { loadKeypair } from "../services/verifier/src/keypair";
 import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../services/verifier/src/message";
+import { BUNKERING_SCHEMA } from "../services/verifier/src/voyage";
 
 const ROOT = path.resolve(__dirname, "..");
 const PROGRAM_ID = new PublicKey("6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5");
@@ -47,8 +50,8 @@ const DEFAULT_REPORT_WINDOW_SECS = 60;
 const DEFAULT_RPC_PORT = 8899;
 const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
 const VERIFIER_KEYPAIR = "fixtures/keys/verifier.json";
-const MET_FIXTURE = "fixtures/dcs/container-met.json";
-const MISS_FIXTURE = "fixtures/dcs/container-miss-period-1.json";
+const MET_FIXTURE = "fixtures/bunkering/share-met.json";
+const MISS_FIXTURE = "fixtures/bunkering/share-miss-period-1.json";
 const PROGRAM_SO = "target/deploy/slb_bond.so";
 const PROGRAM_KEYPAIR = "target/deploy/slb_bond-keypair.json";
 const IDL_PATH = "target/idl/slb_bond.json";
@@ -613,7 +616,23 @@ function runCli(script: string, args: string[], session: Session): { stdout: str
   return { stdout, stderr };
 }
 
+function loadDemoSupply(fixture: string): Record<string, unknown> {
+  const document = JSON.parse(fs.readFileSync(path.join(ROOT, fixture), "utf8")) as Record<string, unknown>;
+  if (document.schema !== BUNKERING_SCHEMA) {
+    throw new DemoFailure(`${fixture} schema is not ${BUNKERING_SCHEMA}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(document, "clean_fuels")) {
+    throw new DemoFailure(
+      `${fixture} sets clean_fuels; the demo omits it so the provisional default applies ` +
+        "(ammonia, biofuel, hydrogen, methanol; LNG excluded)",
+    );
+  }
+  return document;
+}
+
 function submitReport(session: Session, fixture: string, rating: string, attained: number): void {
+  const document = loadDemoSupply(fixture);
+  const expectedCommitment = commitDocument(document, parseSalt(DEMO_SALT_HEX)).commitment.toString("hex");
   const sent = runCli(
     "services/verifier/src/cli.ts",
     [
@@ -641,6 +660,12 @@ function submitReport(session: Session, fixture: string, rating: string, attaine
   if (line === null || Number(line[1]) !== attained) {
     throw new DemoFailure(
       `verifier reported attained ${line?.[1] ?? "none"}, expected ${attained}\n${sent.stdout}`,
+    );
+  }
+  const commitmentLine = sent.stdout.match(/on_time_commitment: ([0-9a-f]{64})/);
+  if (commitmentLine === null || commitmentLine[1] !== expectedCommitment) {
+    throw new DemoFailure(
+      `verifier reported commitment ${commitmentLine?.[1] ?? "none"}, expected ${expectedCommitment}\n${sent.stdout}`,
     );
   }
   log(`submitted ${fixture} attained=${attained} rating=${rating}`);
