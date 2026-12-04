@@ -184,6 +184,56 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
     assert.equal(await mintRate(opened.mint), STEPPED_RATE_BPS);
   });
 
+  it("reports the late slot when the deadline has passed, with and without an on-time report", async () => {
+    const args = (bond: PublicKey) => [
+      "submit",
+      "--fixture",
+      "fixtures/dcs/container-met.json",
+      "--salt",
+      DEMO_SALT,
+      "--rating",
+      "A",
+      "--bond",
+      bond.toBase58(),
+    ];
+
+    // Same report on time, then again after the deadline. ed25519 is
+    // deterministic, so both slots end up with the same signature.
+    const opened = await openBond(123, "soon");
+    const onTime = runVerifier(args(opened.bond));
+    assert.equal(onTime.status, 0, `${onTime.stderr}\n${onTime.stdout}`);
+    assert.match(onTime.stdout, /on_time_attained_scaled: \d+/);
+    assert.notMatch(onTime.stdout, /late_/);
+    const before = await program.account.kpiReport.fetch(opened.kpi);
+    assert.equal(before.latePresent, false);
+
+    await waitUntilClockAfter(opened.deadline);
+    const late = runVerifier(args(opened.bond));
+    assert.equal(late.status, 0, `${late.stderr}\n${late.stdout}`);
+    assert.match(late.stdout, /transaction: /);
+    assert.match(late.stdout, /late_attained_scaled: \d+/);
+    assert.match(late.stdout, /late_commitment: [0-9a-f]{64}/);
+    assert.notMatch(late.stdout, /on_time_/);
+    assert.match(late.stderr, /late slot/);
+    const after = await program.account.kpiReport.fetch(opened.kpi);
+    assert.equal(after.latePresent, true);
+    assert.ok(after.lateAttainedScaled.eq(new anchor.BN(MET_ATTAINED_SCALED)));
+    assert.equal(after.onTimeRevision, before.onTimeRevision);
+    assert.deepEqual(Buffer.from(after.onTimeSignature), Buffer.from(before.onTimeSignature));
+    assert.deepEqual(Buffer.from(after.lateSignature), Buffer.from(after.onTimeSignature));
+
+    // No on-time report at all: the late write still succeeds and is named.
+    const empty = await openBond(124, "soon");
+    await waitUntilClockAfter(empty.deadline);
+    const onlyLate = runVerifier(args(empty.bond));
+    assert.equal(onlyLate.status, 0, `${onlyLate.stderr}\n${onlyLate.stdout}`);
+    assert.match(onlyLate.stdout, /late_attained_scaled: \d+/);
+    assert.notMatch(onlyLate.stdout, /on_time_/);
+    const report = await program.account.kpiReport.fetch(empty.kpi);
+    assert.equal(report.onTimePresent, false);
+    assert.equal(report.latePresent, true);
+  });
+
   interface Opened {
     bondId: number;
     bond: PublicKey;
