@@ -1,20 +1,33 @@
 import { canonicalJson } from "../../services/verifier/src/canonical";
+import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
 
 /** Demo salt: 32 bytes of 0xA5. The hash appends these raw bytes, not the hex text. */
 const DEMO_SALT = new Uint8Array(32).fill(0xa5);
 
-/**
- * SHA-256 of the canonical `fixtures/auditor/matching.json` bytes
- * concatenated with 32 bytes of 0xA5. That file is the disclosed met
- * document (`fixtures/bunkering/share-met.json`).
- */
-const AUDITOR_MET_COMMITMENT = Buffer.from(
-  "3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996",
-  "hex",
-);
-
 interface SubtleDigest {
   digest(algorithm: string, data: BufferSource): Promise<ArrayBuffer>;
+}
+
+/**
+ * Bunkering met document (`fixtures/bunkering/share-met.json`, the same
+ * bytes as `fixtures/auditor/matching.json`) with `period_index` set to the
+ * open on-chain period. Supplies stay VLSFO 2000 t, LNG 1114 t, and
+ * methanol 96886 t. Period 0 commits `3d237e9d…d996`.
+ */
+export function metVoyage(periodIndex: number): Record<string, unknown> {
+  return {
+    example_data: true,
+    imo: 1234567,
+    period_index: periodIndex,
+    port: "Busan",
+    schema: "busan-port-bunkering-supply/v1",
+    supplies: [
+      { fuel_type: "VLSFO", tonnes: "2000" },
+      { fuel_type: "LNG", tonnes: "1114" },
+      { fuel_type: "methanol", tonnes: "96886" },
+    ],
+    vessel_name: "BUSAN DEMO",
+  };
 }
 
 /**
@@ -38,32 +51,59 @@ export function missVoyage(periodIndex: number): Record<string, unknown> {
   };
 }
 
-/** SHA-256 of the canonical bunkering miss document for this period, then the demo salt. */
-export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint8Array> {
-  const canonical = canonicalJson(missVoyage(periodIndex));
-  const body = new TextEncoder().encode(canonical);
-  const payload = new Uint8Array(body.length + DEMO_SALT.length);
-  payload.set(body, 0);
-  payload.set(DEMO_SALT, body.length);
-  const digest = await subtleDigest().digest("SHA-256", payload);
-  return new Uint8Array(digest);
+/** The document a demo button commits for this period. */
+export function demoDocument(
+  kind: "met" | "miss",
+  periodIndex: number,
+): Record<string, unknown> {
+  return kind === "met" ? metVoyage(periodIndex) : missVoyage(periodIndex);
 }
 
 /**
- * Met stays the disclosed period-0 bunkering document (Submit met sends it
- * on period 0 and again into the late slot). Submit miss hashes
- * `fixtures/bunkering/share-miss.json` at the period the bond is actually on,
- * so the 97-byte message's period_index and commitment preimage name the
- * same period. Period 1 commits `652f9e93…fec3`.
+ * The demo document whose commitment is `onChainHex` on this period: the met
+ * one or the miss one, hashed with the demo salt by the verifier's
+ * `commitDocument`. `null` when the commitment is neither.
+ */
+export function disclosedDocumentFor(
+  periodIndex: number,
+  onChainHex: string,
+): Record<string, unknown> | null {
+  const salt = parseSalt(DEMO_SALT_HEX);
+  for (const kind of ["met", "miss"] as const) {
+    const document = demoDocument(kind, periodIndex);
+    if (commitDocument(document, salt).commitment.toString("hex") === onChainHex.toLowerCase()) {
+      return document;
+    }
+  }
+  return null;
+}
+
+/** SHA-256 of the canonical bunkering miss document for this period, then the demo salt. */
+export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint8Array> {
+  return commitmentFor(missVoyage(periodIndex));
+}
+
+/**
+ * Both buttons hash their document at the period the bond is actually on,
+ * so the 97-byte message's period_index and the commitment preimage name
+ * the same period. `services/verifier` does the same with `--period`.
+ * Met on period 0 commits `3d237e9d…d996`. Miss on period 1 commits
+ * `652f9e93…fec3`.
  */
 export async function demoDataCommitment(
   kind: "met" | "miss",
   periodIndex: number,
 ): Promise<Uint8Array> {
-  if (kind === "met") {
-    return AUDITOR_MET_COMMITMENT;
-  }
-  return missCommitmentForPeriod(periodIndex);
+  return commitmentFor(demoDocument(kind, periodIndex));
+}
+
+async function commitmentFor(document: Record<string, unknown>): Promise<Uint8Array> {
+  const body = new TextEncoder().encode(canonicalJson(document));
+  const payload = new Uint8Array(body.length + DEMO_SALT.length);
+  payload.set(body, 0);
+  payload.set(DEMO_SALT, body.length);
+  const digest = await subtleDigest().digest("SHA-256", payload);
+  return new Uint8Array(digest);
 }
 
 function subtleDigest(): SubtleDigest {

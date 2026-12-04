@@ -3,6 +3,8 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   demoDataCommitment,
+  disclosedDocumentFor,
+  metVoyage,
   missCommitmentForPeriod,
   missVoyage,
 } from "../frontend/src/periodCommitment";
@@ -41,6 +43,35 @@ describe("demo miss commitment", () => {
     ) as unknown;
     const met = commitDocument(matching, parseSalt(DEMO_SALT));
     assert.equal(Buffer.from(await demoDataCommitment("met", 0)).toString("hex"), met.commitment.toString("hex"));
+  });
+
+  it("hashes the met document for the requested period, as the verifier does with --period", async () => {
+    const metFile = fs
+      .readFileSync(path.join(ROOT, "fixtures/bunkering/share-met.json"), "utf8")
+      .trim();
+    assert.equal(canonicalJson(metVoyage(0)), metFile);
+    const period0 = Buffer.from(await demoDataCommitment("met", 0)).toString("hex");
+    assert.equal(period0, commitDocument(JSON.parse(metFile) as unknown, parseSalt(DEMO_SALT)).commitment.toString("hex"));
+
+    // Period 1: the preimage names period 1, so the commitment is not the period-0 one.
+    const shifted = { ...(JSON.parse(metFile) as Record<string, unknown>), period_index: 1 };
+    const expected = commitDocument(shifted, parseSalt(DEMO_SALT)).commitment.toString("hex");
+    const period1 = Buffer.from(await demoDataCommitment("met", 1)).toString("hex");
+    assert.equal(period1, expected);
+    assert.notEqual(period1, period0);
+  });
+
+  it("finds the disclosed document for the commitment a period holds", async () => {
+    for (const period of [0, 1, 2]) {
+      const metHex = Buffer.from(await demoDataCommitment("met", period)).toString("hex");
+      const missHex = Buffer.from(await demoDataCommitment("miss", period)).toString("hex");
+      assert.deepEqual(disclosedDocumentFor(period, metHex), metVoyage(period));
+      assert.deepEqual(disclosedDocumentFor(period, missHex), missVoyage(period));
+    }
+    // A period-0 commitment is not a period-1 document, and an unknown hash is nothing.
+    const period0Met = Buffer.from(await demoDataCommitment("met", 0)).toString("hex");
+    assert.isNull(disclosedDocumentFor(1, period0Met));
+    assert.isNull(disclosedDocumentFor(0, "00".repeat(32)));
   });
 
   it("signs the miss button with the current on-chain period", () => {

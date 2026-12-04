@@ -227,6 +227,8 @@ Expected:
 
 The auditor panel follows the current period. A check now, with no report on period 1, says the period has no commitment to compare. The match in step 6 is the one the room already saw.
 
+After step 9, **Matching fixture** loads the miss document for period 1 (`fixtures/bunkering/share-miss-period-1.json`), and **Check commitment** shows `match` against `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`. The button picks the met or the miss document whose commitment the current period holds. With no report it loads the period-0 met fixture.
+
 ## 9. Miss path, submit (0:10)
 
 Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This commits `fixtures/bunkering/share-miss.json` with `period_index` 1 (the same lines as `fixtures/bunkering/share-miss-period-1.json`): Busan bunkering supply, VLSFO 4000 t, LNG 2228 t, methanol 93772 t. With `clean_fuels` omitted, the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 6.228% (`6228000`). The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
@@ -254,7 +256,7 @@ Expected:
 
 ## 11. Late report (optional, 0:40)
 
-The deadline on period 1 is already past. Click **Submit met** once more. The program stores that signature in the late slot and leaves the on-time slot and the coupon alone.
+The deadline on period 1 is already past. Click **Submit met** once more. The program stores that signature in the late slot and leaves the on-time slot and the coupon alone. The late commitment is the met document with `period_index` 1, so it is not the period-0 hash `3d237e9d…d996`.
 
 Expected:
 

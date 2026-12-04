@@ -8,6 +8,7 @@ import {
   commitDocument,
   parseSalt,
 } from "../../services/verifier/src/commitment";
+import { disclosedDocumentFor } from "./periodCommitment";
 
 const MATCHING_TEXT = canonicalJson(matchingFixture);
 const TAMPERED_TEXT = canonicalJson(tamperedFixture);
@@ -17,10 +18,25 @@ type Verdict =
   | { kind: "absent"; recomputed: string }
   | { kind: "error"; message: string };
 
+/**
+ * Text the Matching fixture button loads: the disclosed demo document for the
+ * report this period holds. With no report, or a commitment that is not a
+ * demo document, it is the period-0 met fixture.
+ */
+function matchingTextFor(periodIndex: number | null, onChainHex: string | null): string {
+  if (periodIndex === null || onChainHex === null) {
+    return MATCHING_TEXT;
+  }
+  const document = disclosedDocumentFor(periodIndex, onChainHex);
+  return document === null ? MATCHING_TEXT : canonicalJson(document);
+}
+
 export function AuditorPanel({
+  periodIndex,
   onTimeHex,
   lateHex,
 }: {
+  periodIndex: number | null;
   onTimeHex: string | null;
   lateHex: string | null;
 }) {
@@ -99,7 +115,7 @@ export function AuditorPanel({
         <button
           type="button"
           onClick={() => {
-            setKpiText(MATCHING_TEXT);
+            setKpiText(matchingTextFor(periodIndex, onChainHex));
             setVerdict(null);
           }}
         >
