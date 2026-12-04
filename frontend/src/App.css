@@ -455,6 +455,23 @@ code {
   font-size: var(--text-sm);
 }
 
+.kpi-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.example-note {
+  margin: 0 0 var(--space-2xs);
+  color: var(--color-on-navy-2);
+  /* 14px stays in the open band above Time left. 16px drops the wallets below 1080. */
+  font-size: 14px;
+  line-height: 1.35;
+  padding-left: 10px;
+  border-left: 2px solid var(--color-brass);
+}
+
 .restrict {
   margin-top: auto;
   padding-top: 20px;
