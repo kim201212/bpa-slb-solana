@@ -351,6 +351,9 @@ describe("bunkering supply CLI", () => {
       assert.include(doc, "--clean-fuels");
       assert.include(doc, "ammonia, biofuel, hydrogen, methanol");
       assert.include(doc, "LNG");
+      assert.include(doc, "provisional pending the team's LNG definition");
+      assert.include(doc, "file's `clean_fuels` or with `--clean-fuels`");
+      assert.include(doc, "does not take the flag");
       assert.match(doc, /half away from zero/);
       assert.include(doc, "fixtures/bunkering/busan-supply.example.json");
       assert.match(doc, /example data/i);

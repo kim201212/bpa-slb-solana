@@ -11,9 +11,10 @@ export const ATTAINED_SCALE = 1_000_000;
 
 /**
  * Clean set used when a bunkering document omits `clean_fuels`.
- * LNG is a known fuel type and is not in this list. Whether LNG counts as
- * clean is an open team decision: replace the set with `--clean-fuels` or
- * a `clean_fuels` field. The share formula does not special-case LNG.
+ * LNG is a known fuel type and is not in this list. The default is
+ * provisional pending the team's LNG definition. Change the set with the
+ * file's `clean_fuels` or with `--clean-fuels`. The share formula does not
+ * special-case LNG.
  * Names are canonical and lexicographic.
  */
 export const DEFAULT_CLEAN_FUELS = ["ammonia", "biofuel", "hydrogen", "methanol"];

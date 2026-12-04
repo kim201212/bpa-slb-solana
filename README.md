@@ -49,7 +49,7 @@ Labeled as fakes.
 
 The example file `fixtures/bunkering/busan-supply.example.json` is example data. Under the default clean set it is 95% non-clean, so `sign` writes `95000000`.
 
-Default clean fuels, when the file omits `clean_fuels`: `ammonia, biofuel, hydrogen, methanol`. LNG is a known fuel and is not in that list. The share formula does not special-case LNG. `--clean-fuels` replaces the whole set (it does not add one name). `commit` ignores that flag and hashes the file. `sign` and `submit` copy the canonical names, sorted, into the hashed document and leave the file on disk as it is. Without the flag, `sign` hashes the same bytes as `commit`.
+Default clean fuels, when the file omits `clean_fuels`: `ammonia, biofuel, hydrogen, methanol`. LNG is a known fuel and is not in that list. That default is provisional pending the team's LNG definition. Change it with the file's `clean_fuels` or with `--clean-fuels`. The share formula does not special-case LNG. `--clean-fuels` replaces the whole set (it does not add one name). `commit` does not take the flag and hashes the file as stored. `sign` and `submit` copy the canonical names, sorted, into the hashed document and leave the file on disk as it is. Without the flag, `sign` hashes the same bytes as `commit`.
 
 ```bash
 npm run verifier -- commit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars>
