@@ -100,6 +100,9 @@ export function App() {
   return (
     <main className="screen" aria-busy={busy}>
       <section className="stage" aria-label="Bond summary">
+        <p className="context-strip" lang="ko">
+          부산항 → 북극항로 출발항 · 청정연료 공급 비중 KPI
+        </p>
         <header className="brand">
           <p className="wordmark">
             Busan Port Authority <span lang="ko">부산항만공사</span>
@@ -108,7 +111,7 @@ export function App() {
         </header>
 
         <div className="title">
-          <h1 lang="ko">부산항 벙커링 지속가능연계채권</h1>
+          <h1>BPA 친환경 북극항로 연계 SLB</h1>
           <p className="deck">Sustainability-linked bond, Token-2022 on Solana</p>
           <p className="clause" lang="ko">
             비청정 연료 비중이 목표(%) 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가
@@ -123,7 +126,7 @@ export function App() {
               verifier signs the figure.
             </p>
             <p className="empty-lead">No demo bond on this validator yet.</p>
-            <p className="clock-sysvar">{clockPastDeadline}</p>
+            <p className="mono-caption">{clockPastDeadline}</p>
           </>
         ) : (
           <>
@@ -135,7 +138,7 @@ export function App() {
               </p>
               <p className="note">{rateNote(view)}</p>
               <p className="fine">Display rate only; coupon is paid separately.</p>
-              <p className="fine">
+              <p className="mono-caption">
                 Bond.current_rate_bps {view.currentRateBps} · mint current_rate {view.mintRate}
                 {view.steppedUp ? " · stepped_up" : ""}
               </p>
@@ -164,7 +167,7 @@ export function App() {
               </div>
               <ClockRemaining remaining={remaining} />
             </div>
-            <p className="clock-sysvar">{clockPastDeadline}</p>
+            <p className="mono-caption">{clockPastDeadline}</p>
           </>
         )}
 
@@ -289,31 +292,41 @@ export function App() {
         ) : null}
 
         {view !== null ? (
-          <div className="facts">
-            <p>
-              <span>Deadline</span> {formatUnix(view.reportDeadline)} (unix {view.reportDeadline})
-            </p>
-            <p>
-              <span>Supply ID</span> {view.vesselImo}
-            </p>
-            <p>
-              <span>Bond</span> <code title={view.bond}>{shortenKey(view.bond)}</code>
-            </p>
-            <p className="hint">
-              Supply ID is the account field <code>vessel_imo</code>, a numeric ID. Target and attained
-              are percent.
-            </p>
+          <div>
+            <div className="facts facts-compact">
+              <p>
+                <span>Deadline</span> {formatUnix(view.reportDeadline)} (unix {view.reportDeadline})
+              </p>
+              <p>
+                <span>Supply ID</span> {view.vesselImo}
+              </p>
+              <p>
+                <span>Bond</span> <code title={view.bond}>{shortenKey(view.bond)}</code>
+              </p>
+            </div>
+            <details className="disclosure">
+              <summary>Supply ID field</summary>
+              <p className="hint">
+                Supply ID is the account field <code>vessel_imo</code>, a numeric ID. Target and attained
+                are percent.
+              </p>
+            </details>
           </div>
         ) : null}
 
         <BondTimeline />
 
         {view !== null ? (
-          <section className="reports">
-            <h2>On-time report</h2>
-            {view.onTime === null ? <p>None</p> : <ReportLine slot={view.onTime} />}
-            <h2>Late report</h2>
-            {view.late === null ? <p>None</p> : <ReportLine slot={view.late} />}
+          <section className="reports" aria-label="Reports">
+            <h2>Reports</h2>
+            <p className="report-line">
+              <span data-report="on-time">
+                <span className="k">On-time</span> {view.onTime === null ? "None" : <ReportText slot={view.onTime} />}
+              </span>
+              <span data-report="late">
+                <span className="k">Late</span> {view.late === null ? "None" : <ReportText slot={view.late} />}
+              </span>
+            </p>
           </section>
         ) : null}
 
@@ -402,16 +415,16 @@ function ClockRemaining({ remaining }: { remaining: number | null }) {
   );
 }
 
-function ReportLine({
+function ReportText({
   slot,
 }: {
   slot: { attainedLabel: string; verifier: string; submittedAt: number };
 }) {
   return (
-    <p>
+    <>
       {slot.attainedLabel}, external verifier <code title={slot.verifier}>{shortenKey(slot.verifier)}</code>,{" "}
       {formatUnix(slot.submittedAt)}
-    </p>
+    </>
   );
 }
 

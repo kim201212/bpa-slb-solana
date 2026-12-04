@@ -65,18 +65,10 @@ export function BondTimeline() {
       {bonds !== null && bonds.length === 0 ? <p>No bond accounts on this validator.</p> : null}
       {bonds?.map((bond) => (
         <article key={bond.address} className="timeline-bond" data-testid="timeline-bond">
-          <div className="facts">
-            <p>
-              <span>Supply ID</span> {bond.vesselImo}
-            </p>
-            <p>
-              <span>Bond</span> <code title={bond.address}>{shortenKey(bond.address)}</code>
-            </p>
-            <p>
-              <span>Coupon</span> base {bond.baseRateBps} bp · step {bond.stepUpBps} bp · current{" "}
-              {bond.currentRateBps} bp{bond.steppedUp ? " · stepped_up" : ""}
-            </p>
-          </div>
+          <p className="timeline-coupon-line">
+            base {bond.baseRateBps} bp · step {bond.stepUpBps} bp · current {bond.currentRateBps} bp
+            {bond.steppedUp ? " · stepped_up" : ""}
+          </p>
           {bond.ratesDiffer ? (
             <p className="error" role="alert">
               Bond current_rate_bps {bond.currentRateBps} does not match the period records (
@@ -135,7 +127,8 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
           {period.missing ? (
             <p>Period account missing.</p>
           ) : (
-            <>
+            <details className="timeline-record disclosure" data-testid="timeline-record">
+              <summary>Coupon record</summary>
               <p data-testid="timeline-cii">
                 <span className="timeline-k">Target</span> {share(period.targetScaled)}
                 {" · "}
@@ -154,8 +147,7 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
                 <span className="timeline-k">after</span> {bps(period.rateAfterBps)}
               </p>
               {period.record === null ? null : (
-                <details className="timeline-record disclosure" data-testid="timeline-record">
-                  <summary>Coupon record</summary>
+                <>
                   <p>
                     rate_after_bps {period.record.rateAfterBps}
                     {period.record.settled ? "" : " (open, not a coupon)"}
@@ -164,9 +156,9 @@ function PeriodRowView({ period }: { period: PeriodRow }) {
                   <p>on_time_attained_scaled {period.record.onTimeAttainedScaled}</p>
                   <p>on_time_commitment</p>
                   <p>{commitmentText(period.record.commitmentHex)}</p>
-                </details>
+                </>
               )}
-            </>
+            </details>
           )}
         </td>
       </tr>
@@ -214,13 +206,6 @@ function commitmentText(hex: string): string | JSX.Element {
     return "not used in demo";
   }
   return <code className="timeline-hash">{hex}</code>;
-}
-
-function shortenKey(value: string): string {
-  if (value.length <= 8) {
-    return value;
-  }
-  return `${value.slice(0, 4)}...${value.slice(-4)}`;
 }
 
 function crankedAt(seconds: number, settled: boolean): string {

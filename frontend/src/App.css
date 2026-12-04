@@ -134,6 +134,13 @@ code {
   min-height: 100vh;
 }
 
+.context-strip {
+  margin: 0 0 14px;
+  color: var(--color-on-navy-2);
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+
 .brand {
   display: flex;
   align-items: baseline;
@@ -241,12 +248,20 @@ code {
   font-size: var(--text-lg);
 }
 
-.coupon .fine,
-.clock-sysvar {
+.coupon .fine {
   margin-top: var(--space-2xs);
   color: var(--color-on-navy-2);
   font-size: var(--text-sm);
   max-width: 46em;
+}
+
+.mono-caption {
+  margin-top: 6px;
+  max-width: 54em;
+  color: var(--color-on-navy-2);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .coupon details,
@@ -296,7 +311,7 @@ code {
 
 .rail {
   position: relative;
-  height: 112px;
+  height: 136px;
   min-width: 0;
 }
 
@@ -304,7 +319,7 @@ code {
   position: absolute;
   left: 0;
   right: 0;
-  top: 52px;
+  top: 84px;
   height: 2px;
   background: var(--color-rule-navy);
 }
@@ -312,7 +327,7 @@ code {
 .rail .fill {
   position: absolute;
   left: 0;
-  top: 51px;
+  top: 83px;
   height: 4px;
   background: var(--color-met-on-navy);
   transform-origin: left center;
@@ -324,7 +339,7 @@ code {
 
 .rail .tick {
   position: absolute;
-  top: 42px;
+  top: 74px;
   width: 2px;
   height: 22px;
   background: var(--color-on-navy);
@@ -333,7 +348,7 @@ code {
 
 .rail .pin {
   position: absolute;
-  top: 46px;
+  top: 76px;
   width: 16px;
   height: 16px;
   translate: -50% 0;
@@ -363,7 +378,7 @@ code {
 }
 
 .rail .tag-target {
-  top: 70px;
+  top: 104px;
   transform: translateX(-50%);
   text-align: center;
 }
@@ -373,7 +388,8 @@ code {
 }
 
 .rail .tag-att {
-  top: 0;
+  top: auto;
+  bottom: 74px;
   transform: translateX(-50%);
   text-align: center;
 }
@@ -496,17 +512,17 @@ code {
 }
 
 .desk {
-  padding: 28px var(--space-2xl) 96px var(--space-xl);
+  padding: 28px var(--space-2xl) 48px var(--space-xl);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
   min-width: 0;
   background: var(--color-paper);
 }
 
 .desk h2 {
   font-size: var(--text-lg);
-  margin-bottom: var(--space-s);
+  margin-bottom: 10px;
 }
 
 .desk .panel {
@@ -592,9 +608,20 @@ button.next-action:disabled {
   font-size: var(--text-sm);
 }
 
-.facts p.hint {
-  display: block;
-  margin-top: 8px;
+.facts-compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+}
+
+.facts-compact p {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.facts-compact + .disclosure {
+  margin-top: 4px;
 }
 
 .facts span {
@@ -602,15 +629,19 @@ button.next-action:disabled {
 }
 
 .reports h2 {
-  margin-top: var(--space-s);
+  margin-bottom: 8px;
 }
 
-.reports h2:first-child {
-  margin-top: 0;
-}
-
-.reports p {
+.report-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
   font-size: var(--text-sm);
+}
+
+.report-line .k {
+  color: var(--color-ink-2);
 }
 
 .footer-note {
@@ -640,15 +671,16 @@ button.next-action:disabled {
 }
 
 .auditor > p:nth-of-type(2) {
-  margin-top: var(--space-s);
+  margin-top: 8px;
   color: var(--color-ink-2);
   font-size: var(--text-sm);
+  line-height: 1.45;
   max-width: 46em;
 }
 
 .auditor label {
   display: block;
-  margin-top: var(--space-s);
+  margin-top: 12px;
   font-size: var(--text-sm);
   color: var(--color-ink-2);
 }
@@ -668,9 +700,10 @@ button.next-action:disabled {
 }
 
 .auditor textarea {
-  min-height: 5.5rem;
+  min-height: 4rem;
+  height: 4rem;
   resize: vertical;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .auditor input {

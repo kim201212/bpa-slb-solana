@@ -74,9 +74,17 @@
 
 .timeline-more td {
   padding-top: 0;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--color-rule);
   color: var(--color-ink-2);
   font-size: var(--text-sm);
+}
+
+.timeline-coupon-line {
+  margin: 0 0 8px;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .timeline-k {
