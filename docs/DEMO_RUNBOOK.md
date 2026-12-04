@@ -128,7 +128,7 @@ The page shows:
 - `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
 - `Clock sysvar is unread.`
 - `No demo bond on this validator yet.` and the button **Start local demo**. That button has the dark ring. It is the next click. There is no countdown until a period exists.
-- The auditor panel is already on this empty page. It opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
+- The auditor panel is already on this empty page. It opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
 - Bond timeline: `No bond accounts on this validator.`
 
 Read the title here. **Start local demo** is what starts the 40-second clock.
@@ -158,7 +158,7 @@ Expected, within a few seconds:
 
 Click **Submit met** while the clock line says `still at or before` and `Time left` is still counting. This is the next click after step 4, in the same breath. The deadline was stored when **Start local demo** began, which is a few seconds before the figure appeared, so `Time left` already shows less than `0:40`.
 
-This is `fixtures/dcs/container-met.json`: 1,000 t HFO. The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
+This commits `fixtures/auditor/matching.json`: Busan bunkering supply, VLSFO 2000 t, LNG 1114 t, methanol 96886 t. With `clean_fuels` omitted, the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 3.114% (`3114000`). The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
 
 Expected:
 
@@ -175,21 +175,21 @@ Do this while period 0 is still the current period, after **Submit met** and bef
 
 The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits above the `Last signature` line.
 
-The KPI box starts as `fixtures/auditor/matching.json` (the met document, `tonnes` `1000`). Click **Check commitment**.
+The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**.
 
 Expected:
 
 - The word `match`.
-- `on-time on-chain 3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`
-- `recomputed 3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`
+- `on-time on-chain 3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`
+- `recomputed 3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`
 
-Click **Tampered fixture** (`tonnes` `1001`), then **Check commitment** again.
+Click **Tampered fixture** (VLSFO tonnes `2001`), then **Check commitment** again.
 
 Expected:
 
 - The word `mismatch`.
-- The on-chain line stays `3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`.
-- `recomputed 6c0743379001155bb2507424fd5760e437ccea2bd35d8e37b83562aba28576ea`
+- The on-chain line stays `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.
+- `recomputed b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9`
 
 The coupon is still 500. The same two hashes come from the CLI, from the repo root:
 
@@ -210,7 +210,7 @@ Expected:
 - `Bond.current_rate_bps 500 · mint current_rate 500`.
 - Period `0 · Met`.
 - Bond timeline, period 0: outcome `Met`, attained `3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`.
-- Open `Coupon record`: `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`.
+- Open `Coupon record`: `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.
 - **Crank** is disabled again. **Open next period** has the dark ring.
 
 ## 8. Open the next period (0:10)

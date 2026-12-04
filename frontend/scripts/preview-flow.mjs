@@ -286,7 +286,42 @@ try {
     30_000,
   );
   console.log("submit met: on-time 3.114%");
-  await assertSignedCommitment(send, 0, "fixtures/dcs/container-met.json");
+  await assertSignedCommitment(send, 0, "fixtures/auditor/matching.json");
+  await clickButton(send, "Check commitment");
+  await waitFor(
+    send,
+    "auditor match",
+    `document.querySelector("p.match")?.textContent.trim() === "match"`,
+    10_000,
+  );
+  console.log("auditor: matching fixture matches the on-time commitment");
+  await clickButton(send, "Tampered fixture");
+  await clickButton(send, "Check commitment");
+  const mismatchStarted = Date.now();
+  let mismatchText = "";
+  while (Date.now() - mismatchStarted < 10_000) {
+    mismatchText = await bodyText(send);
+    const mismatch = await evaluate(
+      send,
+      `document.querySelector("p.mismatch")?.textContent.trim() === "mismatch"`,
+    );
+    if (mismatch && mismatchText.includes("b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9")) {
+      break;
+    }
+    await delay(200);
+  }
+  if (!mismatchText.includes("b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9")) {
+    throw new Error(`auditor mismatch did not show the tampered hash\n${mismatchText}`);
+  }
+  console.log("auditor: tampered fixture mismatches");
+  await clickButton(send, "Matching fixture");
+  await clickButton(send, "Check commitment");
+  await waitFor(
+    send,
+    "auditor match restored",
+    `document.querySelector("p.match")?.textContent.trim() === "match"`,
+    10_000,
+  );
   await shot(send, "submit_met");
 
   await waitFor(

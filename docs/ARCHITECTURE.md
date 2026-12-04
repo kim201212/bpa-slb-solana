@@ -14,7 +14,7 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
 | LNG | Whether LNG counts as clean is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. |
 
-`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` omitted. The page and the auditor fixtures still hash the DCS documents in the commitment section below, so those auditor hashes stay valid.
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` omitted. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **Submit met** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
 
 Voyage files with no `schema` key still go through `compute_cii`, which is how the DCS fixtures become the two scaled integers above. `npm run demo` reads the same integers from the bunkering share files. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
@@ -362,13 +362,25 @@ Miss preimage is the same document with `"tonnes":"2000"`. Commitment:
 4dfeb54ed7c81516a341f20883fbce3092822d26ed245c26735bed9e28db7870
 ```
 
+The auditor panel discloses the bunkering preimage `npm run demo` submits. `fixtures/auditor/matching.json` is the same canonical bytes as `fixtures/bunkering/share-met.json` (`example_data: true`, `clean_fuels` omitted). **Submit met** on the page stores this commitment. The DCS preimage above stays the voyage vector for the verifier tests.
+
+```
+3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996
+```
+
+`fixtures/auditor/tampered.json` is that document with VLSFO tonnes `2001`. Its commitment does not match:
+
+```
+b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9
+```
+
 Voyage files with no `schema` key still go through `compute_cii`. For this DCS document that number is in gCO2 per DWT-nm, and the demo screen labels it as percent. The formula `compute_cii` applies:
 
 ```
 sum(tonnes * cf) * 1_000_000 / (capacity_dwt * distance_nm)
 ```
 
-HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`), shown as **3.114%**. The miss case is exactly **6.228** (`6_228_000`), shown as **6.228%**. Scale constant: `1_000_000`. The coupon stays 500 bp on the first and steps to 525 bp on the second. Example share files with the same integers, marked as example data, are in `fixtures/bunkering/`. `npm run demo` hashes those files. The preimages in this section stay the voyage vectors.
+HFO `cf = 3.114`. The met case is exactly **3.114** (`attained_scaled = 3_114_000`), shown as **3.114%**. The miss case is exactly **6.228** (`6_228_000`), shown as **6.228%**. Scale constant: `1_000_000`. The coupon stays 500 bp on the first and steps to 525 bp on the second. Example share files with the same integers, marked as example data, are in `fixtures/bunkering/`. `npm run demo` hashes those files. The met example is the auditor preimage above. The voyage preimages in this section stay the verifier-test vectors.
 
 The calculator can fold one ship's attained CII into a fleet figure. That weighting is not the bunkering KPI. The program sees one integer. The bulk fixture is a second calculator file and is not required on stage. The external verifier does the off-chain work.
 

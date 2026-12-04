@@ -1,1 +1,1 @@
-{"capacity_dwt":100000,"distance_nm":10000,"fuels":[{"cf_tco2_per_t":"3.114","tonnes":"1001","type":"HFO"}],"imo":1234567,"period_index":0,"ship_type":"container","vessel_name":"BUSAN DEMO"}
+{"example_data":true,"imo":1234567,"period_index":0,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"2001"},{"fuel_type":"LNG","tonnes":"1114"},{"fuel_type":"methanol","tonnes":"96886"}],"vessel_name":"BUSAN DEMO"}

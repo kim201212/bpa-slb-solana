@@ -1,8 +1,17 @@
 import { canonicalJson } from "../../services/verifier/src/canonical";
-import { MET_COMMITMENT } from "../../services/verifier/src/message";
 
 /** Demo salt: 32 bytes of 0xA5. The hash appends these raw bytes, not the hex text. */
 const DEMO_SALT = new Uint8Array(32).fill(0xa5);
+
+/**
+ * SHA-256 of the canonical `fixtures/auditor/matching.json` bytes
+ * concatenated with 32 bytes of 0xA5. That file is the disclosed met
+ * document (`fixtures/bunkering/share-met.json`).
+ */
+const AUDITOR_MET_COMMITMENT = Buffer.from(
+  "3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996",
+  "hex",
+);
 
 interface SubtleDigest {
   digest(algorithm: string, data: BufferSource): Promise<ArrayBuffer>;
@@ -36,16 +45,17 @@ export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint
 }
 
 /**
- * Met stays the period-0 met document (the demo submits it on period 0).
- * Miss is hashed at the period the bond is actually on, so the 97-byte
- * message's period_index and commitment preimage name the same period.
+ * Met stays the disclosed period-0 bunkering document (Submit met sends it
+ * on period 0 and again into the late slot). Miss is hashed at the period
+ * the bond is actually on, so the 97-byte message's period_index and
+ * commitment preimage name the same period.
  */
 export async function demoDataCommitment(
   kind: "met" | "miss",
   periodIndex: number,
 ): Promise<Uint8Array> {
   if (kind === "met") {
-    return MET_COMMITMENT;
+    return AUDITOR_MET_COMMITMENT;
   }
   return missCommitmentForPeriod(periodIndex);
 }
