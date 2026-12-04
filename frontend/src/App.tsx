@@ -14,13 +14,19 @@ import {
   startDemo,
   submitReport,
   type DemoView,
+  type WalletBeat,
 } from "./chain";
+
+const PERIOD_OPEN = 0;
+
+type ActionId = "start" | "met" | "miss" | "crank" | "next";
 
 export function App() {
   const [view, setView] = useState<DemoView | null>(null);
   const [rpcError, setRpcError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<ActionId | null>(null);
   const [lastSignature, setLastSignature] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -63,8 +69,9 @@ export function App() {
     };
   }, [busy]);
 
-  async function run(action: () => Promise<string>) {
+  async function run(id: ActionId, action: () => Promise<string>) {
     setBusy(true);
+    setPending(id);
     setActionError(null);
     try {
       const signature = await action();
@@ -74,6 +81,7 @@ export function App() {
       setActionError(errorText(err));
     } finally {
       setBusy(false);
+      setPending(null);
     }
   }
 
@@ -84,22 +92,21 @@ export function App() {
         ? "Clock sysvar is unread."
         : `Clock sysvar ${view.clock} is still at or before report_deadline ${view.reportDeadline}.`;
 
+  const remaining = useCountdown(view?.clock ?? null, view?.reportDeadline ?? null);
+  const next = nextAction(view);
+  const showCrankHint = view !== null && crankWaiting(view);
+
   return (
-    <main>
+    <main aria-busy={busy}>
       <p className="issuer">BPA</p>
-      <h1>부산항 벙커링 지속가능연계채권 (demo)</h1>
-      <p className="step-up">
+      <h1 lang="ko">부산항 벙커링 지속가능연계채권 (demo)</h1>
+      <p className="step-up" lang="ko">
         비청정 연료 비중이 목표(%) 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가
         없으면 525bp로 한 번 오르고, 그 뒤에는 내려가지 않습니다.
       </p>
       <p className="side-note">
-        Issuer: Busan Port Authority (부산항만공사). KPI: non-clean-fuel share of Busan port
+        Issuer: Busan Port Authority (<span lang="ko">부산항만공사</span>). KPI: non-clean-fuel share of Busan port
         bunkering supply. Lower is better. An external verifier signs the figure.
-      </p>
-      <p className="side-note">
-        The Token-2022 UI amount compounds continuously and is not a cash payment. It scales the
-        public balance by exp(rate_bps / 10_000 × seconds / 31_556_736). At 500 bp for one year
-        that is about ×1.0513.
       </p>
       <p className="disclaimer">
         Local demonstration only. This screen is not a legal verification. The demo signer is
@@ -112,7 +119,7 @@ export function App() {
           about {DEMO_WINDOW_SECONDS} seconds ahead. Crank stays off until the Clock sysvar is
           past that deadline.
         </p>
-        <p className="clock">{clockPastDeadline}</p>
+        {view === null ? <p className="clock">{clockPastDeadline}</p> : null}
         {rpcError !== null ? (
           <p className="error" role="alert">
             {rpcError}
@@ -123,18 +130,25 @@ export function App() {
       {view === null ? (
         <section className="panel">
           <p>No demo bond on this validator yet.</p>
-          <button type="button" disabled={busy} onClick={() => void run(() => startDemo(demoConnection()))}>
+          <button
+            type="button"
+            className={next === "start" ? "next-action" : undefined}
+            disabled={busy}
+            aria-busy={pending === "start"}
+            onClick={() => void run("start", () => startDemo(demoConnection()))}
+          >
             Start local demo
           </button>
         </section>
       ) : (
         <>
-          <section className={view.ratesDiffer ? "rate rate-error" : "rate"}>
+          <section className={view.ratesDiffer ? "focal rate-error" : "focal"}>
             <p className="rate-label">Coupon</p>
-            <p className="rate-figure" aria-label="coupon basis points">
+            <p className="rate-figure">
               {view.currentRateBps}
               <span> bp</span>
             </p>
+            <p className="rate-note">Display rate only; coupon is paid separately.</p>
             <p>
               Bond.current_rate_bps {view.currentRateBps} · mint current_rate {view.mintRate}
               {view.steppedUp ? " · stepped_up" : ""}
@@ -144,28 +158,94 @@ export function App() {
                 Bond current_rate_bps and the mint current_rate differ.
               </p>
             ) : null}
+            <details className="disclosure">
+              <summary>Compounding formula</summary>
+              <p>
+                The Token-2022 UI amount compounds continuously and is not a cash payment. It scales the
+                public balance by exp(rate_bps / 10_000 × seconds / 31_556_736). At 500 bp for one year
+                that is about ×1.0513.
+              </p>
+            </details>
+            <div className="facts focal-lead">
+              <p>
+                <span>Target</span> {view.targetLabel}
+              </p>
+              <p>
+                <span>Attained</span> {attainedNow(view)}
+              </p>
+              <p>
+                <span>Period</span> {view.periodIndex} · {view.outcomeLabel}
+              </p>
+            </div>
+            <p className="clock-line">
+              <Countdown remaining={remaining} />{" "}
+              <span className="clock">{clockPastDeadline}</span>
+            </p>
           </section>
 
-          <section className="panel facts">
-            <p>
-              <span>Supply ID</span> {view.vesselImo}
-            </p>
-            <p>
-              <span>Target</span> {view.targetLabel}
-            </p>
-            <p>
-              <span>Deadline</span> {formatUnix(view.reportDeadline)} (unix {view.reportDeadline})
-            </p>
-            <p>
-              <span>Period</span> {view.periodIndex} · {view.outcomeLabel}
-            </p>
-            <p>
-              <span>Bond</span> <code>{view.bond}</code>
-            </p>
-            <div className="hint">
-              Supply ID is the account field <code>vessel_imo</code>, a numeric ID. Target and
-              attained are percent. Whether LNG counts as clean is undecided.
+          <section className="actions" aria-busy={busy}>
+            <button
+              type="button"
+              className={next === "met" ? "next-action" : undefined}
+              disabled={busy}
+              aria-busy={pending === "met"}
+              onClick={() => void run("met", () => submitReport(demoConnection(), "met"))}
+            >
+              Submit met
+            </button>
+            <button
+              type="button"
+              className={next === "miss" ? "next-action" : undefined}
+              disabled={busy}
+              aria-busy={pending === "miss"}
+              onClick={() => void run("miss", () => submitReport(demoConnection(), "miss"))}
+            >
+              Submit miss
+            </button>
+            <span className="crank-action">
+              <button
+                type="button"
+                className={next === "crank" ? "next-action" : undefined}
+                disabled={busy || !view.crankEnabled}
+                aria-busy={pending === "crank"}
+                aria-describedby={showCrankHint ? "crank-hint" : undefined}
+                onClick={() => void run("crank", () => crankPeriod(demoConnection()))}
+              >
+                Crank
+              </button>
+              {showCrankHint ? (
+                <p id="crank-hint" className="hint crank-hint">
+                  Crank stays off until the deadline passes.
+                </p>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              className={next === "next" ? "next-action" : undefined}
+              disabled={busy}
+              aria-busy={pending === "next"}
+              onClick={() => void run("next", () => openNextPeriod(demoConnection()))}
+            >
+              Open next period
+            </button>
+          </section>
+
+          <section className="panel">
+            <div className="facts">
+              <p>
+                <span>Deadline</span> {formatUnix(view.reportDeadline)} (unix {view.reportDeadline})
+              </p>
+              <p>
+                <span>Supply ID</span> {view.vesselImo}
+              </p>
+              <p>
+                <span>Bond</span> <code title={view.bond}>{shortenKey(view.bond)}</code>
+              </p>
             </div>
+            <p className="hint">
+              Supply ID is the account field <code>vessel_imo</code>, a numeric ID. Target and attained
+              are percent.
+            </p>
           </section>
 
           <section className="panel">
@@ -177,55 +257,34 @@ export function App() {
 
           <section className="panel">
             <h2>Wallets</h2>
-            <WalletLine
-              title="Allowlisted wallet"
-              wallet={view.investor}
-              detail={view.investor.exists && !view.investor.frozen ? `holds ${view.investor.amount} units` : "no thawed balance"}
-            />
-            <WalletLine
-              title="Second wallet"
-              wallet={view.outsider}
-              detail={
-                view.outsider.exists && view.outsider.frozen && view.outsider.amount === "0"
-                  ? "account stays frozen"
-                  : "expected a frozen zero balance"
-              }
-            />
-            <p className="hint">
-              The allowlisted wallet is minted {MINT_AMOUNT} units. The second wallet is never
-              allowlisted, so its token account stays frozen.
-            </p>
-          </section>
-
-          <section className="actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(() => submitReport(demoConnection(), "met"))}
-            >
-              Submit met
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(() => submitReport(demoConnection(), "miss"))}
-            >
-              Submit miss
-            </button>
-            <button
-              type="button"
-              disabled={busy || !view.crankEnabled}
-              onClick={() => void run(() => crankPeriod(demoConnection()))}
-            >
-              Crank
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(() => openNextPeriod(demoConnection()))}
-            >
-              Open next period
-            </button>
+            <div className="compliance">
+              <p>Transfers only between KYC-allowlisted wallets</p>
+              <ul className="wallet-badges">
+                <WalletBadge title="Allowlisted wallet" wallet={view.investor} />
+                <WalletBadge title="Second wallet" wallet={view.outsider} />
+              </ul>
+            </div>
+            <details className="disclosure">
+              <summary>Wallet accounts</summary>
+              <WalletLine
+                title="Allowlisted wallet"
+                wallet={view.investor}
+                detail={view.investor.exists && !view.investor.frozen ? `holds ${view.investor.amount} units` : "no thawed balance"}
+              />
+              <WalletLine
+                title="Second wallet"
+                wallet={view.outsider}
+                detail={
+                  view.outsider.exists && view.outsider.frozen && view.outsider.amount === "0"
+                    ? "account stays frozen"
+                    : "expected a frozen zero balance"
+                }
+              />
+              <p className="hint">
+                The allowlisted wallet is minted {MINT_AMOUNT} units. The second wallet is never
+                allowlisted, so its token account stays frozen.
+              </p>
+            </details>
           </section>
         </>
       )}
@@ -250,13 +309,41 @@ export function App() {
   );
 }
 
-function ReportLine({ slot }: { slot: { attainedLabel: string; ratingLetter: string; verifier: string; submittedAt: number } }) {
+function Countdown({ remaining }: { remaining: number | null }) {
+  if (remaining === null) {
+    return null;
+  }
+  if (remaining < 0) {
+    return (
+      <span className="countdown countdown-passed" role="status">
+        Deadline passed
+      </span>
+    );
+  }
+  return <span className="countdown">Time left {formatRemaining(remaining)}</span>;
+}
+
+function ReportLine({
+  slot,
+}: {
+  slot: { attainedLabel: string; verifier: string; submittedAt: number };
+}) {
   return (
     <p>
-      {slot.attainedLabel}, rating {slot.ratingLetter}, external verifier{" "}
-      <code>{slot.verifier}</code>,{" "}
+      {slot.attainedLabel}, external verifier <code title={slot.verifier}>{shortenKey(slot.verifier)}</code>,{" "}
       {formatUnix(slot.submittedAt)}
     </p>
+  );
+}
+
+function WalletBadge({ title, wallet }: { title: string; wallet: WalletBeat }) {
+  const allowed = wallet.exists && !wallet.frozen;
+  const status = !wallet.exists ? "missing" : wallet.frozen ? "frozen" : "thawed";
+  return (
+    <li>
+      <span className={allowed ? "dot dot-allowed" : "dot"} aria-hidden="true" />
+      {title}, {status}
+    </li>
   );
 }
 
@@ -266,7 +353,7 @@ function WalletLine({
   detail,
 }: {
   title: string;
-  wallet: { pubkey: string; exists: boolean; amount: string; frozen: boolean };
+  wallet: WalletBeat;
   detail: string;
 }) {
   return (
@@ -278,6 +365,72 @@ function WalletLine({
       . {detail}.
     </p>
   );
+}
+
+function nextAction(view: DemoView | null): ActionId | null {
+  if (view === null) {
+    return "start";
+  }
+  if (view.outcome !== PERIOD_OPEN) {
+    return view.periodIndex === 0 ? "next" : null;
+  }
+  if (view.crankEnabled || view.onTime !== null) {
+    return "crank";
+  }
+  return view.periodIndex === 0 ? "met" : "miss";
+}
+
+function crankWaiting(view: DemoView): boolean {
+  return view.outcome === PERIOD_OPEN && !view.crankEnabled && view.clock <= view.reportDeadline;
+}
+
+function attainedNow(view: DemoView): string {
+  if (view.onTime !== null) {
+    return view.onTime.attainedLabel;
+  }
+  if (view.late !== null) {
+    return view.late.attainedLabel;
+  }
+  return "no report yet";
+}
+
+function shortenKey(value: string): string {
+  if (value.length <= 8) {
+    return value;
+  }
+  return `${value.slice(0, 4)}...${value.slice(-4)}`;
+}
+
+function formatRemaining(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
+function useCountdown(clock: number | null, deadline: number | null): number | null {
+  const [now, setNow] = useState<number | null>(clock);
+
+  useEffect(() => {
+    if (clock === null) {
+      setNow(null);
+      return;
+    }
+    const sampledAt = Date.now();
+    const tick = () => {
+      const elapsed = Math.floor((Date.now() - sampledAt) / 1000);
+      const next = clock + elapsed;
+      setNow((current) => (current === next ? current : next));
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [clock]);
+
+  if (now === null || deadline === null) {
+    return null;
+  }
+  return deadline - now;
 }
 
 function formatUnix(seconds: number): string {

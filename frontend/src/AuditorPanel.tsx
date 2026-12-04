@@ -70,6 +70,7 @@ export function AuditorPanel({
   return (
     <section className="panel auditor">
       <h2>Auditor check</h2>
+      <p>Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.</p>
       <p>
         Raw KPI JSON and the salt stay off-chain. This check recomputes the salted SHA-256 with
         the external verifier commitment code and compares it to the KpiReport commitment on this
