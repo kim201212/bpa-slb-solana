@@ -140,12 +140,12 @@ The figure, the target bar, and `Time left` are on the navy stage. Under `Non-cl
 Expected, within a few seconds:
 
 - The big figure is `500 bp`. Under it, `Base rate, held while the target is met.`
-- `Display rate only; coupon is paid separately.` The compounding formula sits behind `Compounding formula`.
+- `Display rate only. No coupon is paid in this demo.` The compounding formula sits behind `Compounding formula`.
 - A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
 - The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `Time left` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
 - One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` heading and its buttons are on that first screen while only period 0 is open.
-- Wallets, along the bottom of the stage: `Transfers only between KYC-allowlisted wallets`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
+- Wallets, along the bottom of the stage: `New token accounts start frozen. Only allowlisted wallets are thawed.`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
 - Open `Wallet accounts` for the full lines: `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.` and `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
 - **Submit met** has the navy fill and brass ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
 - Below the auditor panel, `Last signature` is the bond address `GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX`. Later clicks replace that line with a transaction signature.

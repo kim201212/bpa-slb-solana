@@ -1,11 +1,13 @@
-//! Shipping sustainability-linked bond.
+//! Sustainability-linked bond. The KPI is one scaled integer and lower is
+//! better. The demo KPI is the non-clean-fuel share of Busan port bunkering
+//! supply. `vessel_imo` and the capacity fields keep their first names.
 //!
 //! `initialize_bond` creates the bond PDA, a Token-2022 mint frozen by
 //! default, period 0, and the first verifier record. The bond PDA is the
 //! mint authority, the freeze authority, and the interest-rate authority.
 //! Admin instructions maintain the verifier registry and the KYC allowlist.
 //! `mint_to_investor` thaws and mints only for an active KYC record.
-//! `submit_kpi_report` stores a class-society report after an ed25519
+//! `submit_kpi_report` stores an external verifier's report after an ed25519
 //! precompile instruction. `crank_period` closes a period after its deadline
 //! and, on the first miss, steps the interest rate once. `open_next_period`
 //! opens the following window.

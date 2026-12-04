@@ -1,7 +1,7 @@
 [package]
 name = "slb_bond"
 version = "0.1.0"
-description = "Shipping sustainability-linked bond program"
+description = "Sustainability-linked bond program"
 edition.workspace = true
 rust-version.workspace = true
 

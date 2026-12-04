@@ -192,7 +192,7 @@ There is no transfer hook.
 
 ### initialize_bond arguments
 
-`bond_id: u64`, `vessel_imo: u64`, `verifier: Pubkey`, `base_rate_bps: u16`, `step_up_bps: u16`, `period_start: i64`, `period_end: i64`, `report_deadline: i64`, `target_scaled: u64`, `decimals` fixed to `0` inside the program.
+`bond_id: u64`, `vessel_imo: u64`, `capacity_unit: u8` (`0`, DWT, the only value accepted), `verifier: Pubkey`, `base_rate_bps: u16`, `step_up_bps: u16`, `period_start: i64`, `period_end: i64`, `report_deadline: i64`, `target_scaled: u64`, `decimals` fixed to `0` inside the program.
 
 Mint creation, in this order, in this instruction. The allocated length is exact, not a hand sum of extension sizes:
 
@@ -509,7 +509,7 @@ Skills, each a `plugin/skills/<name>/SKILL.md` that tells an agent when to call 
 | Skill | Calls |
 | --- | --- |
 | `cii-calculation` | `compute_cii`, `get_cii_params` |
-| `slb-kpi-attestation` | `make_commitment`, and points at `services/verifier` for the actual signature |
+| `slb-kpi-attestation` | Points at `services/verifier` for the commitment and the signature. `make_commitment` is not implemented |
 | `thetis-mrv-lookup` | `thetis_lookup`, `thetis_search` |
 
 Tools:

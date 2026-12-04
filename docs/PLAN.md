@@ -41,7 +41,7 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 | Subject | One numeric supply-series ID in `vessel_imo` (demo `1234567`). Capacity fields stay; the share does not divide by deadweight. See [Field mapping](#field-mapping-frozen-names). The bulk-carrier file remains a calculator golden test. It is not the demo KPI. |
 | Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
 | Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
-| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. The manual workflow is in [DEPLOY_DEVNET.md](DEPLOY_DEVNET.md). It has not been run, so devnet is not deployed yet. |
+| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. The manual workflow is in [DEPLOY_DEVNET.md](DEPLOY_DEVNET.md). It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. |
 
 Illustrative demo target. The same scaled integers as before, labeled as percent, so the met path stays 500 bp and the miss path stays 525 bp:
 
@@ -104,7 +104,7 @@ Dev days are 1–4 Dec 2026. Online prelim is 9 Dec. Demo day is 15 Dec.
 | Tue 2 Dec (day 2) | Issues 3 and 7. A test submits a signed report. Wrong signer, wrong message, and a tampered commitment fail. The CLI can sign and submit the met fixture. |
 | Wed 3 Dec (day 3) | Issues 4 and 5. Crank keeps 500 on the met fixture and moves 500 → 525 on the miss fixture and on a missing report. A later period does not move 525. Calculator golden tests pass, including the bulk fixture. |
 | Thu 4 Dec (day 4) | Issue 8, then issue 6. The UI shows the rate change live for both paths. THETIS lookup works from the cache. If the UI is still open at the end of the day, THETIS moves to 5–8 Dec and the UI stays on day 4. |
-| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration. The `deploy-devnet` workflow is already in the repo and has not been run, so devnet is not deployed yet. No new account or instruction. |
+| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration. The `deploy-devnet` workflow is already in the repo. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. No new account or instruction. |
 | Wed 9 Dec | Prelims. Submit the repo, the local demo script, and a short recording if the form allows. |
 | Thu 10 – Mon 14 Dec | Rehearse on a clean validator. Freeze the fixture files. Prepare a fallback: a second machine with the validator already running and the met report already submitted, so a bad network minute does not eat the deadline. |
 | Tue 15 Dec | Demo day. |
@@ -185,12 +185,12 @@ tests/                      Anchor tests, plugin unit tests, devnet rent checks
 scripts/                    demo runner and the devnet rent helper
 docs/                       PLAN, ARCHITECTURE, ISSUES, DEMO, DEPLOY_DEVNET, TOOLCHAIN
 .github/workflows/ci.yml                 push and pull request
-.github/workflows/deploy-devnet.yml      manual only; devnet is not deployed yet
+.github/workflows/deploy-devnet.yml      manual only; see the Actions tab for the latest run
 ```
 
 ## CI
 
-`.github/workflows/ci.yml` runs on push and pull request. `.github/workflows/deploy-devnet.yml` is a second workflow, `workflow_dispatch` only. That workflow has not been run, so devnet is not deployed yet.
+`.github/workflows/ci.yml` runs on push and pull request. `.github/workflows/deploy-devnet.yml` is a second workflow, `workflow_dispatch` only. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green.
 
 The `anchor` job, in order:
 
