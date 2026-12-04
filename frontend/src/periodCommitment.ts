@@ -60,6 +60,24 @@ export function missVoyage(periodIndex: number): Record<string, unknown> {
   };
 }
 
+/** The three demo reports. `misreport` is the one an auditor is meant to catch. */
+export type DemoReportKind = "met" | "miss" | "misreport";
+
+/**
+ * The document a button commits and the number it signs. Met and miss sign
+ * their own document's share. A misreport commits the miss document and
+ * signs the met number: the hash will match on audit and the number will not.
+ */
+export function demoReportParts(kind: DemoReportKind): {
+  document: "met" | "miss";
+  number: "met" | "miss";
+} {
+  if (kind === "misreport") {
+    return { document: "miss", number: "met" };
+  }
+  return { document: kind, number: kind };
+}
+
 /** The document a demo button commits for this period. */
 export function demoDocument(
   kind: "met" | "miss",

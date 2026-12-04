@@ -80,6 +80,11 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
   const target = parsePercent(view?.targetLabel) ?? 5;
   const submitted = onChainKind === kind;
   const slot = onTimeHex !== null ? "on-time" : "late";
+  // The number stored in the same slot as the commitment.
+  const signedScaled =
+    onTimeHex !== null ? (view?.onTime?.attainedScaled ?? null) : (view?.late?.attainedScaled ?? null);
+  const misreported =
+    submitted && breakdown !== null && signedScaled !== null && signedScaled !== breakdown.attainedScaled;
 
   return (
     <section className="supply" aria-label="Supply data" lang="ko">
@@ -108,10 +113,16 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
         >
           Miss 문서
         </button>
-        <span className={submitted ? "supply-chip supply-chip-on" : "supply-chip"}>
-          {submitted
-            ? `Period ${periodIndex}에 제출됨 · ${slot}`
-            : `Submit ${kind}를 누르면 이 문서가 제출됩니다`}
+        <span
+          className={
+            misreported ? "supply-chip supply-chip-bad" : submitted ? "supply-chip supply-chip-on" : "supply-chip"
+          }
+        >
+          {misreported
+            ? `Period ${periodIndex}에 제출됨 · 숫자 불일치`
+            : submitted
+              ? `Period ${periodIndex}에 제출됨 · ${slot}`
+              : `Submit ${kind}를 누르면 이 문서가 제출됩니다`}
         </span>
       </div>
 
@@ -163,7 +174,17 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
             attainedScaled={breakdown.attainedScaled}
             target={target}
             steppedUp={view?.steppedUp ?? false}
+            documentOnly={misreported}
           />
+
+          {misreported && signedScaled !== null ? (
+            <p className="supply-warning" role="alert">
+              <b>서명된 숫자가 이 문서와 다릅니다.</b> 이 문서의 비중은{" "}
+              {scaledToPercent(breakdown.attainedScaled)}%인데, 체인에 서명된 attained는{" "}
+              {scaledToPercent(signedScaled)}%입니다. 체인은 서명된 숫자로 판정합니다. 아래 해시 대조에서
+              확인할 수 있습니다.
+            </p>
+          ) : null}
 
           <div className="supply-split">
             <div className="supply-side supply-on">
@@ -173,7 +194,16 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
               <dl>
                 <dt>attained</dt>
                 <dd>
-                  <code>{breakdown.attainedScaled}</code> = {scaledToPercent(breakdown.attainedScaled)}%
+                  {misreported && signedScaled !== null ? (
+                    <>
+                      <code>{signedScaled}</code> = {scaledToPercent(signedScaled)}%{" "}
+                      <b className="supply-bad">서명된 값. 이 문서의 비중이 아닙니다</b>
+                    </>
+                  ) : (
+                    <>
+                      <code>{breakdown.attainedScaled}</code> = {scaledToPercent(breakdown.attainedScaled)}%
+                    </>
+                  )}
                 </dd>
                 <dt>commitment</dt>
                 <dd>
@@ -215,6 +245,7 @@ function Verdict({
   attainedScaled,
   target,
   steppedUp,
+  documentOnly,
 }: {
   nonClean: number;
   total: number;
@@ -222,6 +253,11 @@ function Verdict({
   target: number;
   /** The bond already took its one step-up. The coupon never steps down. */
   steppedUp: boolean;
+  /**
+   * The chain holds a different number for this document, so the crank will
+   * not follow this result. Say what the document alone would give.
+   */
+  documentOnly: boolean;
 }) {
   const percent = scaledToPercent(attainedScaled);
   // Compare the scaled integers, the way the program does, not the rounded labels.
@@ -234,7 +270,9 @@ function Verdict({
       </p>
       <p className="supply-result">
         목표 {target.toFixed(3)}% {met ? "이하" : "초과"} →{" "}
-        {couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS)}
+        {documentOnly
+          ? `이 문서대로라면 ${met ? "Met" : "Missed"}입니다`
+          : couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS)}
       </p>
     </div>
   );
