@@ -150,7 +150,12 @@ function flag(flags: Record<string, string>, name: string): number | undefined {
 
 function parseArgs(argv: string[]): { command: string; flags: Record<string, string> } {
   const [command, ...rest] = argv;
-  if (command === undefined || command.startsWith("-") || COMMANDS[command] === undefined) {
+  // Own keys only, so `constructor` and `toString` are unknown commands.
+  if (
+    command === undefined ||
+    command.startsWith("-") ||
+    !Object.prototype.hasOwnProperty.call(COMMANDS, command)
+  ) {
     throw new Error(USAGE.trim());
   }
   const spec = COMMANDS[command];

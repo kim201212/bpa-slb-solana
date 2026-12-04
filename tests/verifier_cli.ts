@@ -183,6 +183,13 @@ describe("verifier CLI failure paths and validation", () => {
     assert.notEqual(missingCommand.status, 0);
     assert.match(missingCommand.stderr, /usage/);
 
+    // A name inherited from Object.prototype is not a command.
+    for (const inherited of ["constructor", "toString"]) {
+      const result = run([inherited, "--fixture", "x"]);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /usage/);
+    }
+
     const missingFixture = run(["commit", "--salt", DEMO_SALT]);
     assert.notEqual(missingFixture.status, 0);
     assert.match(missingFixture.stderr, /missing --fixture/);
