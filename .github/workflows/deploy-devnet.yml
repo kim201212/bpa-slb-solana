@@ -98,10 +98,25 @@ jobs:
       - name: Check the deployer balance
         run: |
           set -euo pipefail
+          expected_program="DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo"
+          expected_authority="PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6"
           program_id="$(solana-keygen pubkey "$RUNNER_TEMP/program.json")"
           authority="$(solana-keygen pubkey "$RUNNER_TEMP/deployer.json")"
+          if [ "$program_id" != "$expected_program" ]; then
+            echo "DEVNET_PROGRAM_KEYPAIR pubkey is ${program_id}, expected ${expected_program}."
+            exit 1
+          fi
+          if [ "$authority" != "$expected_authority" ]; then
+            echo "DEVNET_DEPLOYER_KEYPAIR pubkey is ${authority}, expected ${expected_authority}."
+            exit 1
+          fi
           echo "PROGRAM_ID=$program_id" >> "$GITHUB_ENV"
           echo "UPGRADE_AUTHORITY=$authority" >> "$GITHUB_ENV"
+          # `anchor deploy` reads this path and deploys its pubkey. The file is
+          # the program secret, so that command would land at PROGRAM_ID.
+          # Removed again in the cleanup step. Never commit it.
+          mkdir -p target/deploy
+          install -m 600 "$RUNNER_TEMP/program.json" target/deploy/slb_bond-keypair.json
           balance_json="$(solana balance "$authority" --url devnet --output json)"
           balance="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["lamports"])' <<<"$balance_json")"
           echo "Deployer balance: ${balance} lamports"
@@ -141,38 +156,36 @@ jobs:
           "$HOME/.local/bin/anchor" --version | tee "$RUNNER_TEMP/anchor-version.txt"
           grep -q "$ANCHOR_VERSION" "$RUNNER_TEMP/anchor-version.txt"
 
-      - name: Record the devnet program id
-        run: |
-          set -euo pipefail
-          python3 scripts/patch_devnet_program_id.py --program-id "$PROGRAM_ID"
-
       - name: Build
         run: |
           set -euo pipefail
-          export SLB_BOND_DEVNET_PROGRAM_ID="$PROGRAM_ID"
-          anchor build --no-idl -- --features devnet
+          # The program keypair is already at target/deploy/slb_bond-keypair.json,
+          # so this build does not generate a new one. declare_id! is PROGRAM_ID.
+          anchor build --no-idl
 
       - name: Check the built program against the funded amount
         run: |
           set -euo pipefail
-          args=(
-            --so target/deploy/slb_bond.so
-            --check-docs
-            --require-program-id "$PROGRAM_ID"
-          )
-          if [ "$PROGRAM_ID" != "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5" ]; then
-            args+=(--reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5")
-          fi
-          python3 scripts/devnet_rent.py "${args[@]}"
+          python3 scripts/devnet_rent.py \
+            --so target/deploy/slb_bond.so \
+            --check-docs \
+            --require-program-id "$PROGRAM_ID" \
+            --reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
       - name: Deploy
         run: |
           set -euo pipefail
+          # Same program id `anchor deploy` would use: the pubkey of
+          # target/deploy/slb_bond-keypair.json, checked above against declare_id!.
+          # Anchor 1.2.2's deployer adds a compute-budget instruction on every
+          # write and the deprecated `anchor deploy` alias cannot pass --use-rpc.
+          # Either change moves the SOL figure below, so this step stays on
+          # `solana program deploy` with no compute-unit price.
           solana program deploy \
             --url devnet \
             --keypair "$RUNNER_TEMP/deployer.json" \
             --upgrade-authority "$RUNNER_TEMP/deployer.json" \
-            --program-id "$RUNNER_TEMP/program.json" \
+            --program-id target/deploy/slb_bond-keypair.json \
             --use-rpc \
             target/deploy/slb_bond.so
           echo "Program id: ${PROGRAM_ID}"
@@ -181,4 +194,4 @@ jobs:
 
       - name: Remove keypair files
         if: always()
-        run: rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/program.json"
+        run: rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/program.json" target/deploy/slb_bond-keypair.json target/deploy/slb_bond-upgrade-buffer.json

@@ -18,9 +18,11 @@ pre-flight balance check omits that rent; the transaction spends it, so the
 figure here includes it.
 
 Fees are the devnet base fee: 5000 lamports per signature, no priority fee.
-`anchor deploy` in Anchor 1.2.2 injects a recommended priority fee, which
-moves with the cluster, so the workflow calls `solana program deploy` with
-no compute-unit price.
+`anchor deploy` in Anchor 1.2.2 adds a compute-budget instruction and a
+recommended priority fee, which moves with the cluster, so the workflow
+calls `solana program deploy` with no compute-unit price. The program id is
+still the pubkey of `target/deploy/slb_bond-keypair.json`, which on the
+runner is the `DEVNET_PROGRAM_KEYPAIR` secret.
 
 Signature counts, from the 4.1.2 deploy messages when the fee payer is the
 upgrade authority:
@@ -52,8 +54,9 @@ PROGRAM_ACCOUNT_SIZE = 36
 SAFETY_LAMPORTS = 100_000_000
 LAMPORTS_PER_SOL = 1_000_000_000
 
-LOCALNET_PROGRAM_ID = "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
-DEVNET_PLACEHOLDER_PROGRAM_ID = "11111111111111111111111111111111"
+PROGRAM_ID = "DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo"
+# Previous localnet id. The devnet workflow rejects a binary that still embeds it.
+PREVIOUS_PROGRAM_ID = "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
 _BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 

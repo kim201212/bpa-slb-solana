@@ -10,13 +10,13 @@ The UI admin, the investor, and the outsider are fixed seeds. These addresses ar
 
 | What the page shows | Address |
 | --- | --- |
-| Program | `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5` |
-| Bond | `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo` |
+| Program | `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` |
+| Bond | `GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX` |
 | External verifier | `CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA` |
 | Allowlisted wallet | `4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3` |
 | Second wallet | `JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2` |
 
-On the page, the bond line under Demo steps shows `4VdG...GVDo`. A report row shows the verifier as `CvW3...CBJA`. The title tooltip on either one is the full address. The allowlisted wallet and the second wallet keep these full addresses inside the `Wallet accounts` disclosure. `Last signature` after **Start local demo** is still the full bond address.
+On the page, the bond line under Demo steps shows `Gtom...QxGX`. A report row shows the verifier as `CvW3...CBJA`. The title tooltip on either one is the full address. The allowlisted wallet and the second wallet keep these full addresses inside the `Wallet accounts` disclosure. `Last signature` after **Start local demo** is still the full bond address.
 
 `npm run demo` uses a new payer every run. Its bond address changes. The rehearsal log is the place those addresses appear.
 
@@ -29,17 +29,17 @@ git clone https://github.com/kim201212/busan-hackathon-2026.git
 cd busan-hackathon-2026
 npm ci
 cd frontend && npm ci && cd ..
-anchor build
+anchor build --ignore-keys
 ```
 
-`anchor build` writes `target/deploy/slb_bond.so` and `target/idl/slb_bond.json`. Leave those in place.
+`anchor build --ignore-keys` writes `target/deploy/slb_bond.so` and `target/idl/slb_bond.json`. It does not write a program keypair. Leave the binary and the IDL in place.
 
 ## Clock
 
 | Step | What the room sees | Budget |
 | --- | --- | --- |
 | 1. Toolchain check | Version lines for Solana 4.1.2 and Anchor 1.2.2 | 0:30 |
-| 2. Validator and deploy | Health `ok`, program id on the deploy line | 1:00 |
+| 2. Validator and program | Health `ok`, program id from `solana program show` | 1:00 |
 | 3. Open the UI | Title, empty bond, auditor panel already filled | 1:20 |
 | 4. Start local demo | **500 bp**, `Time left` counting, clock line still `still at or before` | 0:10 |
 | 5. Submit met, the next click | On-time 3.114, no rating letter, coupon still 500 | 0:05 |
@@ -74,7 +74,7 @@ Expected:
 
 A different Solana CLI is the wrong Token-2022 binary. Stop and use 4.1.2 before starting the validator.
 
-## 2. Start the validator and deploy (1:00)
+## 2. Start the validator (1:00)
 
 Terminal A, from the repo root. The mint key is a throwaway local payer. It receives genesis SOL on this validator only.
 
@@ -83,29 +83,25 @@ solana-keygen new --no-bip39-passphrase --force --outfile target/stage-payer.jso
 solana-test-validator --reset --quiet \
   --bind-address 127.0.0.1 \
   --ledger target/stage-ledger \
-  --mint "$(solana-keygen pubkey target/stage-payer.json)"
+  --mint "$(solana-keygen pubkey target/stage-payer.json)" \
+  --bpf-program DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo \
+  target/deploy/slb_bond.so
 ```
 
-`solana-keygen` prints a seed phrase for that throwaway file. Leave it on the laptop.
+`solana-keygen` prints a seed phrase for that throwaway payer. Leave it on the laptop. The program account is the declared id. There is no program keypair in the repo, so this does not call `solana program deploy`.
 
 Terminal B, once `curl` prints `ok`:
 
 ```bash
 curl -fsS http://127.0.0.1:8899/health
-solana program deploy target/deploy/slb_bond.so \
-  --url http://127.0.0.1:8899 \
-  --keypair target/stage-payer.json \
-  --fee-payer target/stage-payer.json \
-  --upgrade-authority target/stage-payer.json \
-  --program-id target/deploy/slb_bond-keypair.json \
-  --use-rpc \
-  --commitment confirmed
+solana program show DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo \
+  --url http://127.0.0.1:8899
 ```
 
-Expected: the health body is `ok`. The deploy ends with:
+Expected: the health body is `ok`. `solana program show` prints:
 
 ```text
-Program Id: 6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5
+Program Id: DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
 ```
 
 `solana balance --url http://127.0.0.1:8899 --keypair target/stage-payer.json` prints `500000000 SOL`. That balance is the local genesis mint.
@@ -146,13 +142,13 @@ Expected, within a few seconds:
 - The big figure is `500 bp`. Under it, `Base rate, held while the target is met.`
 - `Display rate only; coupon is paid separately.` The compounding formula sits behind `Compounding formula`.
 - A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
-- The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `4VdG...GVDo` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
+- The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `Time left` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
 - One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` heading and its buttons are on that first screen while only period 0 is open.
 - Wallets, along the bottom of the stage: `Transfers only between KYC-allowlisted wallets`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
 - Open `Wallet accounts` for the full lines: `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.` and `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
 - **Submit met** has the navy fill and brass ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
-- Below the auditor panel, `Last signature` is the bond address `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo`. Later clicks replace that line with a transaction signature.
+- Below the auditor panel, `Last signature` is the bond address `GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX`. Later clicks replace that line with a transaction signature.
 - Bond timeline table, period 0: outcome `Open`, attained `no report yet`, coupon written `not written`. Above the table: `base 500 bp · step 25 bp · current 500 bp`.
 - Open `Coupon record` on that row. It holds `TARGET 5.000% (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`, and the unset placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. `AFTER not written` is that placeholder. The record stays this way until crank.
 
@@ -272,7 +268,7 @@ To show the program error on the terminal, from the repo root:
 
 ```bash
 npm run keeper -- crank \
-  --bond 4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo \
+  --bond GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX \
   --period 1 \
   --bond-id 0 \
   --url http://127.0.0.1:8899 \
@@ -311,7 +307,7 @@ Expected lines, in order. Pubkeys and clock numbers change every run. The port i
 ```text
 demo: validator ready http://127.0.0.1:<port> (solana-test-validator 4.1.2)
 demo: payer <payer> lamports=500000000000000000
-demo: deployed 6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5
+demo: deployed DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
 demo: initialized bond <bond> target_scaled=5000000 rate=500 period_secs=150 report_window_secs=60 deadline=<unix>
 demo: allowlisted investor <investor>
 demo: minted 1000 units to <investor>; amount=1000 thawed

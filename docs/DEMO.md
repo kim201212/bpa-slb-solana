@@ -17,7 +17,7 @@ Versions are the pins in [README.md](../README.md#toolchain) and [TOOLCHAIN.md](
 Build once so the deploy artifact and the IDL exist:
 
 ```bash
-anchor build
+anchor build --ignore-keys
 ```
 
 The runner checks that `solana --version` and `solana-test-validator --version` both contain `4.1.2`. It starts that binary directly. It does not start surfpool.
@@ -50,7 +50,7 @@ It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on e
 
 ## What it checks
 
-1. Reset ledger at `target/demo-ledger`, genesis SOL to the throwaway payer, deploy `target/deploy/slb_bond.so` at `6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5`.
+1. Reset ledger at `target/demo-ledger`, genesis SOL to the throwaway payer, and load `target/deploy/slb_bond.so` at `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` with `solana-test-validator --bpf-program`. No program keypair.
 2. Bond id `0`, supply-series ID `1234567` (account field `vessel_imo`), target scaled `5000000` (labeled **5.000%**), base rate `500` bp, step-up `25` bp. The external verifier is `fixtures/keys/verifier.json`. Period 0 uses the durations above.
 3. Allowlist a fresh investor and mint `1000` units. The investor account thaws. A second wallet, never allowlisted, gets a token account that the mint's default state freezes at amount 0. `mint_to_investor` for that wallet fails with `AccountNotInitialized`, and the account stays frozen at 0.
 4. The external verifier CLI submits `fixtures/bunkering/share-met.json` with rating `A` and the published demo salt (32 bytes of `0xA5`). The file omits `clean_fuels`. Attained scaled is `3114000`, shown as **3.114%**. The commitment is `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.

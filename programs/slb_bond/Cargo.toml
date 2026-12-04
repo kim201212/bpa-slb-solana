@@ -11,8 +11,6 @@ name = "slb_bond"
 
 [features]
 default = []
-# Devnet deploy only. Requires SLB_BOND_DEVNET_PROGRAM_ID. Localnet CI leaves it off.
-devnet = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-log-ix-name = []

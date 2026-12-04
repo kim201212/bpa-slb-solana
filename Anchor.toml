@@ -7,14 +7,14 @@ package_manager = "npm"
 resolution = true
 skip-lint = false
 
+# Same address on both clusters. `anchor test` passes `[programs.localnet]` to
+# `solana-test-validator --bpf-program`, so localnet does not need the program
+# keypair. Devnet deploy uses `DEVNET_PROGRAM_KEYPAIR`, whose pubkey is this id.
 [programs.localnet]
-slb_bond = "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
+slb_bond = "DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo"
 
-# Placeholder only. `.github/workflows/deploy-devnet.yml` overwrites this with
-# the pubkey of DEVNET_PROGRAM_KEYPAIR before the devnet build. It is not a
-# program address to deploy, and localnet tests do not read this table.
 [programs.devnet]
-slb_bond = "11111111111111111111111111111111"
+slb_bond = "DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo"
 
 [provider]
 cluster = "localnet"
