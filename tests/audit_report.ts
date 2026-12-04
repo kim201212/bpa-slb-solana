@@ -76,6 +76,6 @@ describe("auditor: hash and number", () => {
     const panel = fs.readFileSync(path.join(ROOT, "frontend/src/AuditorPanel.tsx"), "utf8");
     assert.include(panel, "auditReport(document, salt");
     assert.notInclude(panel, "auditCommitment(");
-    assert.include(panel, "number mismatch");
+    assert.include(panel, "수치 불일치");
   });
 });

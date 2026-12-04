@@ -40,7 +40,7 @@ describe("coupon step motion", () => {
   it("counts only when the polled rate rises, and a later 525 poll does not replay", () => {
     const step = rateStep(500, 525);
     assert.deepEqual(step, { kind: "step-up", from: 500, to: 525 });
-    assert.equal(stepAnnouncement(step), "Coupon 525 basis points");
+    assert.equal(stepAnnouncement(step), "쿠폰 525 bp");
     assert.deepEqual(rateStep(525, 525), { kind: "hold", display: 525 });
     assert.equal(stepAnnouncement(rateStep(525, 525)), null);
   });

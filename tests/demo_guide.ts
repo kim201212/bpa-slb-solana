@@ -73,26 +73,26 @@ describe("demo guide: flow", () => {
       ["기간 개설", "데이터 · 서명", "온체인 기록", "기한 후 Crank", "쿠폰 확정"],
     );
     assert.deepEqual(states(null), ["current", "todo", "todo", "todo", "todo"]);
-    assert.include(demoFlow(null).now, "Start local demo");
+    assert.include(demoFlow(null).now, "로컬 데모 시작");
 
     assert.deepEqual(states(open), ["done", "current", "todo", "todo", "todo"]);
-    assert.include(demoFlow(open).now, "Submit met");
+    assert.include(demoFlow(open).now, "달성 제출");
 
     const reported = { ...open, hasOnTimeReport: true };
     assert.deepEqual(states(reported), ["done", "done", "done", "current", "todo"]);
-    assert.include(demoFlow(reported).now, "deadline passes");
+    assert.include(demoFlow(reported).now, "기한이 지나면");
 
     // At the deadline second the report is still on time and crank is still off.
-    assert.include(demoFlow({ ...reported, clock: 140 }).now, "deadline passes");
+    assert.include(demoFlow({ ...reported, clock: 140 }).now, "기한이 지나면");
     const past = { ...reported, clock: 141 };
     assert.deepEqual(states(past), ["done", "done", "done", "current", "todo"]);
-    assert.include(demoFlow(past).now, "Crank compares");
+    assert.include(demoFlow(past).now, "Crank는");
 
     const closed = { ...past, outcome: 1, outcomeLabel: "Met" };
     assert.deepEqual(states(closed), ["done", "done", "done", "done", "done"]);
-    assert.include(demoFlow(closed).now, "met the target");
+    assert.include(demoFlow(closed).now, "목표를 달성");
     assert.include(demoFlow(closed).now, "500 bp");
-    assert.include(demoFlow(closed).now, "Open next period");
+    assert.include(demoFlow(closed).now, "다음 기간 열기");
   });
 
   it("marks the report steps skipped when the deadline passes with no on-time report", () => {
@@ -106,11 +106,11 @@ describe("demo guide: flow", () => {
   });
 
   it("says what a document does to the coupon, before and after the one step-up", () => {
-    assert.equal(couponEffect(true, false, 500, 25), "Met. The coupon stays at 500 bp.");
-    assert.equal(couponEffect(false, false, 500, 25), "Missed. The coupon steps up to 525 bp.");
-    assert.include(couponEffect(true, true, 500, 25), "Already stepped, the coupon does not move again");
+    assert.equal(couponEffect(true, false, 500, 25), "달성. 쿠폰은 500 bp를 유지합니다.");
+    assert.equal(couponEffect(false, false, 500, 25), "미달. 쿠폰이 525 bp로 오릅니다.");
+    assert.include(couponEffect(true, true, 500, 25), "이미 올랐으므로 쿠폰은 다시 움직이지 않습니다");
     assert.include(couponEffect(true, true, 500, 25), "525 bp");
-    assert.include(couponEffect(false, true, 500, 25), "Already stepped, the coupon does not move again");
+    assert.include(couponEffect(false, true, 500, 25), "이미 올랐으므로 쿠폰은 다시 움직이지 않습니다");
     assert.include(couponEffect(false, true, 500, 25), "525 bp");
   });
 });

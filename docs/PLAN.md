@@ -234,7 +234,7 @@ Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-sol
 
 ## Open questions
 
-The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is `BPA sustainability-linked bond for the Arctic route`. The measured KPI stays the bunkering non-clean share.
+The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is `BPA 북극항로 연계 지속가능연계채권`. The measured KPI stays the bunkering non-clean share.
 
 The stage script is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). It uses the same issuer, external verifier, and percent labels as the page.
 

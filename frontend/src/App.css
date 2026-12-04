@@ -66,6 +66,7 @@ body {
   font-size: var(--text-md);
   font-weight: 400;
   line-height: 1.55;
+  word-break: keep-all;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "tnum" 1;
 }
@@ -107,6 +108,7 @@ code {
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 400;
+  word-break: break-all;
 }
 
 ::selection {

@@ -8,18 +8,9 @@ import "./DemoGuide.css";
 
 type Kind = "met" | "miss";
 
-/**
- * The #76 example-data sentence. The stage and the supply rows each show it
- * once. The Korean half is that fixed sentence, not a heading gloss.
- */
-export function ExampleDataNote({ where = "stage" }: { where?: "stage" | "desk" }) {
-  return (
-    <p className={where === "desk" ? "example-note example-note-desk" : "example-note"}>
-      <span lang="ko">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</span>
-      {" · "}
-      Supply figures are example data for this demo, not a BPA statistic.
-    </p>
-  );
+/** The one example-data label, on the supply rows. */
+function ExampleDataNote() {
+  return <p className="example-note example-note-desk">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</p>;
 }
 
 /**
@@ -41,7 +32,7 @@ export function FlowStrip({ view, children }: { view: DemoView | null; children?
         },
   );
   return (
-    <section className="flow" aria-label="Demo steps">
+    <section className="flow" aria-label="데모 단계">
       <ol className="flow-steps">
         {flow.steps.map((step) => (
           <li
@@ -52,7 +43,7 @@ export function FlowStrip({ view, children }: { view: DemoView | null; children?
             <span className="flow-name" lang="ko">
               {step.title}
             </span>
-            {step.state === "skipped" ? <span className="sr-only"> skipped</span> : null}
+            {step.state === "skipped" ? <span className="sr-only"> 건너뜀</span> : null}
           </li>
         ))}
       </ol>
@@ -89,21 +80,21 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
   const submitted = onChainKind === kind;
   const slot = onTimeHex !== null ? "on-time" : "late";
   const holds = submitted
-    ? `Period ${periodIndex} holds this document (${slot}).`
-    : `Submit ${kind} will send this document.`;
+    ? `기간 ${periodIndex}이 이 문서를 보유합니다 (${slot === "on-time" ? "기한 내" : "지연"}).`
+    : `${kind === "met" ? "달성 제출" : "미달 제출"}을 누르면 이 문서가 전송됩니다.`;
 
   return (
-    <section className="supply" aria-label="Supply data">
-      <h2>Supply</h2>
+    <section className="supply" aria-label="공급량">
+      <h2>공급량</h2>
       <div className="supply-preview">
-        <div className="supply-toggle" role="group" aria-label="Preview a document">
+        <div className="supply-toggle" role="group" aria-label="문서 미리보기">
           <button
             type="button"
             className="supply-tab"
             aria-pressed={kind === "met"}
             onClick={() => setKind("met")}
           >
-            Met
+            달성
           </button>
           <button
             type="button"
@@ -111,25 +102,25 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
             aria-pressed={kind === "miss"}
             onClick={() => setKind("miss")}
           >
-            Miss
+            미달
           </button>
         </div>
         <p className="supply-holds">{holds}</p>
       </div>
 
       {breakdown === null ? (
-        <p className="hint">This document cannot be shown as a table.</p>
+        <p className="hint">이 문서는 표로 풀 수 없습니다.</p>
       ) : (
         <>
-          <ExampleDataNote where="desk" />
+          <ExampleDataNote />
           <table className="supply-table">
             <thead>
               <tr>
-                <th scope="col">Fuel</th>
+                <th scope="col">연료</th>
                 <th scope="col" className="num">
-                  Tonnes
+                  톤
                 </th>
-                <th scope="col">Clean</th>
+                <th scope="col">구분</th>
               </tr>
             </thead>
             <tbody>
@@ -137,13 +128,13 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
                 <tr key={row.fuel}>
                   <th scope="row">{row.fuel}</th>
                   <td className="num">{formatTonnes(row.tonnes)}</td>
-                  <td>{row.clean ? "clean" : "not clean"}</td>
+                  <td>{row.clean ? "청정" : "비청정"}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <th scope="row">Total</th>
+                <th scope="row">합계</th>
                 <td className="num">{formatTonnes(breakdown.totalTonnes)}</td>
                 <td />
               </tr>
@@ -160,35 +151,34 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
           />
 
           <p className="supply-custody">
-            The attained share and the commitment hash go on chain. The rows and the salt stay off
-            chain. The auditor re-hashes the disclosed document.
+            달성 비중과 commitment 해시는 체인에 올라갑니다. 공급 행과 salt는 체인 밖에 남습니다.
+            감사인은 공개된 문서를 다시 해시합니다.
           </p>
           <details className="disclosure">
-            <summary>On-chain and off-chain values</summary>
+            <summary>온체인 · 오프체인 값</summary>
             <dl className="supply-values">
               <dt>attained</dt>
               <dd>
-                <code>{breakdown.attainedScaled}</code> = {scaledToPercent(breakdown.attainedScaled)}%, on
-                chain
+                <code>{breakdown.attainedScaled}</code> = {scaledToPercent(breakdown.attainedScaled)}%, 온체인
               </dd>
               <dt>commitment</dt>
               <dd>
                 <code title={commitment}>
                   {commitment.slice(0, 8)}…{commitment.slice(-4)}
                 </code>
-                , SHA-256 of the document and the salt, on chain
+                , 문서와 salt의 SHA-256, 온체인
               </dd>
-              <dt>signature</dt>
-              <dd>64-byte ed25519 signature from the external verifier, on chain</dd>
-              <dt>rows</dt>
-              <dd>the tonnes in the table, off chain</dd>
+              <dt>서명</dt>
+              <dd>외부 검증기관의 ed25519 서명 64바이트, 온체인</dd>
+              <dt>공급 행</dt>
+              <dd>표의 톤수, 오프체인</dd>
               <dt>salt</dt>
-              <dd>32 bytes mixed into the hash, off chain</dd>
+              <dd>해시에 섞는 32바이트, 오프체인</dd>
             </dl>
           </details>
           <p className="supply-jump-line">
             <a className="supply-jump" href="#auditor-check">
-              Auditor check
+              해시 대조
             </a>
           </p>
         </>
@@ -217,10 +207,10 @@ function Verdict({
   return (
     <div className="supply-hero">
       <p className="supply-calc">
-        non-clean {formatTonnes(nonClean)} t ÷ total {formatTonnes(total)} t ={" "}
+        비청정 {formatTonnes(nonClean)} t ÷ 전체 {formatTonnes(total)} t ={" "}
         <span className="supply-share">{percent}%</span>
       </p>
-      <p className="supply-vs">vs {target.toFixed(3)}% target</p>
+      <p className="supply-vs">목표 {target.toFixed(3)}%와 비교</p>
       <p className="supply-effect">{couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS)}</p>
     </div>
   );
@@ -252,7 +242,7 @@ function cleanFootnote(fuels: string[]): string {
   const expected = [...DEFAULT_CLEAN_FUELS].map((name) => name.toLowerCase()).sort();
   const isDefault = got.length === expected.length && got.every((name, index) => name === expected[index]);
   if (isDefault) {
-    return "The clean set is ammonia, biofuel, hydrogen and methanol, and LNG is not counted as clean.";
+    return "청정 연료는 암모니아, 바이오연료, 수소, 메탄올이며, LNG는 청정으로 세지 않습니다.";
   }
-  return `The clean set in this document is ${fuels.join(", ")}.`;
+  return `이 문서의 청정 연료는 ${fuels.join(", ")}입니다.`;
 }
