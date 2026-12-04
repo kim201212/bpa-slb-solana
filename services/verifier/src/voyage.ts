@@ -370,11 +370,11 @@ export function parseCleanFuelList(text: string): string[] {
 
 export function canonicalFuelType(name: string): string {
   const key = name.trim().toLowerCase().replace(/[\s_-]+/g, "");
-  const canonical = FUEL_ALIASES[key];
-  if (canonical === undefined) {
+  // Own keys only. `FUEL_ALIASES["constructor"]` is inherited from Object.prototype.
+  if (!Object.prototype.hasOwnProperty.call(FUEL_ALIASES, key)) {
     throw new Error(`unknown fuel type ${JSON.stringify(name)}`);
   }
-  return canonical;
+  return FUEL_ALIASES[key];
 }
 
 /** Sign and submit require a complete bunkering document. Commit checks fields that are present. */
