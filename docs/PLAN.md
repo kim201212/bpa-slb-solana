@@ -236,9 +236,7 @@ Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-sol
 
 The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is `BPA 친환경 북극항로 연계 SLB`. The measured KPI stays the bunkering non-clean share.
 
-Still open, and not decided by this document:
-
-- **Whether LNG counts as clean.** Decided 2026-12-04 (#86): it does not. The clean set is zero or near-zero fuels, and fossil LNG has methane slip on a well-to-wake basis. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. The share formula does not special-case LNG. `share-met.json` and `share-miss.json` state the default `clean_fuels` and include an LNG line, so that line counts as non-clean until `--clean-fuels` replaces the set.
+Whether LNG counts as clean was decided 2026-12-04 (#86): it does not. The clean set is zero or near-zero fuels, and fossil LNG has methane slip on a well-to-wake basis. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. The share formula does not special-case LNG. `share-met.json` and `share-miss.json` state the default `clean_fuels` and include an LNG line, so that line counts as non-clean until `--clean-fuels` replaces the set.
 
 The stage script is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). It uses the same issuer, external verifier, and percent labels as the page.
 
