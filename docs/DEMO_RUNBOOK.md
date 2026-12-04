@@ -2,7 +2,7 @@
 
 Timed stage script for the judges. Same program as the [demo script](PLAN.md#demo-script-same-code-both-outcomes): an on-time report inside the target leaves the coupon at **500 bp**, and a report above the target steps it to **525 bp**. The one-command rehearsal is [DEMO.md](DEMO.md). The page that the room looks at is the Vite app: the coupon figure, the [bond timeline](../frontend/src/BondTimeline.tsx), and the auditor check.
 
-Do the build before the slot. The clock below starts at the toolchain check, with `anchor build` already finished. Two deadline waits of about 40 seconds sit inside that clock. Talking through the timeline and the hash uses the rest. A short slot is the last section before the fallback.
+Do the build before the slot. The clock below starts at the toolchain check, with `anchor build` already finished. **Start local demo** stores the report deadline as the Clock sysvar plus 40 seconds, and it does that before the page paints 500 bp. **Submit met** is the next click after that figure appears. The same rule applies to **Submit miss** after **Open next period**. Talking that can wait sits after the on-time click, or after crank. A short slot is the last section before the fallback.
 
 ## Addresses that stay put
 
@@ -38,18 +38,18 @@ anchor build
 | --- | --- | --- |
 | 1. Toolchain check | Version lines for Solana 4.1.2 and Anchor 1.2.2 | 0:30 |
 | 2. Validator and deploy | Health `ok`, program id on the deploy line | 1:00 |
-| 3. Open the UI | Title, empty bond, empty timeline | 0:30 |
-| 4. Start local demo | **500 bp**, thawed 1000, frozen second wallet | 0:45 |
-| 5. Submit met | On-time 3.114, rating A, coupon still 500 | 0:30 |
-| 6. Auditor hash-verify | `match`, then `mismatch` | 1:00 |
-| 7. Crank the met period | Outcome Met, timeline 500 → 500 | 1:00 |
-| 8. Open next period | Period 1, Open, coupon still 500 | 0:20 |
-| 9. Submit miss | On-time 6.228, rating E, coupon still 500 | 0:30 |
-| 10. Crank the miss period | **525 bp**, `stepped_up`, timeline 500 → 525 | 1:15 |
+| 3. Open the UI | Title, empty bond, auditor panel already filled | 1:20 |
+| 4. Start local demo | **500 bp**, clock line still `still at or before` | 0:10 |
+| 5. Submit met, the next click | On-time 3.114, rating A, coupon still 500 | 0:05 |
+| 6. Auditor hash-verify | `match`, then `mismatch`, while period 0 is current | 0:45 |
+| 7. Crank the met period | Outcome Met, timeline 500 → 500, then the reading | 1:30 |
+| 8. Open next period | Period 1, Open, a new 40-second deadline | 0:10 |
+| 9. Submit miss, the next click | On-time 6.228, rating E, coupon still 500 | 0:10 |
+| 10. Crank the miss period | **525 bp**, `stepped_up`, timeline 500 → 525 | 1:40 |
 | 11. Late report (optional) | Late 3.114, coupon stays 525, second crank refused | 0:40 |
 | | | **8:00** |
 
-Steps 5–7 share the first deadline, about 40 seconds from **Start local demo**. Steps 9–10 share the second. The click itself is a couple of seconds. The budget around each wait is the sentence you say while the Clock line catches up.
+Steps 3 and the reading after each crank are where the sentences go. Steps 4 and 5 are one motion: the 40-second deadline is already running when 500 bp appears, and a full minute of talk before **Submit met** stores that report in the late slot. Crank then sees an empty on-time slot, outcome MissedAbsent, and the coupon steps to 525 bp. Steps 8 and 9 are the same motion on the new deadline. Step 6 fits in the seconds that remain after the met report is on time. If the clock line has already flipped to `past`, crank first, then do step 6 before **Open next period**. The on-time hash is unchanged by crank.
 
 ## 1. Toolchain check (0:30)
 
@@ -108,7 +108,7 @@ Program Id: 6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5
 
 `solana balance --url http://127.0.0.1:8899 --keypair target/stage-payer.json` prints `500000000 SOL`. That balance is the local genesis mint.
 
-## 3. Open the UI (0:30)
+## 3. Open the UI (1:20)
 
 Terminal B:
 
@@ -126,11 +126,14 @@ The page shows:
 - `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
 - `Clock sysvar is unread.`
 - `No demo bond on this validator yet.` and the button **Start local demo**.
+- The auditor panel is already on this empty page. The KPI box is `fixtures/auditor/matching.json` and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
 - Bond timeline: `No bond accounts on this validator.`
 
-## 4. Start local demo (0:45)
+Read the title here. **Start local demo** is what starts the 40-second clock.
 
-Click **Start local demo**.
+## 4. Start local demo (0:10)
+
+Click **Start local demo**. When the figure shows 500 bp, the clock line should still say `still at or before`. Step 5 is the next click. If that line already says `past`, startup took the whole window. Reset the validator and deploy again, then repeat this step, so the met report is not written into the late slot.
 
 Expected, within a few seconds:
 
@@ -141,13 +144,16 @@ Expected, within a few seconds:
 - On-time report `None`. Late report `None`.
 - `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.`
 - `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
-- **Crank** is disabled. **Submit met**, **Submit miss**, and **Open next period** are enabled. Leave **Open next period** alone until step 8.
-- The line under the buttons reads `Last signature` and then the bond address `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo`. Later clicks replace that line with a transaction signature.
+- **Crank** is disabled. **Submit met**, **Submit miss**, and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
+- Below the auditor panel, `Last signature` is the bond address `4VdGP7rX51puQStuD6pY58YL1L34cGhJ5iqaVNTaGVDo`. Later clicks replace that line with a transaction signature.
 - Bond timeline, period 0: outcome `Open`, `TARGET 5.000 gCO2/DWT-nm (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`.
+- That open row's coupon record is the unset placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `0000000000000000000000000000000000000000000000000000000000000000`. `AFTER not written` is that placeholder. The record stays this way until crank.
 
-## 5. Met path, submit (0:30)
+## 5. Met path, submit (0:05)
 
-Click **Submit met**. This is `fixtures/dcs/container-met.json`: 1,000 t HFO, attained 3.114, which is under the target 5.000.
+Click **Submit met** while the clock line says `still at or before`. This is the next click after step 4, in the same breath. The deadline was stored when **Start local demo** began, which is a few seconds before the figure appeared, so the line already shows less than 40 seconds left.
+
+This is `fixtures/dcs/container-met.json`: 1,000 t HFO, attained 3.114, which is under the target 5.000. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
 
 Expected:
 
@@ -155,11 +161,14 @@ Expected:
 - On-time report: `3.114 gCO2/DWT-nm, rating A, verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`, then the submit time.
 - Late report stays `None`.
 - On the next timeline poll (about 2 seconds) period 0 reads `ATTAINED 3.114 gCO2/DWT-nm (3114000), on-time report not copied yet` and `AFTER not written`.
+- The coupon record on that open row is still the placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` of 64 hex zeros.
 - **Crank** stays disabled while the clock line says `still at or before`.
 
-## 6. Auditor hash-verify (1:00)
+## 6. Auditor hash-verify (0:45)
 
-Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. The panel compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it.
+Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. Use the seconds that remain while the clock line says `still at or before`. If that line has flipped to `past`, do step 7 first, then come back to this check before **Open next period**. Crank leaves the on-time commitment in place.
+
+The panel compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits above the `Last signature` line.
 
 The KPI box starts as `fixtures/auditor/matching.json` (the met document, `tonnes` `1000`). Click **Check commitment**.
 
@@ -186,7 +195,7 @@ npm run verifier -- commit --fixture fixtures/auditor/tampered.json --salt a5a5a
 
 After npm's script header, each command prints the canonical JSON, then the hex above.
 
-## 7. Met path, crank (1:00)
+## 7. Met path, crank (1:30)
 
 Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` **Crank** enables on that poll. Click **Crank**.
 
@@ -199,9 +208,9 @@ Expected:
 - Coupon record: `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b`.
 - **Crank** is disabled again.
 
-## 8. Open the next period (0:20)
+## 8. Open the next period (0:10)
 
-Click **Open next period**.
+Click **Open next period**. Step 9 is the next click. This click stores a new deadline 40 seconds ahead, the same way step 4 did.
 
 Expected:
 
@@ -210,20 +219,22 @@ Expected:
 - A new deadline about 40 seconds ahead, and the clock line says `still at or before` that new deadline.
 - On-time report `None` and late report `None` on this period. Period 0 stays on the timeline as Met, 500 → 500.
 - Period 1 on the timeline: `Open`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`.
+- Period 1's coupon record is the open placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` of 64 hex zeros.
 
 The auditor panel follows the current period. A check now, with no report on period 1, says the period has no commitment to compare. The match in step 6 is the one the room already saw.
 
-## 9. Miss path, submit (0:30)
+## 9. Miss path, submit (0:10)
 
-Click **Submit miss**. This is the 2,000 t HFO voyage, attained 6.228, which is above the target 5.000. The page hashes that document at period index 1.
+Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This is the 2,000 t HFO voyage, attained 6.228, which is above the target 5.000. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
 
 Expected:
 
 - The big figure stays `500 bp`.
 - On-time report: `6.228 gCO2/DWT-nm, rating E, verifier CvW3jokvNh48yGaff2rNHM4ijur3hGgRCP55UQqqCBJA`.
+- Period 1 stays open until crank, so its coupon record stays `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` of 64 hex zeros. The attained line updates on the next poll.
 - **Crank** stays disabled until the new deadline passes.
 
-## 10. Miss path, crank (1:15)
+## 10. Miss path, crank (1:40)
 
 When the clock line says the new deadline is past, click **Crank**.
 
@@ -312,17 +323,17 @@ Exit code 0. `npm` also prints a `> demo` header before the first `demo:` line.
 
 After `demo: validator stopped` that RPC port is down, and the timeline of that run is gone with the ledger. The stage machine keeps the validator from step 2 up for the whole slot.
 
-## Short slot (about 3 minutes)
+## Short slot (about 2.5 minutes)
 
 The fallback laptop is already past step 5: validator up, program deployed, page open, met report submitted, clock line already `past report_deadline`. Skip the toolchain, the boot, and the first wait.
 
 | Step | Budget |
 | --- | --- |
-| Click **Crank**. Say the figure stayed 500 and the outcome is Met. | 0:20 |
-| Optional: **Matching fixture**, **Check commitment**, read `match`. Skip the tampered file. | 0:20 |
-| **Open next period**, **Submit miss**, one sentence on 6.228 against 5.000. | 0:30 |
-| Wait out the 40 seconds, click **Crank**, read 525 and the timeline arrow 500 → 525. | 1:20 |
-| | **about 2:30** |
+| Click **Crank**. The figure stayed 500 and the outcome is Met. | 0:20 |
+| Optional: **Matching fixture**, **Check commitment**, read `match`. Skip the tampered file. Period 0 is still current. | 0:20 |
+| **Open next period**, then **Submit miss** as the next click, while the new clock line says `still at or before`. The sentence on 6.228 against 5.000 waits until that report is on the page. | 0:20 |
+| Wait out the new deadline, click **Crank**, read 525 and the timeline arrow 500 → 525. | 1:20 |
+| | **2:20** |
 
 Skip step 11. The late report is the beat you drop first.
 
