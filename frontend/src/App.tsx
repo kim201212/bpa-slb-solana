@@ -347,6 +347,7 @@ export function App() {
         ) : null}
 
         <AuditorPanel
+          periodIndex={view?.periodIndex ?? null}
           onTimeHex={view?.onTime?.commitmentHex ?? null}
           lateHex={view?.late?.commitmentHex ?? null}
         />
