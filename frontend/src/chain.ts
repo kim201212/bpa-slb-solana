@@ -55,6 +55,8 @@ const RATING_LETTERS = ["", "A", "B", "C", "D", "E"] as const;
 
 export interface ReportSlot {
   attainedLabel: string;
+  /** The on-chain `attained_scaled`, before formatting. */
+  attainedScaled: number;
   ratingLetter: string;
   verifier: string;
   submittedAt: number;
@@ -511,6 +513,7 @@ function slotFrom(kpi: KpiAccount, which: "onTime" | "late"): ReportSlot {
   const commitment = which === "onTime" ? kpi.onTimeCommitment : kpi.lateCommitment;
   return {
     attainedLabel: formatKpi(attained.toNumber()),
+    attainedScaled: attained.toNumber(),
     ratingLetter: RATING_LETTERS[rating] ?? String(rating),
     verifier: verifier.toBase58(),
     submittedAt: submittedAt.toNumber(),

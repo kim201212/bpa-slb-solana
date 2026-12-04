@@ -183,6 +183,7 @@ The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering exampl
 Expected:
 
 - The word `match`.
+- Under it, `숫자 대조: 문서에서 계산한 비중 3.114% = 체인의 attained 3.114%`. The check recomputes the share from the document's rows and compares it with the signed number. A hash match alone would not show the number came from this document.
 - `on-time on-chain 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
 - `recomputed 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
 
@@ -190,7 +191,7 @@ Click **Tampered fixture** (VLSFO tonnes `2001`), then **Check commitment** agai
 
 Expected:
 
-- The word `mismatch`.
+- The word `mismatch`. There is no `숫자 대조` line: the document is not the committed one, so its number says nothing about the report.
 - The on-chain line stays `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
 - `recomputed 678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec`
 
@@ -202,6 +203,8 @@ npm run verifier -- commit --fixture fixtures/auditor/tampered.json --salt a5a5a
 ```
 
 After npm's script header, each command prints the canonical JSON, then the hex above.
+
+A third result exists and the page buttons do not produce it: `number mismatch`. It appears when the document hashes to the commitment and its share is not the signed number, for example a report sent with `npm run verifier -- submit ... --attained-scaled <other> --allow-mismatch`. The banner is red and reads `문서에서 계산한 비중 6.228% ≠ 체인의 attained 3.114%`. It is the auditor's off-chain finding. The program does not act on it.
 
 ## 7. Met path, crank (1:30)
 

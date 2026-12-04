@@ -523,3 +523,30 @@ button.supply-tab-on {
   font-weight: 600;
   color: var(--color-navy);
 }
+
+/* Third audit result: same document, different number. */
+
+.auditor-verdict-number-mismatch {
+  border-left-color: var(--color-step);
+  background: #fbe9e7;
+}
+
+.auditor .auditor-verdict .number-mismatch {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-synthesis: none;
+  font-size: 36px;
+  line-height: 1.15;
+  color: var(--color-step);
+}
+
+.auditor-number {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.7);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
