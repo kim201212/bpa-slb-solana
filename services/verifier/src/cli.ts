@@ -2,7 +2,7 @@ import { PublicKey } from "@solana/web3.js";
 import { formatCliError } from "./cli-error";
 import { commitDocument, parseSalt } from "./commitment";
 import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
-import { prepareReport } from "./report";
+import { bindCleanFuels, prepareReport } from "./report";
 import { ratingByte, signReport, verifySignature } from "./sign";
 import { DEFAULT_IDL, defaultPayerPath, defaultRpcUrl, submitKpiReport } from "./submit";
 import {
@@ -48,9 +48,11 @@ const COMMANDS: Record<string, { flags: Set<string>; booleanFlags: Set<string> }
 export async function main(argv: string[]): Promise<void> {
   const { command, flags } = parseArgs(argv);
   if (command === "commit") {
-    const document = readFixture(required(flags, "fixture"));
+    let document = readFixture(required(flags, "fixture"));
     if (isBunkeringSupply(document)) {
       validateBunkeringSupply(document, true);
+      // Same bytes `sign` hashes: the clean set is always in the document.
+      document = bindCleanFuels(document as Record<string, unknown>);
     } else {
       validateVoyage(document, true);
     }
@@ -96,15 +98,22 @@ export async function main(argv: string[]): Promise<void> {
       payerPath: flags.payer ?? defaultPayerPath(),
       idlPath: flags.idl ?? DEFAULT_IDL,
     });
+    // The field prefix names the slot the program wrote.
+    const prefix = sent.slot === "on-time" ? "on_time" : "late";
     process.stdout.write(
       [
         `transaction: ${sent.transaction}`,
-        `on_time_attained_scaled: ${sent.attainedScaled}`,
-        `on_time_commitment: ${sent.commitment.toString("hex")}`,
-        `on_time_signature: ${sent.signature.toString("hex")}`,
+        `${prefix}_attained_scaled: ${sent.attainedScaled}`,
+        `${prefix}_commitment: ${sent.commitment.toString("hex")}`,
+        `${prefix}_signature: ${sent.signature.toString("hex")}`,
         "",
       ].join("\n"),
     );
+    if (sent.slot === "late") {
+      process.stderr.write(
+        "report_deadline has passed: the report is in the late slot. The crank does not read it.\n",
+      );
+    }
     return;
   }
   if (command === "verify-local") {

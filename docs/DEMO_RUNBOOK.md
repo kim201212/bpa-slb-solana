@@ -145,12 +145,12 @@ The figure, the target bar, and `Time left` are on the navy stage. Under `Non-cl
 Expected, within a few seconds:
 
 - The big figure is `500 bp`. Under it, `Base rate, held while the target is met.`
-- `Display rate only; coupon is paid separately.` The compounding formula sits behind `Compounding formula`.
+- `Display rate only. No coupon is paid in this demo.` The compounding formula sits behind `Compounding formula`.
 - A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
 - The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `Time left` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
 - One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` card is above the timeline, under `제출 데이터`.
-- Wallets, along the bottom of the stage: `Transfers only between KYC-allowlisted wallets`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
+- Wallets, along the bottom of the stage: `New token accounts start frozen. Only allowlisted wallets are thawed.`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
 - Open `Wallet accounts` for the full lines: `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.` and `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
 - **Submit met** has the navy fill and brass ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
 - Near the bottom of the right column, under the `Reports` row, `Last signature` is the bond address `GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX`. Later clicks replace that line with a transaction signature.
@@ -161,7 +161,7 @@ Expected, within a few seconds:
 
 Click **Submit met** while the clock line says `still at or before` and the `Time left` figure is still counting. This is the next click after step 4, in the same breath. The deadline was stored when **Start local demo** began, which is a few seconds before the figure appeared, so the `Time left` figure already shows less than `0:40`.
 
-This commits `fixtures/auditor/matching.json`: Busan bunkering supply, VLSFO 2000 t, LNG 1114 t, methanol 96886 t. With `clean_fuels` omitted, the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 3.114% (`3114000`). The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
+This commits `fixtures/auditor/matching.json`: Busan bunkering supply, VLSFO 2000 t, LNG 1114 t, methanol 96886 t. The stated clean set (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 3.114% (`3114000`). The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after the line has flipped to `past` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
 
 Expected:
 
@@ -183,16 +183,16 @@ The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering exampl
 Expected:
 
 - The word `match`.
-- `on-time on-chain 3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`
-- `recomputed 3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`
+- `on-time on-chain 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
+- `recomputed 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
 
 Click **Tampered fixture** (VLSFO tonnes `2001`), then **Check commitment** again.
 
 Expected:
 
 - The word `mismatch`.
-- The on-chain line stays `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.
-- `recomputed b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9`
+- The on-chain line stays `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
+- `recomputed 678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec`
 
 The coupon is still 500. The same two hashes come from the CLI, from the repo root:
 
@@ -213,7 +213,7 @@ Expected:
 - `Bond.current_rate_bps 500 · mint current_rate 500`.
 - Period `0 · Met`.
 - Bond timeline, period 0: outcome `Met`, attained `3.114%`, coupon written `500 bp`.
-- Open `Coupon record`: `ATTAINED 3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`, `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996`.
+- Open `Coupon record`: `ATTAINED 3.114% (3114000)`, `BEFORE 500 bp → AFTER 500 bp`, `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
 - **Crank** is disabled again. **Open next period** has the navy fill and brass ring.
 
 ## 8. Open the next period (0:10)
@@ -232,11 +232,11 @@ Expected:
 
 The auditor panel follows the current period. A check now, with no report on period 1, says the period has no commitment to compare. The match in step 6 is the one the room already saw.
 
-After step 9, **Matching fixture** loads the miss document for period 1 (`fixtures/bunkering/share-miss-period-1.json`), and **Check commitment** shows `match` against `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`. The button picks the met or the miss document whose commitment the current period holds. With no report it loads the period-0 met fixture.
+After step 9, **Matching fixture** loads the miss document for period 1 (`fixtures/bunkering/share-miss-period-1.json`), and **Check commitment** shows `match` against `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`. The button picks the met or the miss document whose commitment the current period holds. With no report it loads the period-0 met fixture.
 
 ## 9. Miss path, submit (0:10)
 
-Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This commits `fixtures/bunkering/share-miss.json` with `period_index` 1 (the same lines as `fixtures/bunkering/share-miss-period-1.json`): Busan bunkering supply, VLSFO 4000 t, LNG 2228 t, methanol 93772 t. With `clean_fuels` omitted, the provisional default (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 6.228% (`6228000`). The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
+Click **Submit miss** while the new clock line says `still at or before`. This is the first action after step 8. This commits `fixtures/bunkering/share-miss.json` with `period_index` 1 (the same lines as `fixtures/bunkering/share-miss-period-1.json`): Busan bunkering supply, VLSFO 4000 t, LNG 2228 t, methanol 93772 t. The stated clean set (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 6.228% (`6228000`). The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after the line has flipped to `past` writes the late slot, and step 10 then treats the period as missed with no on-time report.
 
 Expected:
 
@@ -256,12 +256,12 @@ Expected:
 - Period `1 · MissedAboveTarget`.
 - Bond timeline coupon line: `base 500 bp · step 25 bp · current 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
-- Period 1 fades in: outcome `MissedAboveTarget`, attained `6.228%`, coupon written `525 bp`. Open `Coupon record`: `ATTAINED 6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3`.
+- Period 1 fades in: outcome `MissedAboveTarget`, attained `6.228%`, coupon written `525 bp`. Open `Coupon record`: `ATTAINED 6.228% (6228000)`, `BEFORE 500 bp → AFTER 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
 - **Crank** is disabled again. No button has the brass ring. The miss crank is the last scripted click.
 
 ## 11. Late report (optional, 0:40)
 
-The deadline on period 1 is already past. Click **Submit met** once more. The program stores that signature in the late slot and leaves the on-time slot and the coupon alone. The late commitment is the met document with `period_index` 1, so it is not the period-0 hash `3d237e9d…d996`.
+The deadline on period 1 is already past. Click **Submit met** once more. The program stores that signature in the late slot and leaves the on-time slot and the coupon alone. The late commitment is the met document with `period_index` 1, so it is not the period-0 hash `13bf0474…9574`.
 
 Expected:
 
@@ -293,7 +293,7 @@ The page stays on 525 bp.
 
 ## Rehearsal: one command, both outcomes
 
-Run this the morning of the demo, or any time the stage validator is not on that port. It boots its own validator, deploys, runs the met path and the miss path, prints one `demo:` line per step, and then stops the validator. It does not click the page, and it does not submit a late report. The two submit lines are `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json`. The verifier takes them as `busan-port-bunkering-supply/v1`. The files omit `clean_fuels`, so the provisional default applies: ammonia, biofuel, hydrogen, methanol; LNG is excluded.
+Run this the morning of the demo, or any time the stage validator is not on that port. It boots its own validator, deploys, runs the met path and the miss path, prints one `demo:` line per step, and then stops the validator. It does not click the page, and it does not submit a late report. The two submit lines are `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json`. The verifier takes them as `busan-port-bunkering-supply/v1`. The files state `clean_fuels` as the default set (ammonia, biofuel, hydrogen, methanol; LNG is excluded).
 
 Full slot, the 150-second period and 60-second report window from the plan. Wall clock is about eight minutes, almost all of it the two deadline waits (210 seconds each):
 

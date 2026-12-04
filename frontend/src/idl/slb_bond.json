@@ -4,7 +4,7 @@
     "name": "slb_bond",
     "version": "0.1.0",
     "spec": "0.1.0",
-    "description": "Shipping sustainability-linked bond program"
+    "description": "Sustainability-linked bond program"
   },
   "instructions": [
     {
@@ -944,7 +944,11 @@
         "",
         "The previous instruction must be the ed25519 precompile over the",
         "97-byte message for these arguments. The verifier does not sign this",
-        "instruction; the precompile carries the signature."
+        "instruction; the precompile carries the signature.",
+        "",
+        "Replacing a filled on-time slot is the exception: the `payer` signer",
+        "must be the verifier that holds the slot, so a third party cannot",
+        "resend a superseded report."
       ],
       "discriminator": [
         64,
@@ -1284,13 +1288,18 @@
       "code": 6026,
       "name": "NextPeriodIndexMismatch",
       "msg": "period_index is not the bond's next period"
+    },
+    {
+      "code": 6027,
+      "name": "OnTimeReplaceNotVerifier",
+      "msg": "only the verifier that holds the on-time slot can replace it, as the payer"
     }
   ],
   "types": [
     {
       "name": "Bond",
       "docs": [
-        "One shipping sustainability-linked bond.",
+        "One sustainability-linked bond.",
         "",
         "The bond PDA is the mint authority, the freeze authority, and the",
         "interest-bearing rate authority."
@@ -1525,7 +1534,7 @@
           {
             "name": "target_scaled",
             "docs": [
-              "gCO2 per DWT-nm, times `1_000_000`."
+              "KPI target, times `1_000_000`. Lower is better."
             ],
             "type": "u64"
           },
@@ -1579,7 +1588,7 @@
     {
       "name": "VerifierRecord",
       "docs": [
-        "A class-society key allowed to sign KPI reports for this bond."
+        "An external verifier key allowed to sign KPI reports for this bond."
       ],
       "type": {
         "kind": "struct",

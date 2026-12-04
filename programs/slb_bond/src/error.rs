@@ -89,6 +89,13 @@ pub enum SlbBondError {
 
     #[msg("period_index is not the bond's next period")]
     NextPeriodIndexMismatch,
+
+    /// Appended last so the codes above keep their numbers. The signed
+    /// message has no revision, so an older signature from the same verifier
+    /// is still valid. Only the verifier, as the `payer` signer, may replace
+    /// its own on-time report.
+    #[msg("only the verifier that holds the on-time slot can replace it, as the payer")]
+    OnTimeReplaceNotVerifier,
 }
 
 #[cfg(test)]
@@ -107,6 +114,10 @@ mod tests {
         assert_eq!(
             ERROR_CODE_OFFSET + (SlbBondError::PeriodAlreadyClosed as u32),
             6023
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::OnTimeReplaceNotVerifier as u32),
+            6027
         );
     }
 }

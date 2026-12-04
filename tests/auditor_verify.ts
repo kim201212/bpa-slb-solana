@@ -11,9 +11,9 @@ const ROOT = path.join(__dirname, "..");
 const DEMO_SALT = "a5".repeat(32);
 
 /** SHA-256(canonical matching doc || 32 bytes 0xA5). */
-const MATCHING_HEX = "3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996";
+const MATCHING_HEX = "13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574";
 /** Same document with VLSFO tonnes 2001. */
-const TAMPERED_HEX = "b2d6f4a1fab0de09524d53ce3a60d4907e3e74d06eb4eb004abe01585a7863e9";
+const TAMPERED_HEX = "678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec";
 
 function readJson(relative: string): { text: string; value: unknown } {
   const text = fs.readFileSync(path.join(ROOT, relative), "utf8").trim();
@@ -34,12 +34,13 @@ describe("auditor hash verify", () => {
     };
     assert.equal(document.example_data, true);
     assert.equal(document.schema, BUNKERING_SCHEMA);
-    assert.equal(document.clean_fuels, undefined);
+    // The disclosed document states the clean set, so the hash covers it.
+    assert.deepEqual(document.clean_fuels, DEFAULT_CLEAN_FUELS);
     assert.equal(matching.text, shareMet.text);
     assert.deepEqual(DEFAULT_CLEAN_FUELS, ["ammonia", "biofuel", "hydrogen", "methanol"]);
     assert.notInclude(DEFAULT_CLEAN_FUELS, "LNG");
     const parsed = validateBunkeringSupply(matching.value, false);
-    assert.equal(parsed.cleanFuels, undefined);
+    assert.deepEqual(parsed.cleanFuels, DEFAULT_CLEAN_FUELS);
     assert.equal(computeNonCleanShare(parsed).attainedScaled, 3_114_000);
     validateBunkeringSupply(tampered.value, false);
     const tamperedDoc = tampered.value as { supplies: { fuel_type: string; tonnes: string }[] };

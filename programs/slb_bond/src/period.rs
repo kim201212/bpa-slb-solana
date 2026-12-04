@@ -28,7 +28,7 @@ pub fn clock_after_deadline(now: i64, report_deadline: i64) -> bool {
     now > report_deadline
 }
 
-/// Met when an on-time report's attained CII is at or below the target.
+/// Met when an on-time report's attained KPI is at or below the target.
 /// A missing on-time slot is `MissedAbsent`, including when only the late
 /// slot is filled. The caller passes `on_time_present`, never `late_present`.
 pub fn classify_on_time_report(

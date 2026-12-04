@@ -35,13 +35,13 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 | --- | --- |
 | KPI | Non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better. The program compares signed `attained` with the period's `target`. Met means `attained <= target`. The target is one integer per period, scaled by 10^6. The screen labels `5_000_000` as **5.000%**. How BPA picked the target stays off-chain. The program does not read a direction flag and does not read IMO reduction factors. Demo targets are illustrative. Decided 4 Dec 2026. |
 | Why a custom target | The ceiling is BPA's bond-specific share, not a regulatory CII line. The offline CII calculator can still print a MEPC reference. That printout is not this bond's target. |
-| LNG | Whether LNG counts as clean is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. The share formula does not special-case LNG. |
+| LNG | Whether LNG counts as clean was decided 2026-12-04 (#86): LNG is excluded from the default `clean_fuels` set: ammonia, biofuel, hydrogen, methanol. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, that default applies. The share formula does not special-case LNG. |
 | Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo passes a period of about 2.5 minutes and a deadline one minute after period end, so both outcomes run live on the same code. |
 | Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
 | Subject | One numeric supply-series ID in `vessel_imo` (demo `1234567`). Capacity fields stay; the share does not divide by deadweight. See [Field mapping](#field-mapping-frozen-names). The bulk-carrier file remains a calculator golden test. It is not the demo KPI. |
 | Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
 | Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
-| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. The manual workflow is in [DEPLOY_DEVNET.md](DEPLOY_DEVNET.md). It has not been run, so devnet is not deployed yet. |
+| Cluster for the demo | Local validator. Devnet is a rehearsal extra if the hall network cooperates. The live proof is the local run, because that is where a fresh clock and a reset are available. The manual workflow is in [DEPLOY_DEVNET.md](DEPLOY_DEVNET.md). It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. |
 
 Illustrative demo target. The same scaled integers as before, labeled as percent, so the met path stays 500 bp and the miss path stays 525 bp:
 
@@ -49,7 +49,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 - Met: **3.114%** (`attained_scaled = 3_114_000`). Coupon stays **500 bp**.
 - Miss: **6.228%** (`attained_scaled = 6_228_000`). Coupon steps to **525 bp**.
 
-`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With `clean_fuels` omitted, `verifier sign` writes `3114000` and `6228000`. `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` on that path and does not pass `--clean-fuels`. Voyage files with no `schema` key still go through `compute_cii`, which yields the same attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Those voyage files stay in the verifier tests. Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the provisional default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
+`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With the default `clean_fuels` stated, `verifier sign` writes `3114000` and `6228000`. `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` on that path and does not pass `--clean-fuels`. Voyage files with no `schema` key still go through `compute_cii`, which yields the same attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Those voyage files stay in the verifier tests. Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
 
 ## Field mapping (frozen names)
 
@@ -104,7 +104,7 @@ Dev days are 1–4 Dec 2026. Online prelim is 9 Dec. Demo day is 15 Dec.
 | Tue 2 Dec (day 2) | Issues 3 and 7. A test submits a signed report. Wrong signer, wrong message, and a tampered commitment fail. The CLI can sign and submit the met fixture. |
 | Wed 3 Dec (day 3) | Issues 4 and 5. Crank keeps 500 on the met fixture and moves 500 → 525 on the miss fixture and on a missing report. A later period does not move 525. Calculator golden tests pass, including the bulk fixture. |
 | Thu 4 Dec (day 4) | Issue 8, then issue 6. The UI shows the rate change live for both paths. THETIS lookup works from the cache. If the UI is still open at the end of the day, THETIS moves to 5–8 Dec and the UI stays on day 4. |
-| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration. The `deploy-devnet` workflow is already in the repo and has not been run, so devnet is not deployed yet. No new account or instruction. |
+| Fri 5 – Tue 8 Dec | Fix, rehearse the timed script, write the two-minute judge narration. The `deploy-devnet` workflow is already in the repo. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. No new account or instruction. |
 | Wed 9 Dec | Prelims. Submit the repo, the local demo script, and a short recording if the form allows. |
 | Thu 10 – Mon 14 Dec | Rehearse on a clean validator. Freeze the fixture files. Prepare a fallback: a second machine with the validator already running and the met report already submitted, so a bad network minute does not eat the deadline. |
 | Tue 15 Dec | Demo day. |
@@ -115,7 +115,7 @@ Times are the demo arguments, not constants in the program.
 
 1. Start a clean local validator and run init. Period length **150 seconds**. Report window **60 seconds**. Deadline = period end + 60 seconds. Target scaled `5_000_000`. Rate **500**.
 2. Allowlist the investor wallet, mint units, show the frozen-by-default behavior with a second wallet that was never allowlisted.
-3. **Met path.** The external verifier submits the on-time report. The UI shows attained **3.114%** and still shows 500, because the rate moves at crank time. The runner submits `fixtures/bunkering/share-met.json`. The file omits `clean_fuels`, so the provisional default yields attained scaled `3_114_000`.
+3. **Met path.** The external verifier submits the on-time report. The UI shows attained **3.114%** and still shows 500, because the rate moves at crank time. The runner submits `fixtures/bunkering/share-met.json`. The file states the default `clean_fuels`, which yields attained scaled `3_114_000`.
 4. Wait until the UI, which reads the Clock sysvar, says the deadline has passed. Crank. UI stays **500**. Outcome on the period account is Met.
 5. Admin opens the next period with the same short durations.
 6. **Miss path.** Either submit the miss report, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525. The runner's miss file is `fixtures/bunkering/share-miss-period-1.json` (attained scaled `6_228_000`, shown as **6.228%**).
@@ -185,12 +185,12 @@ tests/                      Anchor tests, plugin unit tests, devnet rent checks
 scripts/                    demo runner and the devnet rent helper
 docs/                       PLAN, ARCHITECTURE, ISSUES, DEMO, DEPLOY_DEVNET, TOOLCHAIN
 .github/workflows/ci.yml                 push and pull request
-.github/workflows/deploy-devnet.yml      manual only; devnet is not deployed yet
+.github/workflows/deploy-devnet.yml      manual only; see the Actions tab for the latest run
 ```
 
 ## CI
 
-`.github/workflows/ci.yml` runs on push and pull request. `.github/workflows/deploy-devnet.yml` is a second workflow, `workflow_dispatch` only. That workflow has not been run, so devnet is not deployed yet.
+`.github/workflows/ci.yml` runs on push and pull request. `.github/workflows/deploy-devnet.yml` is a second workflow, `workflow_dispatch` only. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green.
 
 The `anchor` job, in order:
 
@@ -235,10 +235,6 @@ Details, quotes, and links are in [ARCHITECTURE.md](ARCHITECTURE.md#verified-sol
 ## Open questions
 
 The KPI, the deadline, and the cure window are decided. The 4 Dec story pivot sets the issuer to BPA and the KPI to the bunkering non-clean share. The screen title is `BPA 친환경 북극항로 연계 SLB`. The measured KPI stays the bunkering non-clean share.
-
-Still open, and not decided by this document:
-
-- **Whether LNG counts as clean.** It is still an open team decision. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the provisional default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. That default is provisional pending the team's LNG definition. The share formula does not special-case LNG. `share-met.json` and `share-miss.json` omit `clean_fuels` and include an LNG line, so that line counts as non-clean until `--clean-fuels` replaces the set.
 
 The stage script is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). It uses the same issuer, external verifier, and percent labels as the page.
 

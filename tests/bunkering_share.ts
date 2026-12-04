@@ -84,7 +84,7 @@ describe("bunkering supply parsing and non-clean share", () => {
   it("computes 95% for the example supply under the default clean set", () => {
     const document = JSON.parse(fs.readFileSync(path.join(ROOT, EXAMPLE), "utf8"));
     const parsed = validateBunkeringSupply(document, false);
-    assert.equal(parsed.cleanFuels, undefined);
+    assert.deepEqual(parsed.cleanFuels, DEFAULT_CLEAN_FUELS);
     assert.equal(computeNonCleanShare(parsed).attainedScaled, EXAMPLE_ATTAINED);
     assert.equal(
       share([
@@ -361,6 +361,34 @@ describe("bunkering supply CLI", () => {
     assert.match(onCommit.stderr, /unknown flag --clean-fuels/);
   });
 
+  it("writes the default clean set into the hashed copy when the file omits it", () => {
+    const stated = JSON.parse(fs.readFileSync(path.join(ROOT, EXAMPLE), "utf8")) as Record<string, unknown>;
+    const { clean_fuels: _omitted, ...bare } = stated;
+    assert.deepEqual(_omitted, DEFAULT_CLEAN_FUELS);
+    const omitting = writeTemp(bare);
+
+    // commit and sign hash the same bytes as the file that states the default set.
+    const expected = commitDocument(stated, parseSalt(DEMO_SALT));
+    const committed = run(["commit", "--fixture", omitting, "--salt", DEMO_SALT]);
+    assert.equal(committed.status, 0, committed.stderr);
+    assert.equal(committed.stdout, `${expected.canonical}\n${expected.commitment.toString("hex")}\n`);
+    assert.include(committed.stdout, '"clean_fuels":["ammonia","biofuel","hydrogen","methanol"]');
+    const signed = run(signArgs([], omitting));
+    assert.equal(signed.status, 0, signed.stderr);
+    assert.equal(messageHex(signed.stdout).slice(65 * 2), expected.commitment.toString("hex"));
+    assert.equal(readU64(messageHex(signed.stdout), 56), EXAMPLE_ATTAINED);
+
+    // The bare file's own hash is not what gets committed.
+    const raw = commitDocument(bare, parseSalt(DEMO_SALT)).commitment.toString("hex");
+    assert.notEqual(raw, expected.commitment.toString("hex"));
+
+    // A different clean set is a different commitment, not only a different share.
+    const withLng = run(signArgs(["--clean-fuels", "ammonia,biofuel,hydrogen,methanol,LNG"], omitting));
+    assert.equal(withLng.status, 0, withLng.stderr);
+    assert.equal(readU64(messageHex(withLng.stdout), 56), 90_000_000);
+    assert.notEqual(messageHex(withLng.stdout).slice(65 * 2), expected.commitment.toString("hex"));
+  });
+
   it("signs the demo share files at 3114000 and 6228000 under the default clean set", () => {
     const metPath = "fixtures/bunkering/share-met.json";
     const missPath = "fixtures/bunkering/share-miss-period-1.json";
@@ -372,13 +400,14 @@ describe("bunkering supply CLI", () => {
     assert.equal(missDoc.schema, BUNKERING_SCHEMA);
     assert.equal(metDoc.period_index, 0);
     assert.equal(missDoc.period_index, 1);
-    assert.equal(metDoc.clean_fuels, undefined);
-    assert.equal(missDoc.clean_fuels, undefined);
+    // The files state the set, so the commitment covers the definition of "clean".
+    assert.deepEqual(metDoc.clean_fuels, DEFAULT_CLEAN_FUELS);
+    assert.deepEqual(missDoc.clean_fuels, DEFAULT_CLEAN_FUELS);
 
     const metCommitment = commitDocument(JSON.parse(metText), parseSalt(DEMO_SALT)).commitment.toString("hex");
     const missCommitment = commitDocument(JSON.parse(missText), parseSalt(DEMO_SALT)).commitment.toString("hex");
-    assert.equal(metCommitment, "3d237e9dc479bec35030b9bec1e19ad9a0446f92d89b12aef8f0c363a2d5d996");
-    assert.equal(missCommitment, "652f9e9306093147c29068b00ccd1c06a67565bb14305eb957987beb5683fec3");
+    assert.equal(metCommitment, "13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574");
+    assert.equal(missCommitment, "db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d");
     // The DCS voyage vector stays the 1,000 t HFO commitment. The demo no longer submits it.
     assert.notEqual(metCommitment, "3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b");
 
@@ -402,6 +431,11 @@ describe("bunkering supply CLI", () => {
     assert.notInclude(demo, "--clean-fuels");
 
     const runbook = fs.readFileSync(path.join(ROOT, "docs/DEMO_RUNBOOK.md"), "utf8");
+    assert.include(runbook, "The files state `clean_fuels`");
+    assert.notInclude(runbook, "The files omit `clean_fuels`");
+    const plan = fs.readFileSync(path.join(ROOT, "docs/PLAN.md"), "utf8");
+    assert.include(plan, "Whether LNG counts as clean was decided 2026-12-04 (#86)");
+    assert.notInclude(plan, "Still open, and not decided by this document");
     assert.include(runbook, "demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A");
     assert.include(
       runbook,
@@ -423,7 +457,8 @@ describe("bunkering supply CLI", () => {
       assert.include(doc, "--clean-fuels");
       assert.include(doc, "ammonia, biofuel, hydrogen, methanol");
       assert.include(doc, "LNG");
-      assert.include(doc, "provisional pending the team's LNG definition");
+      assert.include(doc, "LNG stays out of the default by decision (2026-12-04, #86)");
+      assert.include(doc, "The hashed document always states `clean_fuels`");
       assert.include(doc, "file's `clean_fuels` or with `--clean-fuels`");
       assert.include(doc, "does not take the flag");
       assert.match(doc, /half away from zero/);
