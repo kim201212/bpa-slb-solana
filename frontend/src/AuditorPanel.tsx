@@ -84,8 +84,25 @@ export function AuditorPanel({
   }
 
   return (
-    <section className="panel auditor">
-      <h2>Auditor check</h2>
+    <section className="panel auditor" id="auditor-check" aria-label="Auditor check">
+      <h2>
+        <span lang="ko">해시 대조</span> <span className="en">Auditor check</span>
+      </h2>
+      <div className={onChainHex === null ? "auditor-target" : "auditor-target auditor-target-on"} lang="ko">
+        {onChainHex === null || slot === null ? (
+          <>
+            <b>비교 대상 없음</b> 이 기간에는 아직 온체인 보고가 없습니다. 보고를 제출하면 그 commitment와
+            대조합니다.
+          </>
+        ) : (
+          <>
+            <b>비교 대상</b> Period {periodIndex ?? 0}의 {slot} commitment{" "}
+            <code title={onChainHex}>
+              {onChainHex.slice(0, 8)}…{onChainHex.slice(-4)}
+            </code>
+          </>
+        )}
+      </div>
       <p>Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.</p>
       <p>
         Raw KPI JSON and the salt stay off-chain. This check recomputes the salted SHA-256 with
@@ -93,6 +110,13 @@ export function AuditorPanel({
         period.
         The on-time slot is used when it is filled. Otherwise the late slot is used.
       </p>
+      <ol className="auditor-how" lang="ko">
+        <li>공개된 문서(JSON)와 salt를 아래에 넣습니다.</li>
+        <li>
+          <b>Check commitment</b>를 누르면 SHA-256(문서 + salt)를 다시 계산합니다.
+        </li>
+        <li>체인의 commitment와 같으면 match, 한 글자라도 다르면 mismatch입니다.</li>
+      </ol>
       <label htmlFor="auditor-kpi">
         KPI JSON
         <textarea
@@ -130,7 +154,7 @@ export function AuditorPanel({
         >
           Tampered fixture
         </button>
-        <button type="button" onClick={check}>
+        <button type="button" className="auditor-primary" onClick={check}>
           Check commitment
         </button>
       </div>
@@ -156,10 +180,15 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
     );
   }
   return (
-    <div>
+    <div className={`auditor-verdict auditor-verdict-${verdict.kind}`}>
       <p className={verdict.kind} role={verdict.kind === "mismatch" ? "alert" : "status"}>
         {verdict.kind}
       </p>
+      <div className="auditor-explain" lang="ko">
+        {verdict.kind === "match"
+          ? "공개된 문서의 해시가 체인의 기록과 같습니다. 문서는 제출된 뒤 바뀌지 않았습니다."
+          : "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 당시와 다릅니다."}
+      </div>
       <p>
         {verdict.slot} on-chain <code>{verdict.onChain}</code>
       </p>

@@ -196,9 +196,10 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
                 <dt>salt</dt>
                 <dd>해시에 섞는 32바이트</dd>
               </dl>
-              <p>
-                나중에 문서와 salt를 공개하면 아래 Auditor check에서 해시를 다시 계산해 대조합니다.
-              </p>
+              <p>나중에 문서와 salt를 공개하면 해시를 다시 계산해 체인의 기록과 대조합니다.</p>
+              <a className="supply-jump" href="#auditor-check">
+                해시 대조로 이동 ↓
+              </a>
             </div>
           </div>
         </>

@@ -396,3 +396,130 @@ button.supply-tab-on {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Auditor check: a card next to the data it checks. */
+
+.desk .panel.auditor {
+  padding: 16px 18px 16px;
+  border: 1px solid var(--color-rule);
+  border-top: 4px solid var(--color-brass);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  scroll-margin-top: 16px;
+}
+
+.auditor h2 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 0;
+}
+
+.auditor h2 .en {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--color-ink-2);
+}
+
+.auditor-target {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--color-frozen-bg);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  word-break: keep-all;
+}
+
+.auditor-target b {
+  margin-right: 8px;
+  color: var(--color-ink);
+}
+
+.auditor-target-on {
+  background: var(--color-navy);
+  color: var(--color-on-navy);
+}
+
+.auditor-target-on b {
+  color: var(--color-brass);
+}
+
+.auditor-target code {
+  font-size: 15px;
+}
+
+.desk .panel.auditor > p:first-of-type {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.45;
+  max-width: none;
+}
+
+.auditor-how {
+  margin: 10px 0 0;
+  padding-left: 1.4em;
+  font-size: var(--text-sm);
+  word-break: keep-all;
+}
+
+.auditor-how li + li {
+  margin-top: 2px;
+}
+
+.auditor button.auditor-primary {
+  background: var(--color-navy);
+  border-color: var(--color-navy);
+  color: var(--color-on-navy);
+  margin-left: auto;
+}
+
+.auditor button.auditor-primary:hover {
+  background: var(--color-navy-hover);
+  border-color: var(--color-navy-hover);
+}
+
+.auditor-verdict {
+  margin-top: var(--space-s);
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border-left: 6px solid var(--color-met);
+  background: var(--color-met-bg);
+}
+
+.auditor-verdict-mismatch {
+  border-left-color: var(--color-step);
+  background: #fbe9e7;
+}
+
+.auditor .auditor-verdict .match,
+.auditor .auditor-verdict .mismatch {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  font-size: 44px;
+  line-height: 1.1;
+}
+
+.auditor-explain {
+  margin: 4px 0 8px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  word-break: keep-all;
+}
+
+.auditor-verdict p {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+
+.supply-jump {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-navy);
+}
