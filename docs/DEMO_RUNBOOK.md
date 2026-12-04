@@ -123,7 +123,7 @@ Expected: Vite prints `Local: http://127.0.0.1:5173/`. Open that URL.
 
 The page shows:
 
-- A context line at the top of the stage: `부산항 → 북극항로 출발항 · 청정연료 공급 비중 KPI`. That line names the route. The measured KPI is still the non-clean-fuel share of Busan port bunkering supply.
+- A context line at the top of the stage: `부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI`. That line names the route and the non-clean-fuel share. Lower is better. The measured KPI is the non-clean-fuel share of Busan port bunkering supply.
 - Issuer line `Busan Port Authority` with `부산항만공사`, a `Demo, localnet` tag, and the title `BPA 친환경 북극항로 연계 SLB`. Under it, `Sustainability-linked bond, Token-2022 on Solana`.
 - The Korean sentence, on a brass rule, that a non-clean-fuel share at or under the target (%) keeps 500 bp, and a share above the target, or a missing report, steps once to 525 bp. Then `KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external verifier signs the figure.`
 - `Clock sysvar is unread.` in a small mono caption.
@@ -169,7 +169,7 @@ Expected:
 - `Late` stays `None`.
 - On the next timeline poll (about 2 seconds) the table attained cell reads `3.114%`. Open `Coupon record` for `ATTAINED 3.114% (3114000), on-time report not copied yet` and `AFTER not written`.
 - That same disclosure is still the placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`.
-- **Crank** stays disabled while the clock line says `still at or before`. It now has the navy fill and brass ring, and the hint `Crank stays off until the deadline passes.` stays. The `Time left` figure is still counting.
+- **Crank** stays disabled while the clock line says `still at or before`. It is the gray disabled button with the brass ring, and the hint `Crank stays off until the deadline passes.` stays. The navy fill appears when Crank enables. The `Time left` figure is still counting.
 
 ## 6. Auditor hash-verify (0:45)
 
@@ -204,7 +204,7 @@ After npm's script header, each command prints the canonical JSON, then the hex 
 
 ## 7. Met path, crank (1:30)
 
-Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` The clock figure can already read `Deadline passed`, under the label `Report deadline`, a second or two earlier, because it ticks between polls. The brass bar is gone on that figure. **Crank** enables on the poll that flips the clock line, the hint goes away, and the button keeps the navy fill and brass ring. Click **Crank**.
+Wait until the clock line reads `Clock sysvar <now> is past report_deadline <deadline>.` The clock figure can already read `Deadline passed`, under the label `Report deadline`, a second or two earlier, because it ticks between polls. The brass bar is gone on that figure. **Crank** enables on the poll that flips the clock line, the hint goes away, and the button takes the navy fill while keeping the brass ring. Click **Crank**.
 
 Expected:
 
@@ -240,7 +240,7 @@ Expected:
 - The big figure stays `500 bp`.
 - The `Reports` row, `On-time`: `6.228%, external verifier CvW3...CBJA`. No rating letter. The full verifier address is the title tooltip. The target bar's attained mark reads `6.228%`, above the track and to the right of the `5.000%` target.
 - Period 1 stays open until crank. Open `Coupon record`: `ATTAINED 6.228% (6228000), on-time report not copied yet`, `BEFORE 500 bp → AFTER not written`, `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. The attained cell updates on the next poll.
-- **Crank** stays disabled until the new deadline passes. It has the navy fill and brass ring, and the hint `Crank stays off until the deadline passes.` is back.
+- **Crank** stays disabled until the new deadline passes. It is the gray disabled button with the brass ring, and the hint `Crank stays off until the deadline passes.` is back. The navy fill appears when Crank enables.
 
 ## 10. Miss path, crank (1:40)
 

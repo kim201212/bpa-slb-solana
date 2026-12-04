@@ -101,7 +101,7 @@ export function App() {
     <main className="screen" aria-busy={busy}>
       <section className="stage" aria-label="Bond summary">
         <p className="context-strip" lang="ko">
-          부산항 → 북극항로 출발항 · 청정연료 공급 비중 KPI
+          부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI
         </p>
         <header className="brand">
           <p className="wordmark">
@@ -111,7 +111,7 @@ export function App() {
         </header>
 
         <div className="title">
-          <h1>BPA 친환경 북극항로 연계 SLB</h1>
+          <h1 lang="ko">BPA 친환경 북극항로 연계 SLB</h1>
           <p className="deck">Sustainability-linked bond, Token-2022 on Solana</p>
           <p className="clause" lang="ko">
             비청정 연료 비중이 목표(%) 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가
@@ -131,9 +131,11 @@ export function App() {
         ) : (
           <>
             <div className={view.ratesDiffer ? "coupon rate-error" : "coupon"}>
-              <p className="label">Coupon</p>
-              <p className="figure" aria-live="polite">
-                <span aria-label="coupon basis points">{view.currentRateBps}</span>
+              <p className="label" id="coupon-label">
+                Coupon
+              </p>
+              <p className="figure" aria-live="polite" aria-describedby="coupon-label">
+                {view.currentRateBps}
                 <span className="unit">bp</span>
               </p>
               <p className="note">{rateNote(view)}</p>
