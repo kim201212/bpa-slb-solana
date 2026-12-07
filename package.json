@@ -6,7 +6,8 @@
     "verifier": "ts-node -P tsconfig.json --transpile-only services/verifier/src/cli.ts",
     "channel-stub": "ts-node -P tsconfig.json --transpile-only services/channel-stub/src/cli.ts",
     "keeper": "ts-node -P tsconfig.json --transpile-only services/keeper/src/cli.ts",
-    "demo": "ts-node -P tsconfig.json --transpile-only scripts/demo.ts"
+    "demo": "ts-node -P tsconfig.json --transpile-only scripts/demo.ts",
+    "stage": "bash scripts/stage.sh"
   },
   "dependencies": {
     "@anchor-lang/core": "1.2.2"

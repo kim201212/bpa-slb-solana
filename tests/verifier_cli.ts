@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { assert } from "chai";
 import { Keypair, PublicKey } from "@solana/web3.js";
+import { base58Encode } from "../services/verifier/src/channel";
 import { commitDocument, parseSalt } from "../services/verifier/src/commitment";
 import {
   KPI_MESSAGE_LEN,
@@ -179,6 +180,38 @@ describe("verifier commit and sign", () => {
     ]);
     assert.equal(verified.status, 0, verified.stderr);
     assert.equal(verified.stdout, "ok\n");
+  });
+
+  it("takes --channel-signature as the base58 text submit and audit print", () => {
+    const bond = new PublicKey(VECTOR_BOND).toBase58();
+    const sign = (channelSignature: string) =>
+      run([
+        "sign",
+        "--fixture",
+        "fixtures/dcs/container-met.json",
+        "--salt",
+        DEMO_SALT,
+        "--attained-scaled",
+        "3114000",
+        "--rating",
+        "A",
+        "--bond",
+        bond,
+        "--channel-signature",
+        channelSignature,
+      ]);
+    const hex = sign(CHANNEL_SIGNATURE_HEX);
+    const base58 = sign(base58Encode(Buffer.from(CHANNEL_SIGNATURE_HEX, "hex")));
+    assert.equal(hex.status, 0, hex.stderr);
+    assert.equal(base58.status, 0, base58.stderr);
+    assert.equal(base58.stdout, hex.stdout);
+
+    const short = sign(base58Encode(Buffer.alloc(63, 0xc5)));
+    assert.notEqual(short.status, 0);
+    assert.match(short.stderr, /channel-signature must be 64 bytes of hex or base58/);
+    const junk = sign("not a signature");
+    assert.notEqual(junk.status, 0);
+    assert.match(junk.stderr, /channel-signature must be 64 bytes of hex or base58/);
   });
 });
 

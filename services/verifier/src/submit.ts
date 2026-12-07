@@ -82,9 +82,19 @@ interface SubmitClient {
 }
 
 /**
+ * Any 64 non-zero bytes. The preflight signs the report over this value to
+ * ask the program whether it would take the report, before the document is
+ * written anywhere.
+ */
+const PREFLIGHT_CHANNEL_SIGNATURE = Buffer.alloc(64, 0x01);
+
+/**
  * Write the disclosure into the private channel, then build
  * `[ed25519 verify, submit_kpi_report]` and send it to L1. The channel comes
  * first because the signed message names the channel transaction.
+ * A channel transaction cannot be withdrawn, so the same report is simulated
+ * on L1 first with a placeholder channel signature. A report the program
+ * would reject fails there and nothing is written to the channel.
  * The verifier key signs the 161-byte message inside the precompile instruction.
  * On the first write it does not sign the transaction, and the payer pays
  * for the report account. When this verifier already holds the on-time slot,
@@ -123,33 +133,6 @@ export async function submitKpiReport(options: {
     cleanFuels: options.cleanFuels,
   });
   const verifier = loadKeypair(options.keypairPath);
-  const posted = await postDisclosure({
-    client: new ChannelClient(options.channelUrl, options.channelToken),
-    verifier,
-    disclosure: {
-      bond: options.bond.toBase58(),
-      periodIndex: prepared.periodIndex,
-      // The canonical text is what the commitment hashed.
-      document: JSON.parse(prepared.canonical),
-      salt: options.salt,
-    },
-  });
-  const signed = signReport({
-    secretKey: verifier.secretKey,
-    bond: options.bond,
-    vesselImo: prepared.imo,
-    periodIndex: prepared.periodIndex,
-    attainedScaled: prepared.attainedScaled,
-    rating: prepared.rating,
-    dataCommitment: prepared.commitment,
-    channelSignature: posted.signature,
-  });
-  const ed25519 = Ed25519Program.createInstructionWithPublicKey({
-    publicKey: verifier.publicKey.toBytes(),
-    message: signed.message,
-    signature: signed.signature,
-  });
-
   const idl = JSON.parse(fs.readFileSync(options.idlPath, "utf8")) as Idl;
   const payer = loadKeypair(options.payerPath);
   const provider = new AnchorProvider(
@@ -181,28 +164,71 @@ export async function submitKpiReport(options: {
     existing !== null &&
     existing.onTimePresent &&
     existing.onTimeVerifier.equals(verifier.publicKey);
-  const submitIx = await program.methods
-    .submitKpiReport(
-      new BN(prepared.imo),
-      new BN(prepared.periodIndex),
-      new BN(prepared.attainedScaled),
-      prepared.rating,
-      Array.from(prepared.commitment),
-      Array.from(posted.signature),
-    )
-    .accounts({
-      payer: replacing ? verifier.publicKey : payer.publicKey,
+  const signers = replacing ? [verifier] : [];
+  const build = async (channelSignature: Buffer) => {
+    const signed = signReport({
+      secretKey: verifier.secretKey,
       bond: options.bond,
-      period,
-      verifierRecord,
-      kpiReport,
-      ixSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
-      systemProgram: SystemProgram.programId,
-    })
-    .instruction();
+      vesselImo: prepared.imo,
+      periodIndex: prepared.periodIndex,
+      attainedScaled: prepared.attainedScaled,
+      rating: prepared.rating,
+      dataCommitment: prepared.commitment,
+      channelSignature,
+    });
+    const ed25519 = Ed25519Program.createInstructionWithPublicKey({
+      publicKey: verifier.publicKey.toBytes(),
+      message: signed.message,
+      signature: signed.signature,
+    });
+    const submitIx = await program.methods
+      .submitKpiReport(
+        new BN(prepared.imo),
+        new BN(prepared.periodIndex),
+        new BN(prepared.attainedScaled),
+        prepared.rating,
+        Array.from(prepared.commitment),
+        Array.from(channelSignature),
+      )
+      .accounts({
+        payer: replacing ? verifier.publicKey : payer.publicKey,
+        bond: options.bond,
+        period,
+        verifierRecord,
+        kpiReport,
+        ixSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+    return { signed, tx: new Transaction().add(ed25519, submitIx) };
+  };
 
-  const tx = new Transaction().add(ed25519, submitIx);
-  const transaction = await provider.sendAndConfirm(tx, replacing ? [verifier] : [], {
+  const probe = (await build(PREFLIGHT_CHANNEL_SIGNATURE)).tx;
+  probe.feePayer = payer.publicKey;
+  // Signed by the fee payer and, on a replace, the verifier: the same signers the real send has.
+  const simulated = await provider.connection.simulateTransaction(probe, [payer, ...signers]);
+  if (simulated.value.err !== null) {
+    throw new Error(
+      [
+        `the program would reject this report, so nothing was written to the channel: ${JSON.stringify(simulated.value.err)}`,
+        ...(simulated.value.logs ?? []),
+      ].join("\n"),
+    );
+  }
+
+  const posted = await postDisclosure({
+    client: new ChannelClient(options.channelUrl, options.channelToken),
+    verifier,
+    disclosure: {
+      bond: options.bond.toBase58(),
+      periodIndex: prepared.periodIndex,
+      // The canonical text is what the commitment hashed.
+      document: JSON.parse(prepared.canonical),
+      salt: options.salt,
+    },
+  });
+  const { signed, tx } = await build(posted.signature);
+  const transaction = await provider.sendAndConfirm(tx, signers, {
     commitment: "confirmed",
   });
   const report = await program.account.kpiReport.fetch(kpiReport);

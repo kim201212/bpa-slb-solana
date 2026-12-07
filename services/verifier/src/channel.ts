@@ -179,7 +179,13 @@ export class ChannelClient {
       );
     }
     if (status < 200 || status >= 300 || body === null || typeof body !== "object") {
-      throw new ChannelRpcError(method, 0, status, `HTTP ${status}`);
+      // Not JSON-RPC: the URL is something other than a channel gateway.
+      throw new ChannelRpcError(
+        method,
+        0,
+        status,
+        `HTTP ${status} from ${this.url}, which did not answer as a channel gateway`,
+      );
     }
     return body.result;
   }

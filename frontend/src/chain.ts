@@ -34,7 +34,12 @@ import {
 } from "../../services/verifier/src/message";
 import { ChannelClient, postDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment";
-import { demoDataCommitment, demoDocument } from "./periodCommitment";
+import {
+  demoDataCommitment,
+  demoDocument,
+  demoReportParts,
+  type DemoReportKind,
+} from "./periodCommitment";
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
@@ -68,6 +73,8 @@ const RATING_LETTERS = ["", "A", "B", "C", "D", "E"] as const;
 
 export interface ReportSlot {
   attainedLabel: string;
+  /** The on-chain `attained_scaled`, before formatting. */
+  attainedScaled: number;
   ratingLetter: string;
   verifier: string;
   submittedAt: number;
@@ -346,13 +353,15 @@ export async function startDemo(connection: Connection): Promise<string> {
   return bond.toBase58();
 }
 
-export async function submitReport(connection: Connection, kind: "met" | "miss"): Promise<string> {
+export async function submitReport(connection: Connection, kind: DemoReportKind): Promise<string> {
   const program = client(connection);
   const admin = demoAdmin();
   const view = await requireDemo(connection);
-  const attained = kind === "met" ? MET_ATTAINED_SCALED : MISS_ATTAINED_SCALED;
-  const rating = kind === "met" ? MET_RATING : MISS_RATING;
-  const commitment = await demoDataCommitment(kind, view.periodIndex);
+  // A misreport signs the met number over the miss document's commitment.
+  const parts = demoReportParts(kind);
+  const attained = parts.number === "met" ? MET_ATTAINED_SCALED : MISS_ATTAINED_SCALED;
+  const rating = parts.number === "met" ? MET_RATING : MISS_RATING;
+  const commitment = await demoDataCommitment(parts.document, view.periodIndex);
   const bond = new PublicKey(view.bond);
   const verifier = demoVerifier();
   // Replacing a filled on-time slot needs the verifier as the `payer` signer
@@ -369,7 +378,8 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
     disclosure: {
       bond: bond.toBase58(),
       periodIndex: view.periodIndex,
-      document: demoDocument(kind, view.periodIndex),
+      // The committed document, so a misreport discloses the miss document.
+      document: demoDocument(parts.document, view.periodIndex),
       salt: parseSalt(DEMO_SALT_HEX),
     },
   });
@@ -544,6 +554,7 @@ function slotFrom(kpi: KpiAccount, which: "onTime" | "late"): ReportSlot {
   const channel = which === "onTime" ? kpi.onTimeChannelSignature : kpi.lateChannelSignature;
   return {
     attainedLabel: formatKpi(attained.toNumber()),
+    attainedScaled: attained.toNumber(),
     ratingLetter: RATING_LETTERS[rating] ?? String(rating),
     verifier: verifier.toBase58(),
     submittedAt: submittedAt.toNumber(),

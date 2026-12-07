@@ -10,7 +10,7 @@ import {
   periodMotionSignature,
   type MotionRow,
 } from "./rateMotion";
-import { outcomeLabel, type PeriodRow } from "./timelineModel";
+import { type PeriodRow } from "./timelineModel";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 import "./BondTimeline.css";
 
@@ -71,20 +71,19 @@ export function BondTimeline() {
   }, []);
 
   return (
-    <section className="panel bond-timeline" aria-label="Bond timeline" data-testid="bond-timeline">
-      <h2>Bond timeline</h2>
+    <section className="panel bond-timeline" aria-label="채권 타임라인" data-testid="bond-timeline">
+      <h2>채권 타임라인</h2>
       <details className="disclosure timeline-fixture">
-        <summary>Demo fixture files</summary>
+        <summary>데모 문서</summary>
         <p className="hint">
-          Read-only. Each row is a period account: target against the attained non-clean-fuel share
-          (%), met or missed, the coupon carried in, the coupon written at crank, and the coupon
-          record. Lower is better. The demo command submits{" "}
-          <code className="timeline-path">fixtures/bunkering/share-met.json</code> then{" "}
-          <code className="timeline-path">fixtures/bunkering/share-miss-period-1.json</code> (
-          <code className="timeline-path">busan-port-bunkering-supply/v1</code>, stated
-          clean set: ammonia, biofuel, hydrogen, methanol; LNG excluded). Those attained integers are
-          labeled as percent: 3.114% stays 500 bp, and 6.228% steps to 525 bp. Supply ID is the account
-          field <code>vessel_imo</code>. This screen is not a legal verification.
+          읽기 전용입니다. 각 행은 기간 계정입니다. 목표와 달성된 비청정 연료 비중(%), 달성 또는 미달,
+          이월된 쿠폰, Crank 때 기록된 쿠폰, 쿠폰 기록을 보여 줍니다. 낮을수록 좋습니다. 데모는{" "}
+          <code className="timeline-path">fixtures/bunkering/share-met.json</code> 다음{" "}
+          <code className="timeline-path">fixtures/bunkering/share-miss-period-1.json</code>을
+          제출합니다 (<code className="timeline-path">busan-port-bunkering-supply/v1</code>, 청정
+          연료: 암모니아, 바이오연료, 수소, 메탄올. LNG는 빠집니다). 달성 정수는 퍼센트로 표시됩니다.
+          3.114%는 500 bp, 6.228%는 525 bp입니다. 공급 ID는 계정 필드 <code>vessel_imo</code>입니다.
+          이 화면은 법적 검증이 아닙니다.
         </p>
       </details>
       {error !== null ? (
@@ -92,30 +91,30 @@ export function BondTimeline() {
           {error}
         </p>
       ) : null}
-      {bonds === null && error === null ? <p>Reading bond accounts.</p> : null}
-      {bonds !== null && bonds.length === 0 ? <p>No bond accounts on this validator.</p> : null}
+      {bonds === null && error === null ? <p>채권 계정을 읽는 중입니다.</p> : null}
+      {bonds !== null && bonds.length === 0 ? <p>이 검증기에는 채권 계정이 없습니다.</p> : null}
       {bonds?.map((bond) => (
         <article key={bond.address} className="timeline-bond" data-testid="timeline-bond">
           <p className="timeline-coupon-line">
-            base {bond.baseRateBps} bp · step {bond.stepUpBps} bp · current {bond.currentRateBps} bp
+            기준 {bond.baseRateBps} bp · 가산 {bond.stepUpBps} bp · 현재 {bond.currentRateBps} bp
             {bond.steppedUp ? " · stepped_up" : ""}
           </p>
           {bond.ratesDiffer ? (
             <p className="error" role="alert">
-              Bond current_rate_bps {bond.currentRateBps} does not match the period records (
-              {bond.carriedRateBps} bp).
+              Bond current_rate_bps {bond.currentRateBps}이 기간 기록({bond.carriedRateBps} bp)과
+              다릅니다.
             </p>
           ) : null}
           <table>
             <thead>
               <tr>
-                <th scope="col">Period</th>
-                <th scope="col">Outcome</th>
+                <th scope="col">기간</th>
+                <th scope="col">결과</th>
                 <th className="r" scope="col">
-                  Attained
+                  달성
                 </th>
                 <th className="r" scope="col">
-                  Coupon written
+                  기록된 쿠폰
                 </th>
               </tr>
             </thead>
@@ -136,7 +135,7 @@ export function BondTimeline() {
 }
 
 function PeriodRowView({ period, entering }: { period: PeriodRow; entering: boolean }) {
-  const outcome = period.outcome === null ? "account missing" : outcomeLabel(period.outcome);
+  const outcome = outcomeText(period.outcome);
   const outcomeClass =
     period.metOrMissed === "met" ? "out-met" : period.metOrMissed === "missed" ? "out-miss" : "out-open";
   const stepped =
@@ -156,48 +155,48 @@ function PeriodRowView({ period, entering }: { period: PeriodRow; entering: bool
         style={entering ? enterStyle : undefined}
       >
         <th scope="row">{period.index}</th>
-        <td className={outcomeClass} data-testid="timeline-outcome" data-label="Outcome">
+        <td className={outcomeClass} data-testid="timeline-outcome" data-label="결과">
           {outcome}
         </td>
-        <td className="r" data-label="Attained">
+        <td className="r" data-label="달성">
           {summaryAttained(period)}
         </td>
         <td
           className={couponCellClass(stepped, entering)}
-          data-label="Coupon written"
+          data-label="기록된 쿠폰"
         >
-          {period.missing ? "not written" : bps(period.rateAfterBps)}
+          {period.missing ? "미기록" : bps(period.rateAfterBps)}
         </td>
       </tr>
       <tr className="timeline-more">
         <td colSpan={4}>
           {period.missing ? (
-            <p>Period account missing.</p>
+            <p>기간 계정이 없습니다.</p>
           ) : (
             <details className="timeline-record disclosure" data-testid="timeline-record">
-              <summary>Coupon record</summary>
+              <summary>쿠폰 기록</summary>
               <p data-testid="timeline-cii">
-                <span className="timeline-k">Target</span> {share(period.targetScaled)}
+                <span className="timeline-k">목표</span> {share(period.targetScaled)}
                 {" · "}
-                <span className="timeline-k">Attained</span> {attainedText(period)}
+                <span className="timeline-k">달성</span> {attainedText(period)}
               </p>
               {period.lateAttainedScaled !== null ? (
                 <p className="hint">
-                  Late report {share(period.lateAttainedScaled)}. Crank leaves it off the coupon record.
+                  지연 보고 {share(period.lateAttainedScaled)}. Crank는 쿠폰 기록에 넣지 않습니다.
                 </p>
               ) : null}
               <p className="timeline-coupon" data-testid="timeline-coupon">
-                <span className="timeline-k">before</span> {bps(period.rateBeforeBps)}
+                <span className="timeline-k">이전</span> {bps(period.rateBeforeBps)}
                 <span className="timeline-arrow" aria-hidden="true">
                   →
                 </span>
-                <span className="timeline-k">after</span> {bps(period.rateAfterBps)}
+                <span className="timeline-k">이후</span> {bps(period.rateAfterBps)}
               </p>
               {period.record === null ? null : (
                 <>
                   <p>
                     rate_after_bps {period.record.rateAfterBps}
-                    {period.record.settled ? "" : " (open, not a coupon)"}
+                    {period.record.settled ? "" : " (진행 중, 쿠폰 아님)"}
                   </p>
                   <p>cranked_at {crankedAt(period.record.crankedAt, period.record.settled)}</p>
                   <p>on_time_attained_scaled {period.record.onTimeAttainedScaled}</p>
@@ -240,9 +239,26 @@ function couponCellClass(stepped: boolean, entering: boolean): string {
   return names.join(" ");
 }
 
+function outcomeText(outcome: number | null): string {
+  switch (outcome) {
+    case 0:
+      return "진행";
+    case 1:
+      return "달성";
+    case 2:
+      return "미제출";
+    case 3:
+      return "미달";
+    case null:
+      return "계정 없음";
+    default:
+      return `결과 ${outcome}`;
+  }
+}
+
 function summaryAttained(period: PeriodRow): string {
   if (period.missing) {
-    return "none";
+    return "없음";
   }
   if (period.attainedScaled === null) {
     return attainedText(period);
@@ -252,32 +268,32 @@ function summaryAttained(period: PeriodRow): string {
 
 function share(scaled: number | null): string {
   if (scaled === null) {
-    return "none";
+    return "없음";
   }
   return `${formatKpi(scaled)} (${scaled})`;
 }
 
 function attainedText(period: PeriodRow): string {
   if (period.attainedScaled === null) {
-    return period.metOrMissed === "open" ? "no report yet" : "no on-time report";
+    return period.metOrMissed === "open" ? "보고 없음" : "기한 내 보고 없음";
   }
   const figure = share(period.attainedScaled);
   if (period.attainedFrom === "on-time") {
-    return `${figure}, on-time report not copied yet`;
+    return `${figure}, 기한 내 보고, 아직 복사 전`;
   }
   if (period.attainedFrom === "late") {
-    return `${figure}, late report only`;
+    return `${figure}, 지연 보고만`;
   }
   return figure;
 }
 
 function bps(rate: number | null): string {
-  return rate === null ? "not written" : `${rate} bp`;
+  return rate === null ? "미기록" : `${rate} bp`;
 }
 
 function commitmentText(hex: string): string | JSX.Element {
   if (/^0+$/.test(hex)) {
-    return "not used in demo";
+    return "데모에서 쓰지 않음";
   }
   return <code className="timeline-hash">{hex}</code>;
 }

@@ -3,6 +3,9 @@ import * as path from "path";
 
 const ROOT = path.join(__dirname, "../..");
 
+/** ts-node starts in a second or two. Past this the stub is not coming up. */
+const START_TIMEOUT_MS = 30_000;
+
 export interface StubProcess {
   url: string;
   stop(): void;
@@ -22,6 +25,10 @@ export function spawnChannelStub(env: Record<string, string> = {}): Promise<Stub
   return new Promise((resolve, reject) => {
     let out = "";
     let err = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`channel stub did not start in ${START_TIMEOUT_MS} ms: ${err}`));
+    }, START_TIMEOUT_MS);
     child.stderr?.on("data", (chunk: Buffer) => {
       err += chunk.toString("utf8");
     });
@@ -29,10 +36,17 @@ export function spawnChannelStub(env: Record<string, string> = {}): Promise<Stub
       out += chunk.toString("utf8");
       const match = /channel-stub listening (\S+)/.exec(out);
       if (match !== null) {
+        clearTimeout(timer);
         resolve({ url: match[1], stop: () => void child.kill("SIGTERM") });
       }
     });
-    child.once("error", reject);
-    child.once("exit", (code) => reject(new Error(`channel stub exited ${code}: ${err}`)));
+    child.once("error", (cause) => {
+      clearTimeout(timer);
+      reject(cause);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`channel stub exited ${code}: ${err}`));
+    });
   });
 }

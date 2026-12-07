@@ -971,6 +971,11 @@ async function startChannel(args: Args): Promise<{ url: string; token: string }>
   const url = await new Promise<string>((resolve, reject) => {
     let out = "";
     let err = "";
+    // ts-node starts in a second or two. Past this the stub is not coming up.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new DemoFailure(`channel stub did not start in 30 s\n${err}`.trim()));
+    }, 30_000);
     child.stderr?.on("data", (chunk: Buffer) => {
       err += chunk.toString("utf8");
     });
@@ -978,11 +983,18 @@ async function startChannel(args: Args): Promise<{ url: string; token: string }>
       out += chunk.toString("utf8");
       const match = /channel-stub listening (\S+)/.exec(out);
       if (match !== null) {
+        clearTimeout(timer);
         resolve(match[1]);
       }
     });
-    child.once("error", (cause) => reject(new DemoFailure(`cannot start the channel stub: ${cause.message}`)));
-    child.once("exit", (code) => reject(new DemoFailure(`channel stub exited ${code}\n${err}`.trim())));
+    child.once("error", (cause) => {
+      clearTimeout(timer);
+      reject(new DemoFailure(`cannot start the channel stub: ${cause.message}`));
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new DemoFailure(`channel stub exited ${code}\n${err}`.trim()));
+    });
   });
   log(`private channel stub ${url} (in-memory fake, operator token required to read)`);
   return { url, token };

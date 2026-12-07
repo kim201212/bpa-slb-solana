@@ -95,6 +95,8 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
     assert.notEqual(result.status, 0, result.stdout);
     assert.notMatch(result.stdout, /transaction:/);
     assert.match(result.stderr, /AccountNotInitialized|ConstraintSeeds/i, result.stderr);
+    // The L1 preflight fails before the document goes into the channel.
+    assert.match(result.stderr, /nothing was written to the channel/, result.stderr);
     const kpi = await provider.connection.getAccountInfo(opened.kpi);
     assert.equal(kpi, null);
   });

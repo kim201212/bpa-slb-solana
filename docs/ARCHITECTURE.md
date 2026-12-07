@@ -14,7 +14,7 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
 | LNG | LNG is not counted as clean (decided 2026-12-04, #86). When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. |
 
-`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **Submit met** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **달성 제출** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
 
 Voyage files with no `schema` key still go through `compute_cii`, which is how the DCS fixtures become the two scaled integers above. `npm run demo` reads the same integers from the bunkering share files. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
@@ -368,7 +368,7 @@ Met preimage. This is `fixtures/bunkering/share-met.json`, the same canonical by
 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574
 ```
 
-`npm run demo` submits this file, and **Submit met** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
+`npm run demo` submits this file, and **달성 제출** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
 
 Miss preimage. `fixtures/bunkering/share-miss-period-1.json` is the same shape with `period_index` 1. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` states the default set, so it is inside the hash. `npm run demo` submits this file for period 1.
 
@@ -595,7 +595,7 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 | Command | Behavior |
 | --- | --- |
 | `commit --fixture <file> --salt <hex>` | print canonical JSON and commitment |
-| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] --channel-signature <hex>` | print the 161-byte message and the signature. On a voyage, `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set. On a bunkering-supply document, it is the non-clean-fuel share. |
+| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] --channel-signature <hex|base58>` | print the 161-byte message and the signature. On a voyage, `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set. On a bunkering-supply document, it is the non-clean-fuel share. |
 | `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>] [--channel-url <gateway>]` | write the disclosure memo to the private channel, wait until the gateway reports it, then build `[ed25519 ix, submit_kpi_report]` and send. The gateway is `--channel-url` or `SLB_CHANNEL_URL`. If the channel does not report the memo, nothing is sent to L1. The output adds `on_time_channel_signature` or `late_channel_signature`, in base58. The output names the slot the program wrote: `on_time_*` at or before `report_deadline`, `late_*` after it, with a line on stderr that the crank does not read the late slot. Both exit 0 |
 | `audit --bond <pubkey> --period <u64> [--slot <on-time\|late>] [--url <rpc>] [--idl <file>] [--channel-url <gateway>]` | read one `KpiReport` slot, fetch the disclosure it names from the private channel, and print each check. Exits non-zero on any mismatch. With no `--slot` it reads the on-time slot when that is filled and the late slot otherwise. The token for an auth-enabled gateway is `SLB_CHANNEL_TOKEN` |
 | `verify-local --pubkey <base58> --message <hex> --signature <hex>` | check that signature against that pubkey and that exact message. It does not rebuild the message from a fixture. A wrong pubkey, a tampered message, or any other mismatch exits non-zero. The chain does its own check |
@@ -694,6 +694,9 @@ Limits:
 - A document has to fit one memo. `buildDisclosureTransaction` refuses a transaction over 1,232 bytes. The demo documents are about 500 bytes of memo.
 - The channel operator can prune history. The commitment on L1 still binds a copy delivered some other way.
 - The gateway token is read from `SLB_CHANNEL_TOKEN`. It is never a flag and is not printed.
+- A channel transaction cannot be withdrawn. `submit` simulates the report on L1 with a placeholder channel signature first, so a report the program would reject writes nothing to the channel. A report that passes the simulation and then fails to land still leaves its memo behind.
+- `KpiReport` grew by 128 bytes and there is no migration. A report account written by a build before this layout cannot be read by this one. Start from a fresh validator, or from a bond with no reports.
+- The page needs a gateway to submit. `vite` and `vite preview` mount the stub at `/channel`. A static build has no such mount and must be built with `VITE_CHANNEL_URL`.
 
 `services/channel-stub` is an in-memory fake of the gateway: `getLatestBlockhash`, `sendTransaction` (Memo only, base64, dropped without an error when the signature or blockhash is bad), `getSignatureStatuses`, and `getTransaction` (operator token required when tokens are configured). Tests, `npm run demo`, and the Vite dev server use it. It is not the channel. Pointing `--channel-url` at a self-hosted gateway has not been done in this repo.
 

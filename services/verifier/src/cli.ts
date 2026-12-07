@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { auditFromChannel } from "./audit";
-import { CHANNEL_TOKEN_ENV } from "./channel";
+import { CHANNEL_TOKEN_ENV, base58Decode } from "./channel";
 import { formatCliError } from "./cli-error";
 import { commitDocument, parseSalt } from "./commitment";
 import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
@@ -17,7 +17,7 @@ import {
 
 const USAGE = `usage:
   verifier commit --fixture <file> --salt <hex>
-  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] --channel-signature <hex>
+  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] --channel-signature <hex|base58>
   verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>] [--channel-url <gateway>]
   verifier audit --bond <pubkey> --period <u64> [--slot <on-time|late>] [--url <rpc>] [--idl <file>] [--channel-url <gateway>]
   verifier verify-local --pubkey <base58> --message <hex> --signature <hex>
@@ -85,7 +85,7 @@ export async function main(argv: string[]): Promise<void> {
       attainedScaled: prepared.attainedScaled,
       rating: prepared.rating,
       dataCommitment: prepared.commitment,
-      channelSignature: parseHex(required(flags, "channel-signature"), "channel-signature", 64),
+      channelSignature: parseChannelSignature(required(flags, "channel-signature")),
     });
     process.stdout.write(
       `message: ${signed.message.toString("hex")}\nsignature: ${signed.signature.toString("hex")}\n`,
@@ -293,6 +293,27 @@ function parsePubkey(text: string, name: string): PublicKey {
   } catch {
     throw new Error(`${name} must be a base58 public key`);
   }
+}
+
+/**
+ * 64 bytes as hex, or as the base58 text `submit` and `audit` print.
+ * Base58 of 64 bytes is at most 88 characters, so 128 hex digits are hex.
+ */
+function parseChannelSignature(text: string): Buffer {
+  const cleaned = text.startsWith("0x") || text.startsWith("0X") ? text.slice(2) : text;
+  if (/^[0-9a-fA-F]+$/.test(cleaned) && cleaned.length === 128) {
+    return Buffer.from(cleaned, "hex");
+  }
+  let decoded: Uint8Array | null = null;
+  try {
+    decoded = base58Decode(text);
+  } catch {
+    decoded = null;
+  }
+  if (decoded === null || decoded.length !== 64) {
+    throw new Error("channel-signature must be 64 bytes of hex or base58");
+  }
+  return Buffer.from(decoded);
 }
 
 function parseHex(text: string, name: string, bytes: number): Buffer {
