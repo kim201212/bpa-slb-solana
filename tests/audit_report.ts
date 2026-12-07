@@ -91,9 +91,12 @@ describe("auditor: hash and number", () => {
     const chain = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
     assert.include(chain, "demoReportParts(kind)");
     const app = fs.readFileSync(path.join(ROOT, "frontend/src/App.tsx"), "utf8");
-    assert.include(app, 'submitReport(demoConnection(), "misreport")');
-    for (const label of ["달성 제출", "미달 제출", "Crank", "다음 기간 열기"]) {
-      assert.include(app, label);
+    assert.include(app, "submitReport(demoConnection(), kind, report)");
+    // The buttons live on the step panels.
+    const steps = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
+    assert.include(steps, 'onSubmit("misreport")');
+    for (const label of ["달성 제출", "미달 제출", "잘못된 보고 제출", "Crank", "이자 지급", "다음 기간 열기", "만기 상환"]) {
+      assert.include(steps, label);
     }
   });
 
@@ -102,5 +105,9 @@ describe("auditor: hash and number", () => {
     assert.include(panel, "auditReport(document, salt");
     assert.notInclude(panel, "auditCommitment(");
     assert.include(panel, "수치 불일치");
+    // The gateway token is typed into a password box and is never rendered.
+    assert.match(panel, /id="auditor-channel-token"\s+type="password"/);
+    assert.notMatch(panel, /(?<!value=)\{channelToken\}/);
+    assert.notMatch(panel, /console\.\w+\(/);
   });
 });

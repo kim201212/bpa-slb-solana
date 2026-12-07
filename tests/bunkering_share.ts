@@ -453,7 +453,8 @@ describe("bunkering supply CLI", () => {
     );
     assert.notInclude(runbook, "demo: submitted fixtures/dcs/");
 
-    const timeline = fs.readFileSync(path.join(ROOT, "frontend/src/BondTimeline.tsx"), "utf8");
+    // The report step names the fixture file a demo document is.
+    const timeline = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
     assert.include(timeline, metPath);
     assert.include(timeline, missPath);
     assert.notInclude(timeline, "fixtures/dcs/container-met.json");
