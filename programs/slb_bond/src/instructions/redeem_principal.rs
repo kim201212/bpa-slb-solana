@@ -2,6 +2,12 @@
 //! burns only with the owner's signature and the mint has no permanent
 //! delegate.
 //!
+//! The coupon of every period cranked before maturity must be paid first.
+//! Otherwise the burn would leave the investor with no units for
+//! `pay_coupon` to pay. A period cranked at or after maturity does not
+//! hold the principal back: the crank is permissionless, and a late one
+//! must not lock funded principal behind the admin's next payment.
+//!
 //! Burns every unit in the investor's associated token account and pays
 //! `face_value` for each from the vault's principal cash.
 
@@ -14,7 +20,7 @@ use anchor_spl::token_interface::{
 
 use crate::error::SlbBondError;
 use crate::settlement::{matured, principal_available, total_for_units};
-use crate::state::{Bond, Settlement};
+use crate::state::{Bond, Period, Settlement, OUTCOME_OPEN};
 
 pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
     if !matured(
@@ -22,6 +28,16 @@ pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         ctx.accounts.settlement.maturity_ts,
     ) {
         return err!(SlbBondError::NotMatured);
+    }
+    // Periods crank in order, so if the first unpaid one was cranked at or
+    // after maturity, or is open, or does not exist, no earlier one is owed.
+    let unpaid = ctx.accounts.next_coupon_period.to_account_info();
+    if unpaid.owner == ctx.program_id && !unpaid.data_is_empty() {
+        let period = Period::try_deserialize(&mut &unpaid.try_borrow_data()?[..])?;
+        if period.outcome != OUTCOME_OPEN && period.cranked_at < ctx.accounts.settlement.maturity_ts
+        {
+            return err!(SlbBondError::CouponUnpaid);
+        }
     }
     let expected = get_associated_token_address_with_program_id(
         &ctx.accounts.investor.key(),
@@ -104,6 +120,19 @@ pub struct RedeemPrincipal<'info> {
         bump = settlement.bump,
     )]
     pub settlement: Box<Account<'info, Settlement>>,
+
+    /// The first period whose coupon is not paid. It may not exist yet.
+    /// CHECK: the seeds fix the address, and the handler deserializes it
+    /// as a `Period` only when this program owns it.
+    #[account(
+        seeds = [
+            b"period",
+            bond.key().as_ref(),
+            &settlement.coupons_paid.to_le_bytes(),
+        ],
+        bump,
+    )]
+    pub next_coupon_period: UncheckedAccount<'info>,
 
     /// The bond's Token-2022 mint. The burn lowers its supply.
     #[account(

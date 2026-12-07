@@ -13,10 +13,11 @@
 //! opens the following window.
 //!
 //! Settlement is the cash leg. `init_settlement` names a payment token, the
-//! face value of a unit, and the maturity. After each crank the admin funds
-//! that period's coupon at the rate the crank wrote and anyone distributes it
-//! to holders. At maturity the admin funds the principal and each holder
-//! burns their units for it.
+//! face value of a unit, and the maturity. After each crank the admin pays
+//! that period's coupon, at the rate the crank wrote, to every holder in one
+//! instruction. At maturity the admin funds the principal and each holder
+//! burns their units for it, once the coupon of every period cranked before
+//! maturity is paid.
 
 use anchor_lang::prelude::*;
 
@@ -39,13 +40,12 @@ use instructions::add_verifier::AddVerifier;
 use instructions::crank_period::CrankPeriod;
 use instructions::deactivate_kyc::DeactivateKyc;
 use instructions::deactivate_verifier::DeactivateVerifier;
-use instructions::distribute_coupon::DistributeCoupon;
-use instructions::fund_coupon::FundCoupon;
 use instructions::fund_principal::FundPrincipal;
 use instructions::init_settlement::InitSettlement;
 use instructions::initialize_bond::InitializeBond;
 use instructions::mint_to_investor::MintToInvestor;
 use instructions::open_next_period::OpenNextPeriod;
+use instructions::pay_coupon::PayCoupon;
 use instructions::redeem_principal::RedeemPrincipal;
 use instructions::submit_kpi_report::SubmitKpiReport;
 
@@ -72,14 +72,6 @@ pub use instructions::deactivate_verifier::__client_accounts_deactivate_verifier
 #[doc(hidden)]
 pub use instructions::deactivate_verifier::__cpi_client_accounts_deactivate_verifier;
 #[doc(hidden)]
-pub use instructions::distribute_coupon::__client_accounts_distribute_coupon;
-#[doc(hidden)]
-pub use instructions::distribute_coupon::__cpi_client_accounts_distribute_coupon;
-#[doc(hidden)]
-pub use instructions::fund_coupon::__client_accounts_fund_coupon;
-#[doc(hidden)]
-pub use instructions::fund_coupon::__cpi_client_accounts_fund_coupon;
-#[doc(hidden)]
 pub use instructions::fund_principal::__client_accounts_fund_principal;
 #[doc(hidden)]
 pub use instructions::fund_principal::__cpi_client_accounts_fund_principal;
@@ -99,6 +91,10 @@ pub use instructions::mint_to_investor::__cpi_client_accounts_mint_to_investor;
 pub use instructions::open_next_period::__client_accounts_open_next_period;
 #[doc(hidden)]
 pub use instructions::open_next_period::__cpi_client_accounts_open_next_period;
+#[doc(hidden)]
+pub use instructions::pay_coupon::__client_accounts_pay_coupon;
+#[doc(hidden)]
+pub use instructions::pay_coupon::__cpi_client_accounts_pay_coupon;
 #[doc(hidden)]
 pub use instructions::redeem_principal::__client_accounts_redeem_principal;
 #[doc(hidden)]
@@ -253,20 +249,18 @@ pub mod slb_bond {
         instructions::init_settlement::handler(ctx, bond_id, face_value, maturity_ts)
     }
 
-    /// Fund the coupon of a cranked period at `Period.rate_after_bps`.
-    /// Admin only, once per period. Seeds: `["coupon", bond, period_index_le]`.
-    pub fn fund_coupon(ctx: Context<FundCoupon>, bond_id: u64, period_index: u64) -> Result<()> {
-        instructions::fund_coupon::handler(ctx, bond_id, period_index)
-    }
-
-    /// Pay one investor the coupon of a funded period. Permissionless.
-    /// Seeds: receipt `["receipt", bond, period_index_le, investor]`.
-    pub fn distribute_coupon(
-        ctx: Context<DistributeCoupon>,
+    /// Pay the coupon of a cranked period, at `Period.rate_after_bps`, to
+    /// every holder at once. Admin only, once per period, periods in order.
+    /// Remaining accounts: pairs of a holder's bond token account and that
+    /// holder's payment account, bond token accounts in ascending address
+    /// order, balances adding up to the mint supply.
+    /// Seeds: `["coupon", bond, period_index_le]`.
+    pub fn pay_coupon<'info>(
+        ctx: Context<'info, PayCoupon<'info>>,
         bond_id: u64,
         period_index: u64,
     ) -> Result<()> {
-        instructions::distribute_coupon::handler(ctx, bond_id, period_index)
+        instructions::pay_coupon::handler(ctx, bond_id, period_index)
     }
 
     /// Top the vault up to `face_value` for every outstanding unit. Admin only.
@@ -275,7 +269,8 @@ pub mod slb_bond {
     }
 
     /// At or after maturity, burn the investor's units and pay their face
-    /// value from the vault. The investor signs.
+    /// value from the vault. The investor signs. Refused while the coupon
+    /// of a period cranked before maturity is unpaid.
     pub fn redeem_principal(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         instructions::redeem_principal::handler(ctx, bond_id)
     }

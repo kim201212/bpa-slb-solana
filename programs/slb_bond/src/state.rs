@@ -123,9 +123,8 @@ pub struct KycRecord {
 /// Cash terms of one bond: the payment token, the face value of a unit, and
 /// the maturity. `init_settlement` creates it once.
 ///
-/// One vault holds coupon and principal cash. Each `CouponPool` counts its
-/// own coupon cash, and the two principal fields count the rest, so a
-/// redemption cannot spend a coupon and a coupon cannot spend principal.
+/// The vault holds principal cash only. Coupons go from the admin straight
+/// to the holders in `pay_coupon`.
 #[account]
 #[derive(InitSpace)]
 pub struct Settlement {
@@ -139,38 +138,28 @@ pub struct Settlement {
     pub maturity_ts: i64,
     pub principal_funded: u64,
     pub principal_paid: u64,
+    /// Periods whose coupon is paid. `pay_coupon` takes period
+    /// `coupons_paid` next, so coupons are paid in order.
+    pub coupons_paid: u64,
     pub bump: u8,
 }
 
-/// The coupon of one cranked period. `fund_coupon` creates it once.
+/// The coupon of one cranked period, as paid. `pay_coupon` creates it once,
+/// and its address is why a second payment for the same period fails.
 #[account]
 #[derive(InitSpace)]
-pub struct CouponPool {
+pub struct CouponPayment {
     pub bond: Pubkey,
     pub period_index: u64,
-    /// `Period.rate_after_bps` at funding.
+    /// `Period.rate_after_bps` of that period.
     pub rate_bps: u16,
     /// `face_value * rate_bps / 10_000`, rounded down.
     pub per_unit: u64,
-    /// Bond mint supply at funding. `funded` is `per_unit * units`.
-    pub units: u64,
-    pub funded: u64,
-    pub paid: u64,
-    pub funded_at: i64,
-    pub bump: u8,
-}
-
-/// One coupon payment to one investor. Its address is why a second
-/// `distribute_coupon` for the same period and investor fails.
-#[account]
-#[derive(InitSpace)]
-pub struct CouponReceipt {
-    pub bond: Pubkey,
-    pub period_index: u64,
-    pub investor: Pubkey,
-    /// Bond units the investor held when paid.
+    /// Bond mint supply when paid. `amount` is `per_unit * units`.
     pub units: u64,
     pub amount: u64,
+    /// Holder accounts listed in the payment.
+    pub holders: u16,
     pub paid_at: i64,
     pub bump: u8,
 }

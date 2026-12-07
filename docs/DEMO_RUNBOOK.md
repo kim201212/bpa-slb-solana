@@ -263,7 +263,7 @@ Expected:
 - Open `쿠폰 기록`: `달성 3.114% (3114000)`, `이전 500 bp → 이후 500 bp`, `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
 - **Crank** is disabled again. **이자 지급** has the navy fill and brass ring, and `이자 · 원금` shows a `기간 0 이자` row, `50,000,000원`, `지급 대기`.
 
-Click **이자 지급**. One transaction funds the period 0 coupon and pays the investor.
+Click **이자 지급**. One instruction pays the period 0 coupon to every holder; the demo has one.
 
 - `투자자 수령액` reads `50,000,000원`. The `기간 0 이자` row reads `500 bp`, `50,000원`, `50,000,000원`, `지급 완료`.
 - **다음 기간 열기** has the navy fill and brass ring. It also works before **이자 지급**. The coupon button pays the oldest unpaid period first, so a skipped period 0 takes one more click later. Pay first to keep the sentences on the page simple.

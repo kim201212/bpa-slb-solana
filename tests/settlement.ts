@@ -3,16 +3,21 @@ import { Program } from "@anchor-lang/core";
 import { assert } from "chai";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
+  ExtensionType,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccount,
+  createInitializeMintInstruction,
+  createInitializeTransferFeeConfigInstruction,
   createMint,
   getAccount,
   getAssociatedTokenAddressSync,
   getMint,
+  getMintLen,
   mintTo,
 } from "@solana/spl-token";
 import {
+  AccountMeta,
   Ed25519Program,
   Keypair,
   PublicKey,
@@ -89,14 +94,12 @@ describe("settlement", () => {
   const settlementPda = (bond: PublicKey) => pda([Buffer.from("settlement"), bond.toBuffer()]);
   const couponPda = (bond: PublicKey, index: number) =>
     pda([Buffer.from("coupon"), bond.toBuffer(), le(index)]);
-  const receiptPda = (bond: PublicKey, index: number, investor: PublicKey) =>
-    pda([Buffer.from("receipt"), bond.toBuffer(), le(index), investor.toBuffer()]);
   const bondToken = (mint: PublicKey, owner: PublicKey) =>
     getAssociatedTokenAddressSync(mint, owner, true, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
   const cashToken = (cash: Pick<Cash, "mint" | "program">, owner: PublicKey) =>
     getAssociatedTokenAddressSync(cash.mint, owner, true, cash.program, ASSOCIATED_TOKEN_PROGRAM_ID);
 
-  it("pays 500 bp then 525 bp coupons and redeems the principal at maturity", async () => {
+  it("pays 500 bp then 525 bp coupons to every holder and redeems the principal at maturity", async () => {
     const verifier = Keypair.generate();
     const opened = await openBond(200, verifier.publicKey, "soon");
     const alice = await fundedInvestor();
@@ -106,7 +109,9 @@ describe("settlement", () => {
     await submitMet(opened, verifier);
 
     const cash = await createCash(opened.bond, TOKEN_PROGRAM_ID);
-    const maturity = (await chainUnixTime()) + 12;
+    await openCashAccount(cash, alice.publicKey);
+    await openCashAccount(cash, bob.publicKey);
+    const maturity = (await chainUnixTime()) + 25;
     await initSettlement(opened, cash, FACE_VALUE, maturity);
 
     const settlement = await program.account.settlement.fetch(settlementPda(opened.bond));
@@ -117,10 +122,12 @@ describe("settlement", () => {
     assert.equal(settlement.maturityTs.toNumber(), maturity);
     assert.equal(settlement.principalFunded.toNumber(), 0);
     assert.equal(settlement.principalPaid.toNumber(), 0);
+    assert.equal(settlement.couponsPaid.toNumber(), 0);
     assert.equal(await balance(cash.vault, cash.program), 0n);
 
+    const both = [alice.publicKey, bob.publicKey];
     // Before the crank there is no rate to pay.
-    await expectCode(fundCoupon(opened, cash, 0), "PeriodNotCranked");
+    await expectCode(payCoupon(opened, cash, 0, both), "PeriodNotCranked");
     // Before maturity nobody redeems.
     await expectCode(redeem(opened, cash, alice), "NotMatured");
 
@@ -130,40 +137,51 @@ describe("settlement", () => {
     assert.equal(period0.outcome, OUTCOME_MET);
     assert.equal(period0.rateAfterBps, BASE_RATE_BPS);
 
-    // A pool that does not exist yet cannot pay.
-    await expectText(distribute(opened, cash, 0, alice.publicKey), /AccountNotInitialized/);
-
-    await fundCoupon(opened, cash, 0);
-    const pool0 = await program.account.couponPool.fetch(couponPda(opened.bond, 0));
-    assert.equal(pool0.rateBps, BASE_RATE_BPS);
-    assert.equal(pool0.perUnit.toNumber(), COUPON_PER_UNIT_BASE);
-    assert.equal(pool0.units.toNumber(), 1_500);
-    assert.equal(pool0.funded.toNumber(), 75_000_000);
-    assert.equal(pool0.paid.toNumber(), 0);
-    assert.equal(await balance(cash.vault, cash.program), 75_000_000n);
-    assert.equal(await balance(cash.adminAccount, cash.program), ADMIN_CASH - 75_000_000n);
-    // One pool per period.
-    await expectText(fundCoupon(opened, cash, 0), /already in use/);
-
-    await distribute(opened, cash, 0, alice.publicKey);
-    assert.equal(await balance(cashToken(cash, alice.publicKey), cash.program), 50_000_000n);
-    const receipt = await program.account.couponReceipt.fetch(
-      receiptPda(opened.bond, 0, alice.publicKey),
+    // A holder left out: the balances do not reach the supply.
+    await expectCode(payCoupon(opened, cash, 0, [alice.publicKey]), "HoldersIncomplete");
+    // A holder listed twice, which would otherwise stand in for the one left out.
+    const alicePair = holderPairs(opened, cash, [alice.publicKey]);
+    await expectCode(
+      payCouponBuilder(opened, cash, 0).remainingAccounts([...alicePair, ...alicePair]).rpc(),
+      "HoldersUnordered",
     );
-    assert.ok(receipt.investor.equals(alice.publicKey));
-    assert.equal(receipt.periodIndex.toNumber(), 0);
-    assert.equal(receipt.units.toNumber(), 1_000);
-    assert.equal(receipt.amount.toNumber(), 50_000_000);
+    // Descending order.
+    const ordered = holderPairs(opened, cash, both);
+    await expectCode(
+      payCouponBuilder(opened, cash, 0)
+        .remainingAccounts([...ordered.slice(2), ...ordered.slice(0, 2)])
+        .rpc(),
+      "HoldersUnordered",
+    );
+    // One holder's units with the other holder's payment account.
+    await expectCode(
+      payCouponBuilder(opened, cash, 0)
+        .remainingAccounts([ordered[0], ordered[3], ordered[2], ordered[1]])
+        .rpc(),
+      "HolderAccountInvalid",
+    );
+    // A pair cut in half.
+    await expectCode(
+      payCouponBuilder(opened, cash, 0).remainingAccounts(ordered.slice(0, 3)).rpc(),
+      "HolderAccountInvalid",
+    );
+    assert.isNull(await connection.getAccountInfo(couponPda(opened.bond, 0)));
 
-    // The receipt already exists, so the same investor is not paid twice.
-    await expectText(distribute(opened, cash, 0, alice.publicKey), /already in use/);
+    await payCoupon(opened, cash, 0, both);
+    const coupon0 = await program.account.couponPayment.fetch(couponPda(opened.bond, 0));
+    assert.equal(coupon0.rateBps, BASE_RATE_BPS);
+    assert.equal(coupon0.perUnit.toNumber(), COUPON_PER_UNIT_BASE);
+    assert.equal(coupon0.units.toNumber(), 1_500);
+    assert.equal(coupon0.amount.toNumber(), 75_000_000);
+    assert.equal(coupon0.holders, 2);
     assert.equal(await balance(cashToken(cash, alice.publicKey), cash.program), 50_000_000n);
-
-    await distribute(opened, cash, 0, bob.publicKey);
     assert.equal(await balance(cashToken(cash, bob.publicKey), cash.program), 25_000_000n);
-    const paid0 = await program.account.couponPool.fetch(couponPda(opened.bond, 0));
-    assert.equal(paid0.paid.toNumber(), 75_000_000);
+    assert.equal(await balance(cash.adminAccount, cash.program), ADMIN_CASH - 75_000_000n);
+    // Coupons go straight to the holders. The vault holds principal only.
     assert.equal(await balance(cash.vault, cash.program), 0n);
+    assert.equal((await program.account.settlement.fetch(settlementPda(opened.bond))).couponsPaid.toNumber(), 1);
+    // One payment per period.
+    await expectText(payCoupon(opened, cash, 0, both), /already in use/);
 
     // Period 1 opens already past its deadline: no report, MissedAbsent, 525 bp.
     await openNextPeriod(opened, 1, "past");
@@ -172,28 +190,33 @@ describe("settlement", () => {
     assert.equal(period1.outcome, OUTCOME_MISSED_ABSENT);
     assert.equal(period1.rateAfterBps, STEPPED_RATE_BPS);
 
-    await fundCoupon(opened, cash, 1);
-    const pool1 = await program.account.couponPool.fetch(couponPda(opened.bond, 1));
-    assert.equal(pool1.rateBps, STEPPED_RATE_BPS);
-    assert.equal(pool1.perUnit.toNumber(), COUPON_PER_UNIT_STEPPED);
-    assert.equal(pool1.funded.toNumber(), 78_750_000);
-    await distribute(opened, cash, 1, alice.publicKey);
+    assert.isBelow(period1.crankedAt.toNumber(), maturity);
+    await waitUntilClockAtLeast(maturity);
+    // Period 1 was cranked before maturity and is unpaid, so the units stay until its coupon is out.
+    await expectCode(redeem(opened, cash, alice), "CouponUnpaid");
+
+    await payCoupon(opened, cash, 1, both);
+    const coupon1 = await program.account.couponPayment.fetch(couponPda(opened.bond, 1));
+    assert.equal(coupon1.rateBps, STEPPED_RATE_BPS);
+    assert.equal(coupon1.perUnit.toNumber(), COUPON_PER_UNIT_STEPPED);
+    assert.equal(coupon1.amount.toNumber(), 78_750_000);
     assert.equal(
       await balance(cashToken(cash, alice.publicKey), cash.program),
       50_000_000n + 52_500_000n,
     );
-    // Bob's period 1 coupon stays in the vault for now.
-    assert.equal(await balance(cash.vault, cash.program), 26_250_000n);
+    assert.equal(
+      await balance(cashToken(cash, bob.publicKey), cash.program),
+      25_000_000n + 26_250_000n,
+    );
 
-    await waitUntilClockAtLeast(maturity);
     await expectCode(redeem(opened, cash, alice), "PrincipalNotFunded");
-
     await fundPrincipal(opened, cash);
     const funded = await program.account.settlement.fetch(settlementPda(opened.bond));
     assert.equal(funded.principalFunded.toNumber(), 1_500_000_000);
-    assert.equal(await balance(cash.vault, cash.program), 26_250_000n + 1_500_000_000n);
+    assert.equal(await balance(cash.vault, cash.program), 1_500_000_000n);
     await expectCode(fundPrincipal(opened, cash), "PrincipalAlreadyFunded");
 
+    // No period 2 exists yet. Nothing is owed.
     await redeem(opened, cash, alice);
     assert.equal(await balance(bondToken(opened.mint, alice.publicKey), TOKEN_2022_PROGRAM_ID), 0n);
     assert.equal(
@@ -203,23 +226,32 @@ describe("settlement", () => {
     assert.equal((await getMint(connection, opened.mint, COMMITMENT, TOKEN_2022_PROGRAM_ID)).supply, 500n);
     await expectCode(redeem(opened, cash, alice), "NothingToPay");
 
-    // Redeeming first costs Bob the period 1 coupon nobody distributed to him.
+    // Period 2 is cranked after maturity. Anyone can crank, so it does not hold the principal back.
+    await openNextPeriod(opened, 2, "past");
+    await crank(opened, 2);
     await redeem(opened, cash, bob);
     assert.equal(
       await balance(cashToken(cash, bob.publicKey), cash.program),
-      25_000_000n + 500_000_000n,
+      25_000_000n + 26_250_000n + 500_000_000n,
     );
-    await expectCode(distribute(opened, cash, 1, bob.publicKey), "NothingToPay");
+
+    // No units are left. The period is recorded as paid, with nothing to pay.
+    await payCoupon(opened, cash, 2, []);
+    const coupon2 = await program.account.couponPayment.fetch(couponPda(opened.bond, 2));
+    assert.equal(coupon2.units.toNumber(), 0);
+    assert.equal(coupon2.amount.toNumber(), 0);
+    assert.equal(coupon2.holders, 0);
 
     const closed = await program.account.settlement.fetch(settlementPda(opened.bond));
     assert.equal(closed.principalPaid.toNumber(), 1_500_000_000);
+    assert.equal(closed.couponsPaid.toNumber(), 3);
     assert.equal((await getMint(connection, opened.mint, COMMITMENT, TOKEN_2022_PROGRAM_ID)).supply, 0n);
-    // Principal cash is gone. Only the unpaid coupon is left.
-    assert.equal(await balance(cash.vault, cash.program), 26_250_000n);
+    // Nothing is left behind.
+    assert.equal(await balance(cash.vault, cash.program), 0n);
     await expectCode(fundPrincipal(opened, cash), "PrincipalAlreadyFunded");
   });
 
-  it("refuses bad settlement terms, a second settlement, and a signer who is not the admin", async () => {
+  it("refuses bad settlement terms, a fee-bearing mint, a second settlement, and a signer who is not the admin", async () => {
     const verifier = Keypair.generate();
     const opened = await openBond(201, verifier.publicKey, "future");
     const cash = await createCash(opened.bond, TOKEN_PROGRAM_ID);
@@ -233,6 +265,13 @@ describe("settlement", () => {
     await expectCode(
       initSettlementBuilder(opened, ownMint, cashToken(ownMint, opened.bond), FACE_VALUE, now + 600).rpc(),
       "PaymentMintMismatch",
+    );
+
+    // A transfer fee would leave a receiver short of the recorded amount.
+    const feeMint = { mint: await createFeeMint(), program: TOKEN_2022_PROGRAM_ID };
+    await expectCode(
+      initSettlementBuilder(opened, feeMint, cashToken(feeMint, opened.bond), FACE_VALUE, now + 600).rpc(),
+      "PaymentMintHasExtensions",
     );
 
     const stranger = await fundedInvestor();
@@ -250,58 +289,61 @@ describe("settlement", () => {
     assert.equal(settlement.maturityTs.toNumber(), now + 600);
 
     // The period is still open.
-    await expectCode(fundCoupon(opened, cash, 0), "PeriodNotCranked");
+    await expectCode(payCoupon(opened, cash, 0, []), "PeriodNotCranked");
   });
 
-  it("takes a Token-2022 payment mint and rejects a wrong mint, vault, or funder", async () => {
+  it("takes a Token-2022 payment mint, pays in period order, and rejects a wrong mint, holder account, or payer", async () => {
     const verifier = Keypair.generate();
     const opened = await openBond(202, verifier.publicKey, "past");
     const investor = await fundedInvestor();
     await mintUnits(opened, investor.publicKey, 10);
     const cash = await createCash(opened.bond, TOKEN_2022_PROGRAM_ID);
     const other = await createCash(opened.bond, TOKEN_PROGRAM_ID);
+    await openCashAccount(cash, investor.publicKey);
+    await openCashAccount(other, investor.publicKey);
     await initSettlement(opened, cash, FACE_VALUE, (await chainUnixTime()) + 600);
     await crank(opened, 0);
+    const holders = [investor.publicKey];
 
     const stranger = await fundedInvestor();
     await expectCode(
-      fundCouponBuilder(opened, cash, 0, stranger.publicKey).signers([stranger]).rpc(),
+      payCouponBuilder(opened, cash, 0, stranger.publicKey)
+        .remainingAccounts(holderPairs(opened, cash, holders))
+        .signers([stranger])
+        .rpc(),
       "Unauthorized",
     );
-    // Another mint, with the admin's account and a vault for that mint.
-    await createAssociatedTokenAccount(
-      connection, payer, other.mint, opened.bond, { commitment: "confirmed" },
-      other.program, ASSOCIATED_TOKEN_PROGRAM_ID, true,
+    // Another mint, paid from the admin's account for that mint.
+    await expectCode(payCoupon(opened, other, 0, holders), "PaymentMintMismatch");
+    // A payment account in the place of the holder's bond units.
+    const pair = holderPairs(opened, cash, holders);
+    await expectCode(
+      payCouponBuilder(opened, cash, 0).remainingAccounts([pair[1], pair[1]]).rpc(),
+      "HolderAccountInvalid",
     );
-    await expectCode(fundCoupon(opened, other, 0), "PaymentMintMismatch");
+    // The holder's account for another mint in the place of the payment account.
+    await expectCode(
+      payCouponBuilder(opened, cash, 0)
+        .remainingAccounts([pair[0], { ...pair[1], pubkey: cashToken(other, investor.publicKey) }])
+        .rpc(),
+      "HolderAccountInvalid",
+    );
     assert.isNull(await connection.getAccountInfo(couponPda(opened.bond, 0)));
 
-    await fundCoupon(opened, cash, 0);
-    const pool = await program.account.couponPool.fetch(couponPda(opened.bond, 0));
-    assert.equal(pool.rateBps, STEPPED_RATE_BPS);
-    assert.equal(pool.funded.toNumber(), 10 * COUPON_PER_UNIT_STEPPED);
+    // Period 1 is cranked too, and it still waits for period 0.
+    await openNextPeriod(opened, 1, "past");
+    await crank(opened, 1);
+    await expectCode(payCoupon(opened, cash, 1, holders), "CouponOutOfOrder");
 
-    // The admin's own token account is not the vault.
-    await expectCode(
-      distributeBuilder(opened, cash, 0, investor.publicKey, cash.adminAccount).rpc(),
-      "VaultMismatch",
-    );
-    // Someone else's bond units do not stand in for the investor's.
-    await expectCode(
-      distributeBuilder(opened, cash, 0, stranger.publicKey, cash.vault)
-        .accounts({ investorBondToken: bondToken(opened.mint, investor.publicKey) })
-        .rpc(),
-      "InvestorTokenNotAta",
-    );
-
-    // Anyone can pay the investor. The investor does not sign.
-    await distributeBuilder(opened, cash, 0, investor.publicKey, cash.vault, stranger.publicKey)
-      .signers([stranger])
-      .rpc();
+    await payCoupon(opened, cash, 0, holders);
+    const coupon = await program.account.couponPayment.fetch(couponPda(opened.bond, 0));
+    assert.equal(coupon.rateBps, STEPPED_RATE_BPS);
+    assert.equal(coupon.amount.toNumber(), 10 * COUPON_PER_UNIT_STEPPED);
     assert.equal(
       await balance(cashToken(cash, investor.publicKey), cash.program),
       BigInt(10 * COUPON_PER_UNIT_STEPPED),
     );
+    await payCoupon(opened, cash, 1, holders);
     await expectCode(redeem(opened, cash, investor), "NotMatured");
   });
 
@@ -501,62 +543,74 @@ describe("settlement", () => {
     return initSettlementBuilder(opened, cash, cash.vault, faceValue, maturity).rpc();
   }
 
-  function fundCouponBuilder(
+  /** The remaining accounts of `pay_coupon`: each owner's bond units, then their cash, by ascending unit address. */
+  function holderPairs(opened: Opened, cash: Pick<Cash, "mint" | "program">, owners: PublicKey[]): AccountMeta[] {
+    return owners
+      .map((owner) => ({ units: bondToken(opened.mint, owner), cash: cashToken(cash, owner) }))
+      .sort((a, b) => a.units.toBuffer().compare(b.units.toBuffer()))
+      .flatMap((holder) => [
+        { pubkey: holder.units, isSigner: false, isWritable: false },
+        { pubkey: holder.cash, isSigner: false, isWritable: true },
+      ]);
+  }
+
+  function payCouponBuilder(
     opened: Opened,
     cash: Cash,
     index: number,
     signer: PublicKey = admin.publicKey,
   ) {
     return program.methods
-      .fundCoupon(new anchor.BN(opened.bondId), new anchor.BN(index))
+      .payCoupon(new anchor.BN(opened.bondId), new anchor.BN(index))
       .accounts({
         admin: signer,
         bond: opened.bond,
         settlement: settlementPda(opened.bond),
         period: periodPda(opened.bond, index),
-        couponPool: couponPda(opened.bond, index),
+        coupon: couponPda(opened.bond, index),
         bondMint: opened.mint,
         paymentMint: cash.mint,
         adminPayment: cash.adminAccount,
-        vault: cash.vault,
         paymentTokenProgram: cash.program,
         systemProgram: SystemProgram.programId,
       });
   }
 
-  function fundCoupon(opened: Opened, cash: Cash, index: number) {
-    return fundCouponBuilder(opened, cash, index).rpc();
+  function payCoupon(opened: Opened, cash: Cash, index: number, owners: PublicKey[]) {
+    return payCouponBuilder(opened, cash, index)
+      .remainingAccounts(holderPairs(opened, cash, owners))
+      .rpc();
   }
 
-  function distributeBuilder(
-    opened: Opened,
-    cash: Cash,
-    index: number,
-    investor: PublicKey,
-    vault: PublicKey,
-    signer: PublicKey = admin.publicKey,
-  ) {
-    return program.methods
-      .distributeCoupon(new anchor.BN(opened.bondId), new anchor.BN(index))
-      .accounts({
-        payer: signer,
-        bond: opened.bond,
-        settlement: settlementPda(opened.bond),
-        couponPool: couponPda(opened.bond, index),
-        investor,
-        investorBondToken: bondToken(opened.mint, investor),
-        receipt: receiptPda(opened.bond, index, investor),
-        paymentMint: cash.mint,
-        investorPayment: cashToken(cash, investor),
-        vault,
-        paymentTokenProgram: cash.program,
-        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      });
+  /** `pay_coupon` does not create a holder's payment account. */
+  async function openCashAccount(cash: Pick<Cash, "mint" | "program">, owner: PublicKey) {
+    await createAssociatedTokenAccount(
+      connection, payer, cash.mint, owner, { commitment: "confirmed" },
+      cash.program, ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
   }
 
-  function distribute(opened: Opened, cash: Cash, index: number, investor: PublicKey) {
-    return distributeBuilder(opened, cash, index, investor, cash.vault).rpc();
+  /** A Token-2022 mint with a 1% transfer fee. */
+  async function createFeeMint(): Promise<PublicKey> {
+    const mint = Keypair.generate();
+    const space = getMintLen([ExtensionType.TransferFeeConfig]);
+    await provider.sendAndConfirm(
+      new Transaction().add(
+        SystemProgram.createAccount({
+          fromPubkey: admin.publicKey,
+          newAccountPubkey: mint.publicKey,
+          lamports: await connection.getMinimumBalanceForRentExemption(space),
+          space,
+          programId: TOKEN_2022_PROGRAM_ID,
+        }),
+        createInitializeTransferFeeConfigInstruction(
+          mint.publicKey, admin.publicKey, admin.publicKey, 100, 1_000_000n, TOKEN_2022_PROGRAM_ID,
+        ),
+        createInitializeMintInstruction(mint.publicKey, 0, admin.publicKey, null, TOKEN_2022_PROGRAM_ID),
+      ),
+      [mint],
+    );
+    return mint.publicKey;
   }
 
   function fundPrincipal(opened: Opened, cash: Cash) {
@@ -575,13 +629,16 @@ describe("settlement", () => {
       .rpc();
   }
 
-  function redeem(opened: Opened, cash: Cash, investor: Keypair) {
+  async function redeem(opened: Opened, cash: Cash, investor: Keypair) {
+    // The first period whose coupon is not paid. The account may not exist.
+    const { couponsPaid } = await program.account.settlement.fetch(settlementPda(opened.bond));
     return program.methods
       .redeemPrincipal(new anchor.BN(opened.bondId))
       .accounts({
         investor: investor.publicKey,
         bond: opened.bond,
         settlement: settlementPda(opened.bond),
+        nextCouponPeriod: periodPda(opened.bond, couponsPaid.toNumber()),
         bondMint: opened.mint,
         investorBondToken: bondToken(opened.mint, investor.publicKey),
         paymentMint: cash.mint,

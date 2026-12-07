@@ -8,7 +8,7 @@ The runner starts `services/channel-stub`, an in-memory fake of a Solana Private
 
 The runner adds no instruction and no account. It calls `initialize_bond`, `add_kyc`, `mint_to_investor`, and `open_next_period` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
 
-The runner also pays the cash leg. It creates a payment mint (0 decimals, a stand-in for a KRW stablecoin), gives the issuer `2000000000`, and calls `init_settlement` with face value `1000000` per unit. After each crank it calls `fund_coupon` and `distribute_coupon`. At maturity it calls `fund_principal` and `redeem_principal`. The maturity is two periods and two report windows after the settlement, plus 20 seconds, so both coupons land first.
+The runner also pays the cash leg. It creates a payment mint (0 decimals, a stand-in for a KRW stablecoin), gives the issuer `2000000000`, and calls `init_settlement` with face value `1000000` per unit. After each crank it calls `pay_coupon`, which pays every holder in one instruction. At maturity it calls `fund_principal` and `redeem_principal`. The maturity is two periods and two report windows after the settlement, plus 20 seconds, so both coupons land first.
 
 ## Prerequisites
 

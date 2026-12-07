@@ -31,6 +31,7 @@ import {
   unpackMint,
 } from "@solana/spl-token";
 import {
+  AccountMeta,
   Connection,
   Keypair,
   PublicKey,
@@ -109,6 +110,7 @@ interface MethodBuilder {
   accounts: (accounts: Record<string, PublicKey>) => {
     rpc: () => Promise<string>;
     signers: (signers: Keypair[]) => { rpc: () => Promise<string> };
+    remainingAccounts: (accounts: AccountMeta[]) => { rpc: () => Promise<string> };
   };
 }
 
@@ -153,8 +155,7 @@ interface DemoProgram {
       targetScaled: BN,
     ) => MethodBuilder;
     initSettlement: (bondId: BN, faceValue: BN, maturityTs: BN) => MethodBuilder;
-    fundCoupon: (bondId: BN, periodIndex: BN) => MethodBuilder;
-    distributeCoupon: (bondId: BN, periodIndex: BN) => MethodBuilder;
+    payCoupon: (bondId: BN, periodIndex: BN) => MethodBuilder;
     fundPrincipal: (bondId: BN) => MethodBuilder;
     redeemPrincipal: (bondId: BN) => MethodBuilder;
   };
@@ -162,7 +163,7 @@ interface DemoProgram {
     bond: { fetch: (address: PublicKey) => Promise<BondAccount> };
     period: { fetch: (address: PublicKey) => Promise<PeriodAccount> };
     settlement: { fetch: (address: PublicKey) => Promise<SettlementAccount> };
-    couponPool: { fetch: (address: PublicKey) => Promise<CouponPoolAccount> };
+    couponPayment: { fetch: (address: PublicKey) => Promise<CouponPaymentAccount> };
   };
 }
 
@@ -173,11 +174,11 @@ interface SettlementAccount {
   principalPaid: { toString(): string };
 }
 
-interface CouponPoolAccount {
+interface CouponPaymentAccount {
   rateBps: number;
   perUnit: { toString(): string };
-  funded: { toString(): string };
-  paid: { toString(): string };
+  units: { toString(): string };
+  amount: { toString(): string };
 }
 
 /** The payment token and the accounts the cash leg moves it between. */
@@ -573,15 +574,6 @@ function couponAddress(programId: PublicKey, bond: PublicKey, index: number): Pu
   return pda(programId, [Buffer.from("coupon"), bond.toBuffer(), leU64(index)]);
 }
 
-function receiptAddress(
-  programId: PublicKey,
-  bond: PublicKey,
-  index: number,
-  investor: PublicKey,
-): PublicKey {
-  return pda(programId, [Buffer.from("receipt"), bond.toBuffer(), leU64(index), investor.toBuffer()]);
-}
-
 /** Payment-token account. The owner may be the bond PDA, which is off-curve. */
 function cashAta(mint: PublicKey, owner: PublicKey): PublicKey {
   return getAssociatedTokenAddressSync(mint, owner, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
@@ -889,16 +881,19 @@ async function openSettlement(
       `face_value=${FACE_VALUE} maturity=${maturity} issuer_cash=${ISSUER_CASH}`,
   );
 
-  // The redemption can open the investor's payment account, which the investor
-  // pays for. Without lamports the early attempt would fail on rent, not on maturity.
-  await session.provider.sendAndConfirm(
-    new Transaction().add(
-      SystemProgram.transfer({ fromPubkey: admin, toPubkey: investor.publicKey, lamports: 10_000_000 }),
-    ),
+  // `pay_coupon` pays into an account that already exists.
+  await createAssociatedTokenAccount(
+    session.connection,
+    session.payer,
+    mint,
+    investor.publicKey,
+    { commitment: "confirmed" },
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
   );
   let early = "";
   try {
-    await redeemPrincipal(program, bond, bondMint, investor, cash);
+    await redeemPrincipal(program, bond, bondMint, investor, cash, 0);
   } catch (err) {
     early = errorText(err);
   }
@@ -926,55 +921,47 @@ async function payCoupon(
   const admin = session.payer.publicKey;
   const perUnit = BigInt((FACE_VALUE * rateBps) / BPS_DENOMINATOR);
   const expected = perUnit * BigInt(MINT_AMOUNT);
-  const pool = couponAddress(program.programId, bond, periodIndex);
+  const coupon = couponAddress(program.programId, bond, periodIndex);
   const before = await cashBalance(session, cash.investor);
+  const issuerBefore = await cashBalance(session, cash.issuer);
+  // One instruction pays every holder. The demo has one: the allowlisted investor.
+  // The outsider's frozen account holds no units, so the balances already reach the supply.
+  const holders: AccountMeta[] = [
+    { pubkey: investorAta(bondMint, investor), isSigner: false, isWritable: false },
+    { pubkey: cash.investor, isSigner: false, isWritable: true },
+  ];
   await program.methods
-    .fundCoupon(new BN(BOND_ID), new BN(periodIndex))
+    .payCoupon(new BN(BOND_ID), new BN(periodIndex))
     .accounts({
       admin,
       bond,
       settlement: settlementAddress(program.programId, bond),
       period: periodAddress(program.programId, bond, periodIndex),
-      couponPool: pool,
+      coupon,
       bondMint,
       paymentMint: cash.mint,
       adminPayment: cash.issuer,
-      vault: cash.vault,
       paymentTokenProgram: TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     })
+    .remainingAccounts(holders)
     .rpc();
-  const funded = await program.account.couponPool.fetch(pool);
-  if (funded.rateBps !== rateBps || funded.perUnit.toString() !== perUnit.toString()) {
+  const paid = await program.account.couponPayment.fetch(coupon);
+  if (paid.rateBps !== rateBps || paid.perUnit.toString() !== perUnit.toString()) {
     throw new DemoFailure(
-      `coupon pool ${periodIndex} rate ${funded.rateBps} per_unit ${funded.perUnit.toString()}, ` +
+      `coupon ${periodIndex} rate ${paid.rateBps} per_unit ${paid.perUnit.toString()}, ` +
         `expected ${rateBps} and ${perUnit}`,
     );
   }
-  expectCash(`coupon pool ${periodIndex} funded`, BigInt(funded.funded.toString()), expected);
-
-  await program.methods
-    .distributeCoupon(new BN(BOND_ID), new BN(periodIndex))
-    .accounts({
-      payer: admin,
-      bond,
-      settlement: settlementAddress(program.programId, bond),
-      couponPool: pool,
-      investor,
-      investorBondToken: investorAta(bondMint, investor),
-      receipt: receiptAddress(program.programId, bond, periodIndex, investor),
-      paymentMint: cash.mint,
-      investorPayment: cash.investor,
-      vault: cash.vault,
-      paymentTokenProgram: TOKEN_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
+  expectCash(`coupon ${periodIndex} units`, BigInt(paid.units.toString()), BigInt(MINT_AMOUNT));
+  expectCash(`coupon ${periodIndex} amount`, BigInt(paid.amount.toString()), expected);
   const after = await cashBalance(session, cash.investor);
   expectCash(`period ${periodIndex} coupon received`, after - before, expected);
-  const paid = await program.account.couponPool.fetch(pool);
-  expectCash(`coupon pool ${periodIndex} paid`, BigInt(paid.paid.toString()), expected);
+  expectCash(
+    `period ${periodIndex} coupon paid by the issuer`,
+    issuerBefore - (await cashBalance(session, cash.issuer)),
+    expected,
+  );
   log(
     `paid period ${periodIndex} coupon at ${rateBps} bp: ${perUnit} per unit x ${MINT_AMOUNT} units = ` +
       `${expected}; investor cash=${after}`,
@@ -987,6 +974,7 @@ function redeemPrincipal(
   bondMint: PublicKey,
   investor: Keypair,
   cash: Cash,
+  couponsPaid: number,
 ): Promise<string> {
   return program.methods
     .redeemPrincipal(new BN(BOND_ID))
@@ -994,6 +982,8 @@ function redeemPrincipal(
       investor: investor.publicKey,
       bond,
       settlement: settlementAddress(program.programId, bond),
+      // The first period whose coupon is not paid. It may not exist yet.
+      nextCouponPeriod: periodAddress(program.programId, bond, couponsPaid),
       bondMint,
       investorBondToken: investorAta(bondMint, investor.publicKey),
       paymentMint: cash.mint,
@@ -1036,7 +1026,7 @@ async function redeemAtMaturity(
   expectCash("vault after fund_principal", await cashBalance(session, cash.vault), principal);
 
   const before = await cashBalance(session, cash.investor);
-  await redeemPrincipal(program, bond, bondMint, investor, cash);
+  await redeemPrincipal(program, bond, bondMint, investor, cash, 2);
   const after = await cashBalance(session, cash.investor);
   expectCash("principal received", after - before, principal);
   const units = await getAccount(
