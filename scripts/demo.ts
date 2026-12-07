@@ -8,6 +8,7 @@
 // Both cranks go through the keeper CLI. No new instruction or account.
 
 import { spawn, spawnSync, type ChildProcess } from "child_process";
+import { randomBytes } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { AnchorProvider, BN, Idl, Program, Wallet } from "@anchor-lang/core";
@@ -58,17 +59,21 @@ const PROGRAM_SO = "target/deploy/slb_bond.so";
 const IDL_PATH = "target/idl/slb_bond.json";
 
 const USAGE = `usage:
-  npm run demo -- [--period-secs <seconds>] [--report-window-secs <seconds>] [--rpc-port <port>]
+  npm run demo -- [--period-secs <seconds>] [--report-window-secs <seconds>] [--rpc-port <port>] [--channel-url <gateway>]
 
 Defaults: --period-secs ${DEFAULT_PERIOD_SECS} --report-window-secs ${DEFAULT_REPORT_WINDOW_SECS} --rpc-port ${DEFAULT_RPC_PORT}.
 period-secs is period_end - period_start (minimum 1).
 report-window-secs is report_deadline - period_end (minimum 0).
+channel-url is a Solana Private Channels gateway. Its token is read from SLB_CHANNEL_TOKEN.
+Without it the runner starts services/channel-stub, an in-memory fake.
 `;
 
 interface Args {
   periodSecs: number;
   reportWindowSecs: number;
   rpcPort: number;
+  /** A real gateway. Omitted: the runner starts the in-memory stub. */
+  channelUrl?: string;
 }
 
 interface Session {
@@ -77,6 +82,10 @@ interface Session {
   payerPath: string;
   connection: Connection;
   provider: AnchorProvider;
+  /** Private-channel gateway the verifier writes disclosures to. */
+  channelUrl: string;
+  /** Operator token for `getTransaction`. Passed by environment, never logged. */
+  channelToken: string;
 }
 
 interface MethodBuilder {
@@ -162,7 +171,7 @@ function parseArgs(argv: string[]): Args {
     process.stdout.write(USAGE);
     process.exit(0);
   }
-  const flags = new Set(["period-secs", "report-window-secs", "rpc-port"]);
+  const flags = new Set(["period-secs", "report-window-secs", "rpc-port", "channel-url"]);
   const values: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
@@ -203,6 +212,7 @@ function parseArgs(argv: string[]): Args {
       86_400,
     ),
     rpcPort: parseIntInRange(values["rpc-port"] ?? String(DEFAULT_RPC_PORT), "rpc-port", 1024, 65_000),
+    channelUrl: values["channel-url"],
   };
 }
 
@@ -562,6 +572,8 @@ function runCli(script: string, args: string[], session: Session): { stdout: str
         ...process.env,
         ANCHOR_PROVIDER_URL: session.url,
         ANCHOR_WALLET: session.payerPath,
+        SLB_CHANNEL_URL: session.channelUrl,
+        SLB_CHANNEL_TOKEN: session.channelToken,
       },
     },
   );
@@ -633,7 +645,27 @@ function submitReport(session: Session, fixture: string, rating: string, attaine
       `verifier reported commitment ${commitmentLine?.[1] ?? "none"}, expected ${expectedCommitment}\n${sent.stdout}`,
     );
   }
-  log(`submitted ${fixture} attained=${attained} rating=${rating}`);
+  const channelLine = sent.stdout.match(/on_time_channel_signature: (\S+)/);
+  if (channelLine === null) {
+    throw new DemoFailure(`verifier reported no channel signature\n${sent.stdout}`);
+  }
+  log(`submitted ${fixture} attained=${attained} rating=${rating} channel_signature=${channelLine[1]}`);
+}
+
+/**
+ * The auditor's step: read the KpiReport, fetch the disclosure it points at
+ * from the private channel, and compare. The CLI exits non-zero on a mismatch.
+ */
+function auditFromChannel(session: Session, bond: PublicKey, period: number): void {
+  const audit = runCli(
+    "services/verifier/src/cli.ts",
+    ["audit", "--bond", bond.toBase58(), "--period", String(period), "--url", session.url, "--idl", IDL_PATH],
+    session,
+  );
+  if (!/result: match\n$/.test(audit.stdout)) {
+    throw new DemoFailure(`channel audit of period ${period} did not match\n${audit.stdout}`);
+  }
+  log(`audited period ${period} from the private channel: commitment and attained match`);
 }
 
 function crank(session: Session, bond: PublicKey, period: number, outcome: number, rate: number): void {
@@ -857,6 +889,7 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   requireFuture(await clockUnixTime(session.connection), first.deadline);
   // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
   submitReport(session, MET_FIXTURE, "A", MET_ATTAINED_SCALED);
+  auditFromChannel(session, bond, 0);
   const afterMetDeadline = await waitUntilClockAfter(session.connection, first.deadline);
   log(`clock ${afterMetDeadline} passed period 0 deadline ${first.deadline}`);
   crank(session, bond, 0, OUTCOME_MET, BASE_RATE_BPS);
@@ -888,6 +921,7 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   requireFuture(await clockUnixTime(session.connection), second.deadline);
   // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
   submitReport(session, MISS_FIXTURE, "E", MISS_ATTAINED_SCALED);
+  auditFromChannel(session, bond, 1);
   const afterMissDeadline = await waitUntilClockAfter(session.connection, second.deadline);
   log(`clock ${afterMissDeadline} passed period 1 deadline ${second.deadline}`);
   crank(session, bond, 1, OUTCOME_MISSED_ABOVE_TARGET, STEPPED_RATE_BPS);
@@ -902,6 +936,56 @@ async function runDemo(session: Session, args: Args): Promise<void> {
     STEPPED_RATE_BPS,
     true,
   );
+}
+
+let channelStub: ChildProcess | null = null;
+
+function stopChannel(): void {
+  if (channelStub !== null) {
+    channelStub.kill("SIGTERM");
+    channelStub = null;
+  }
+}
+
+/**
+ * With `--channel-url`, use that gateway and the caller's SLB_CHANNEL_TOKEN.
+ * Otherwise start the in-memory stub with a token made for this run, so the
+ * audit step shows the operator-only read.
+ */
+async function startChannel(args: Args): Promise<{ url: string; token: string }> {
+  if (args.channelUrl !== undefined) {
+    log(`private channel gateway ${args.channelUrl}`);
+    return { url: args.channelUrl, token: process.env.SLB_CHANNEL_TOKEN ?? "" };
+  }
+  const token = randomBytes(24).toString("hex");
+  const child = spawn(
+    path.join(ROOT, "node_modules", ".bin", "ts-node"),
+    ["-P", "tsconfig.json", "--transpile-only", "services/channel-stub/src/cli.ts"],
+    {
+      cwd: ROOT,
+      env: { ...process.env, CHANNEL_STUB_OPERATOR_TOKEN: token },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  channelStub = child;
+  const url = await new Promise<string>((resolve, reject) => {
+    let out = "";
+    let err = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+      err += chunk.toString("utf8");
+    });
+    child.stdout?.on("data", (chunk: Buffer) => {
+      out += chunk.toString("utf8");
+      const match = /channel-stub listening (\S+)/.exec(out);
+      if (match !== null) {
+        resolve(match[1]);
+      }
+    });
+    child.once("error", (cause) => reject(new DemoFailure(`cannot start the channel stub: ${cause.message}`)));
+    child.once("exit", (code) => reject(new DemoFailure(`channel stub exited ${code}\n${err}`.trim())));
+  });
+  log(`private channel stub ${url} (in-memory fake, operator token required to read)`);
+  return { url, token };
 }
 
 async function main(): Promise<void> {
@@ -925,8 +1009,11 @@ async function main(): Promise<void> {
       throw new DemoFailure(`payer balance ${lamports} lamports is too small to deploy`);
     }
     log(`payer ${payer.publicKey.toBase58()} lamports=${lamports}`);
+    const channel = await startChannel(args);
     const session: Session = {
       url,
+      channelUrl: channel.url,
+      channelToken: channel.token,
       payer,
       payerPath,
       connection,
@@ -939,6 +1026,7 @@ async function main(): Promise<void> {
     await runDemo(session, args);
     log("ok");
   } finally {
+    stopChannel();
     await stopValidator();
     if (startedValidator) {
       log("validator stopped");
@@ -948,14 +1036,17 @@ async function main(): Promise<void> {
 
 if (require.main === module) {
   process.once("SIGINT", () => {
+    stopChannel();
     void stopValidator().finally(() => process.exit(1));
   });
   process.once("SIGTERM", () => {
+    stopChannel();
     void stopValidator().finally(() => process.exit(1));
   });
   main().catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     fs.writeSync(2, `demo: ${message}\n`);
+    stopChannel();
     void stopValidator().finally(() => {
       process.exit(1);
     });

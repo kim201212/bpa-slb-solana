@@ -30,6 +30,7 @@ flowchart LR
     THETIS["fixtures/thetis cached XLSX extract"]
     PLUGIN["plugin/ stdio MCP"]
     CLI["services/verifier"]
+    CHAN["Private channel gateway"]
     KEEPER["services/keeper"]
     UI["frontend/"]
   end
@@ -44,6 +45,7 @@ flowchart LR
   DCS --> PLUGIN
   THETIS --> PLUGIN
   PLUGIN --> CLI
+  CLI -->|"memo: document + salt"| CHAN
   CLI --> ED
   CLI --> PROG
   KEEPER --> PROG
@@ -58,7 +60,8 @@ flowchart LR
 | `programs/slb_bond` | Bond terms, verifier registry, KPI report, crank, allowlist. Signs as the mint's authorities. |
 | Token-2022 | Holds the units, starts accounts frozen, displays an interest rate. Program id `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`. |
 | ed25519 precompile | Verifies the external-verifier signature. Program id `Ed25519SigVerify111111111111111111111111111`. Not callable by CPI. |
-| `services/verifier` | Builds the canonical payload, the commitment, the 97-byte message, the ed25519 instruction, and `submit_kpi_report`. |
+| `services/verifier` | Builds the canonical payload, the commitment, the private-channel disclosure, the 161-byte message, the ed25519 instruction, and `submit_kpi_report`. `audit` reads the disclosure back. |
+| `services/channel-stub` | In-memory fake of a Solana Private Channels gateway, for tests, the demo runner, and the dev server. |
 | `services/keeper` | One-shot `crank_period`. The UI has the same button. There is no always-on bot. |
 | `frontend/` | Polls the bond, the open period, the report, and the mint extension. Primary display is the bp rate. |
 | `plugin/` | Offline CII math, THETIS cache lookup, commitment helper. Zero third-party packages. |
@@ -163,8 +166,10 @@ One account per period, two slots, so a late submission cannot erase the evidenc
 | `on_time_revision` | u32 |
 | `late_present` and the matching `late_*` fields, including `late_signature: [u8; 64]` | same shapes |
 | `bump` | u8 |
+| `on_time_channel_signature` | `[u8; 64]` |
+| `late_channel_signature` | `[u8; 64]` |
 
-Rating is stored because the external verifier signed it. The step-up compares attained with target. It does not compare the letter. Lower attained is better: met is `attained <= target`. `on_time_signature` and `late_signature` are the 64 bytes copied from the ed25519 instruction at submit time. Empty slots keep a zeroed signature.
+Rating is stored because the external verifier signed it. The step-up compares attained with target. It does not compare the letter. Lower attained is better: met is `attained <= target`. `on_time_signature` and `late_signature` are the 64 bytes copied from the ed25519 instruction at submit time. Empty slots keep a zeroed signature. The two channel signatures name the private-channel transaction that carries the document for that slot. They sit after `bump`, so the earlier fields keep their offsets. An account written by the earlier program is 128 bytes shorter and does not deserialize as this `KpiReport`.
 
 ### VerifierRecord and KycRecord
 
@@ -228,14 +233,16 @@ Arguments, which are also the signed fields:
 | `attained_scaled` | u64 |
 | `rating` | u8 in `1..=5` |
 | `data_commitment` | `[u8; 32]` |
+| `channel_signature` | `[u8; 64]` |
 
 Rules:
 
 - `vessel_imo` equals `bond.vessel_imo`, and `period_index` equals `period.index`.
+- `channel_signature` is not 64 zero bytes (`ChannelSignatureMissing`). The program stores it and does not read the channel.
 - The previous instruction in the transaction is the ed25519 precompile check described below.
 - `clock.unix_timestamp <= period.report_deadline`: if the on-time slot is empty, any active registered verifier may write it. If it is already filled, only that same verifier pubkey may replace it, and the `payer` signer of that transaction must be the verifier itself (`OnTimeReplaceNotVerifier` otherwise). The fee payer can still be another wallet. Replacement increments `on_time_revision`. A different registered key is rejected while the slot is filled.
 - `clock.unix_timestamp > period.report_deadline`: write the late slot only. Any active registered verifier may write it, and a later late submission replaces the late slot. Leave the on-time slot as it was, including when it is empty. Leave `Period.outcome` and the mint rate as they are.
-- The program stores the commitment and the 64-byte signature. It copies the signature from the precompile instruction (the slice at the parsed signature offset, 64 bytes) into `on_time_signature` or `late_signature`, whichever slot this call writes. It does not receive the raw voyage bytes.
+- The program stores the commitment and the 64-byte signature. It copies the signature from the precompile instruction (the slice at the parsed signature offset, 64 bytes) into `on_time_signature` or `late_signature`, whichever slot this call writes. It stores `channel_signature` in the same slot. It does not receive the raw voyage bytes.
 
 The met/missed flag is **not** an argument. The crank computes it.
 
@@ -282,11 +289,14 @@ No instruction writes a lower rate. That is the "stays" rule, and issue 4 tests 
 sequenceDiagram
   actor V as Verifier CLI
   actor K as Anyone / keeper
+  participant C as Private channel
   participant ED as ed25519 precompile
   participant P as slb_bond
   participant T as Token-2022
 
-  V->>ED: verify(pubkey, signature, 97-byte message)
+  V->>C: sendTransaction(memo: document + salt)
+  C-->>V: channel signature
+  V->>ED: verify(pubkey, signature, 161-byte message)
   V->>P: submit_kpi_report(same fields)
   P->>P: previous ix is ed25519, pubkey in registry, message matches args
   alt clock <= report_deadline
@@ -328,7 +338,7 @@ The exact helper source is linked in the verification section. This snippet is t
 
 ## Signed message and commitment
 
-One encoder, `services/verifier/src/message.ts`, imported by the CLI, the Anchor tests, and the frontend's submit buttons. The Rust program builds the same bytes. A test vector in `fixtures/kpi/message-vector.json` locks both. The layout is still `SLBKPI_1`, 97 bytes.
+One encoder, `services/verifier/src/message.ts`, imported by the CLI, the Anchor tests, and the frontend's submit buttons. The Rust program builds the same bytes. A test vector in `fixtures/kpi/message-vector.json` locks both. The layout is `SLBKPI_2`, 161 bytes: the 97 bytes of `SLBKPI_1` with the new domain, then the channel signature. A `SLBKPI_1` signature is not accepted.
 
 ### Commitment
 
@@ -338,7 +348,7 @@ data_commitment = SHA-256(canonical_json_utf8 || salt)
 
 - `canonical_json_utf8`: UTF-8 JSON, keys sorted lexicographically at every object, separators `,` and `:`, no whitespace, no trailing newline. Fuel quantities and emission factors are strings, so the hash does not depend on float formatting.
 - `salt`: 32 raw bytes appended after the JSON. Hex is display-only.
-- The raw JSON and the salt stay off-chain, in the disclosure the external verifier (in the demo, the fixture directory) hands to an auditor. `KpiReport` stores the 32-byte hash, the 64-byte signature, the attained integer, the rating, the supply-series ID in `vessel_imo`, and the period index. The signature is account state, so an auditor still has it after the submit transaction drops out of local validator history.
+- The raw JSON and the salt stay off the public chain. The external verifier writes them into a private channel as one memo transaction, and `KpiReport` stores that transaction's signature. See [Private channel disclosure](#private-channel-disclosure). `KpiReport` also stores the 32-byte hash, the 64-byte signature, the attained integer, the rating, the supply-series ID in `vessel_imo`, and the period index. The signature is account state, so an auditor still has it after the submit transaction drops out of local validator history.
 
 Demo salt, all bytes `0xA5`:
 
@@ -412,17 +422,18 @@ The calculator can fold one ship's attained CII into a fleet figure. That weight
 
 ### Message the ed25519 precompile signs
 
-97 bytes, little-endian integers.
+161 bytes, little-endian integers.
 
 | Offset | Length | Contents |
 | --- | --- | --- |
-| 0 | 8 | ASCII `SLBKPI_1` |
+| 0 | 8 | ASCII `SLBKPI_2` |
 | 8 | 32 | bond pubkey |
 | 40 | 8 | `vessel_imo` u64 |
 | 48 | 8 | `period_index` u64 |
 | 56 | 8 | `attained_scaled` u64 |
 | 64 | 1 | `rating` u8 |
 | 65 | 32 | `data_commitment` |
+| 97 | 64 | `channel_signature` |
 
 The domain prefix stops a signature over this layout from being replayed into another program. The bond pubkey and the period index stop replay onto another bond or another year.
 
@@ -434,7 +445,7 @@ Official behavior: [precompiles](https://solana.com/developers/docs/core/program
 
 The verifier CLI puts two top-level instructions in one transaction:
 
-1. ed25519 verify, over the 97-byte message, with the verifier pubkey and the 64-byte signature living **inside that instruction's data**.
+1. ed25519 verify, over the 161-byte message, with the verifier pubkey and the 64-byte signature living **inside that instruction's data**.
 2. `slb_bond::submit_kpi_report` with the same fields.
 
 The instructions-sysvar field on the `#[derive(Accounts)]` struct is an `UncheckedAccount` pinned to the sysvar id. The field's doc comment contains `CHECK`. Without that comment, Anchor 1.2.2's IDL safety check (`CrateContext::safety_checks`, run from `anchor build`) rejects the program. `AccountInfo<'info>` is the wrong substitute: `#[derive(Accounts)]` emits `deprecated_account_info_usage()`, and CI runs `cargo clippy --all-targets -- -D warnings`. `Sysvar<'info, Instructions>` does not compile on Anchor 1.2.2. `Instructions` is the dummy `struct Instructions()` from `solana-instructions-sysvar` 3.0.0: it implements `SysvarId` and does not implement `Sysvar`. Anchor's `Sysvar<'info, T>` also requires `DecodeSysvar`, which on the default `solana-v3` feature is `SysvarSerialize` and bincode-decodes the account (`lang/src/accounts/sysvar.rs` at tag `v1.2.2`). This sysvar is not that encoding. The [introspection docs](https://solana.com/developers/docs/core/instructions/instruction-introspection) say to use the free functions.
@@ -445,7 +456,7 @@ use solana_instructions_sysvar::get_instruction_relative;
 /// CHECK: The address constraint pins this to the instructions sysvar.
 /// The program does not deserialize the account. It calls
 /// `get_instruction_relative(-1, ...)` and checks the previous instruction's
-/// program id, signature count, `u16::MAX` indexes, pubkey, and 97-byte message.
+/// program id, signature count, `u16::MAX` indexes, pubkey, and 161-byte message.
 #[account(address = solana_instructions_sysvar::id())]
 pub ix_sysvar: UncheckedAccount<'info>,
 
@@ -461,9 +472,9 @@ Check, in order:
 3. First byte (signature count) is `1`.
 4. Parse the 14-byte `Ed25519SignatureOffsets` at byte 2: signature offset, signature instruction index, pubkey offset, pubkey instruction index, message offset, message length, message instruction index.
 5. All three instruction indexes are `u16::MAX`, meaning the bytes sit in the precompile instruction itself. An index that points at another instruction in the transaction is rejected. This is the substitution bug: a real ed25519 instruction over an attacker's own key would otherwise satisfy a "some ed25519 instruction ran" check.
-6. Message length is 97. Signature length is 64.
+6. Message length is 161. Signature length is 64.
 7. The 32 pubkey bytes equal `verifier_record.verifier`, and that record is active for this bond.
-8. The 97 message bytes equal the buffer built from the instruction arguments and `bond.key()`.
+8. The 161 message bytes equal the buffer built from the instruction arguments and `bond.key()`.
 9. Copy the 64 signature bytes into `on_time_signature` or `late_signature`.
 
 The program does not verify the ed25519 math itself. If the signature is wrong, the precompile fails the transaction before `slb_bond` runs. The program's job is to bind the pubkey and the message to this bond.
@@ -584,11 +595,12 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 | Command | Behavior |
 | --- | --- |
 | `commit --fixture <file> --salt <hex>` | print canonical JSON and commitment |
-| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>]` | print the 97-byte message and the signature. On a voyage, `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set. On a bunkering-supply document, it is the non-clean-fuel share. |
-| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]` | build `[ed25519 ix, submit_kpi_report]` and send. The output names the slot the program wrote: `on_time_*` at or before `report_deadline`, `late_*` after it, with a line on stderr that the crank does not read the late slot. Both exit 0 |
+| `sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] --channel-signature <hex>` | print the 161-byte message and the signature. On a voyage, `attained_scaled` comes from `compute_cii` unless `--attained-scaled` is set. On a bunkering-supply document, it is the non-clean-fuel share. |
+| `submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>] [--channel-url <gateway>]` | write the disclosure memo to the private channel, wait until the gateway reports it, then build `[ed25519 ix, submit_kpi_report]` and send. The gateway is `--channel-url` or `SLB_CHANNEL_URL`. If the channel does not report the memo, nothing is sent to L1. The output adds `on_time_channel_signature` or `late_channel_signature`, in base58. The output names the slot the program wrote: `on_time_*` at or before `report_deadline`, `late_*` after it, with a line on stderr that the crank does not read the late slot. Both exit 0 |
+| `audit --bond <pubkey> --period <u64> [--slot <on-time\|late>] [--url <rpc>] [--idl <file>] [--channel-url <gateway>]` | read one `KpiReport` slot, fetch the disclosure it names from the private channel, and print each check. Exits non-zero on any mismatch. With no `--slot` it reads the on-time slot when that is filled and the late slot otherwise. The token for an auth-enabled gateway is `SLB_CHANNEL_TOKEN` |
 | `verify-local --pubkey <base58> --message <hex> --signature <hex>` | check that signature against that pubkey and that exact message. It does not rebuild the message from a fixture. A wrong pubkey, a tampered message, or any other mismatch exits non-zero. The chain does its own check |
 
-`--period`, when set, replaces `period_index` on a copy of the fixture before the commitment is hashed, and writes that same index into the 97-byte message. The fixture file on disk is left as it is.
+`--period`, when set, replaces `period_index` on a copy of the fixture before the commitment is hashed, and writes that same index into the 161-byte message. The fixture file on disk is left as it is.
 
 `capacity_unit` on a voyage file is the string `DWT` or `GT` (the bond account's field is a separate `u8`, `0` for DWT, and init rejects anything else). When the string is omitted, `capacity_dwt` means DWT and `capacity_gt` means GT. It has to match the ship type in MEPC.352(78): container and bulk use DWT. A fuel line may include `cf_tco2_per_t`. `compute_cii` projects the line to `{type, tonnes}` and refuses a factor that disagrees with MEPC.308(73).
 
@@ -596,7 +608,7 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 
 ### Busan port bunkering supply
 
-A fixture whose top-level `schema` is `busan-port-bunkering-supply/v1` is not a voyage. `commit`, `sign`, and `submit` accept it as a second input. Voyage files have no `schema` key, and their flags and outputs are unchanged. `--clean-fuels` on a voyage fixture is an error. The 97-byte `SLBKPI_1` message and the ed25519 signature are the same bytes either way. The program and the IDL do not grow a bunkering account or instruction. Lower is better: the crank still sets Met when `attained <= target`.
+A fixture whose top-level `schema` is `busan-port-bunkering-supply/v1` is not a voyage. `commit`, `sign`, and `submit` accept it as a second input. Voyage files have no `schema` key, and their flags and outputs are unchanged. `--clean-fuels` on a voyage fixture is an error. The `SLBKPI_2` message layout and the ed25519 signature rules are the same either way. The program and the IDL do not grow a bunkering account or instruction. Lower is better: the crank still sets Met when `attained <= target`.
 
 The attained value is the non-clean-fuel share in percent, times `1_000_000`, rounded half away from zero. That is the same scale constant as attained CII (`CII_SCALE`). 95% is `attained_scaled = 95000000`. A line is entirely clean or entirely not. Lines of the same type are summed. A total of zero tonnes is an error. The issuer who wants this KPI sets `target_scaled` to the target percent times `1_000_000`. The demo target `5000000` is 5.000% non-clean share (demo target).
 
@@ -638,9 +650,52 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 What an observer of the chain learns: the bond exists, the supply-series ID in `vessel_imo`, the period timestamps, the target, the attained integer, the rating letter, who verified it, and whether the crank stepped the rate. That is the disclosure an SLB investor needs.
 
-What they do not learn from the chain: the supply rows or the salt. The hidden preimage is those supply rows, not a distance. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. An external verifier would hand that package to BPA and the regulator, and would keep it off the public RPC. The pitch admin at BPA is a multisig; this program still stores one admin pubkey.
+What they do not learn from the chain: the supply rows or the salt. The hidden preimage is those supply rows, not a distance. The chain also shows the signature of a private-channel transaction, which is a pointer and reveals nothing without channel read access. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. The external verifier writes that package into the private channel, where BPA and the regulator read it with an operator token, and it stays off the public RPC. The pitch admin at BPA is a multisig; this program still stores one admin pubkey.
 
 Salt secrecy only hides a high-entropy payload. Supply totals are low-entropy, so a short salt guessed from a small range would not hold. The demo salt is published on purpose. The property being demonstrated is the shape (hash on-chain, file off-chain), and the fixture README says the salt is public.
+
+### Private channel disclosure
+
+The supply document and its salt are delivered through a [Solana Private Channel](https://github.com/solana-foundation/solana-private-channels), not handed over by some other route. The facts below were read from that repository at commit `d1953d0` (v1.0.0, 2 Dec 2026). They were not checked against a running stack.
+
+| Fact | Where it is stated |
+| --- | --- |
+| The channel runs Token-2022, ATA, Memo, Withdraw, and DvP Swap. It does not accept a custom program. | `docs/CORE.md` |
+| It has no ed25519 precompile. | `docs/CORE.md` |
+| It posts no state root to L1. L1 holds the escrow and a withdrawal bitmap. | `docs/ESCROW_PROGRAM.md` |
+| A memo-only transaction from a key with no channel account is accepted and costs nothing. The limit is 1,232 bytes. | `docs/CORE.md`, `integration/tests/private-channel/test_sparse_chain.rs` |
+| The gateway is Solana-shaped JSON-RPC over HTTP with no WebSocket. `sendTransaction` is base64 only, with no preflight. | `docs/RPC_COMPATIBILITY_ANALYSIS.md` |
+| With auth on, `getTransaction` is operator-only. The roles are `user` and `operator`. | `gateway/src/auth.rs`, `auth/README.md` |
+| Transactions are stored unencrypted in the operator's Postgres. | `core/src/accounts/types.rs` |
+| The release is devnet-only and self-hosted. There is no public gateway. | `CHANGELOG.md`, `docs/DEVNET_QUICKSTART.md` |
+
+So `slb_bond` stays on L1, and the L1 commitment stays: the channel gives L1 nothing to check against.
+
+What moves into the channel is the disclosure. The verifier sends one channel transaction whose fee payer and only signer is the verifier key, with one SPL Memo instruction (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`). The memo is canonical JSON:
+
+```json
+{"bond":"<base58>","doc":{...the document the commitment hashes...},"period_index":0,"salt":"<64 hex>","v":"slb-disclosure/1"}
+```
+
+The transaction's 64-byte signature is `channel_signature`. The verifier signs it inside `SLBKPI_2`, and `submit_kpi_report` stores it in `on_time_channel_signature` or `late_channel_signature`. The program cannot read the channel. It rejects 64 zero bytes (`ChannelSignatureMissing`, 6028) and stores anything else.
+
+`verifier audit` reads one `KpiReport` slot, asks the gateway for that transaction, and checks it locally:
+
+1. The returned bytes carry the stored signature, and the signature verifies against the transaction's fee payer. A gateway that returns other bytes is caught here.
+2. The fee payer is the slot's verifier.
+3. The transaction is a single Memo instruction, and the memo names this bond and this period.
+4. `SHA-256(canonical doc || salt)` equals the stored commitment.
+5. The document yields the stored attained integer, by the same share or CII code `sign` uses.
+
+Limits:
+
+- Access control, not encryption. Whoever operates the channel reads every memo.
+- The operator role is all or nothing. A reader who can fetch this transaction can fetch every transaction in the channel. There is no auditor role.
+- A document has to fit one memo. `buildDisclosureTransaction` refuses a transaction over 1,232 bytes. The demo documents are about 500 bytes of memo.
+- The channel operator can prune history. The commitment on L1 still binds a copy delivered some other way.
+- The gateway token is read from `SLB_CHANNEL_TOKEN`. It is never a flag and is not printed.
+
+`services/channel-stub` is an in-memory fake of the gateway: `getLatestBlockhash`, `sendTransaction` (Memo only, base64, dropped without an error when the signature or blockhash is bad), `getSignatureStatuses`, and `getTransaction` (operator token required when tokens are configured). Tests, `npm run demo`, and the Vite dev server use it. It is not the channel. Pointing `--channel-url` at a self-hosted gateway has not been done in this repo.
 
 ### Confidential Balances — follow-on, no-go for 1–15 Dec
 
@@ -672,11 +727,12 @@ Arcium's encrypted SPL work is too early to build on, and Elusiv has shut down. 
 programs/slb_bond/
   src/lib.rs
   src/state.rs          Bond, Period, KpiReport, VerifierRecord, KycRecord
-  src/message.rs        97-byte encoder, shared by submit
+  src/message.rs        161-byte encoder, shared by submit
   src/instructions/     one file per instruction
 Anchor.toml
 Cargo.toml              workspace, versions pinned as in PLAN.md
-services/verifier/      TypeScript CLI, message.ts is the only TS encoder
+services/verifier/      TypeScript CLI, message.ts is the only TS encoder, channel.ts the channel client
+services/channel-stub/  in-memory fake of the channel gateway
 services/keeper/        crank CLI
 frontend/               Vite + React
 plugin/

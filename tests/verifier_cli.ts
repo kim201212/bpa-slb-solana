@@ -19,10 +19,20 @@ const MISS_CANONICAL =
 const DEMO_SALT = "a5".repeat(32);
 const VECTOR_BOND = Buffer.alloc(32, 0x11);
 
+/** `sign` is offline, so it is told which channel transaction to name. */
+const CHANNEL_SIGNATURE_HEX = "c5".repeat(64);
+
+function withChannel(args: string[]): string[] {
+  if (args[0] !== "sign" || args.includes("--channel-signature")) {
+    return args;
+  }
+  return [...args, "--channel-signature", CHANNEL_SIGNATURE_HEX];
+}
+
 function run(args: string[]): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(
     path.join(ROOT, "node_modules/.bin/ts-node"),
-    ["-P", "tsconfig.json", "--transpile-only", "services/verifier/src/cli.ts", ...args],
+    ["-P", "tsconfig.json", "--transpile-only", "services/verifier/src/cli.ts", ...withChannel(args)],
     { cwd: ROOT, encoding: "utf8" },
   );
   return {
@@ -129,7 +139,7 @@ describe("verifier commit and sign", () => {
     assert.equal(message.length, KPI_MESSAGE_LEN * 2);
   });
 
-  it("signs the met fixture over the same 97 bytes message.rs locks", () => {
+  it("signs the met fixture over the same 161 bytes message.rs locks", () => {
     const vector = JSON.parse(
       fs.readFileSync(path.join(ROOT, "fixtures/kpi/message-vector.json"), "utf8"),
     ) as { message_hex: string };
@@ -347,7 +357,7 @@ describe("verifier CLI failure paths and validation", () => {
     const result = run(signArgs({ period: "1" }));
     assert.equal(result.status, 0, result.stderr);
     const message = messageHex(result.stdout);
-    assert.equal(message.slice(0, 16), Buffer.from("SLBKPI_1", "ascii").toString("hex"));
+    assert.equal(message.slice(0, 16), Buffer.from("SLBKPI_2", "ascii").toString("hex"));
     assert.equal(message.length, KPI_MESSAGE_LEN * 2);
     assert.equal(readU64(message, 48), 1);
     assert.equal(readU64(message, 56), 3_114_000);
@@ -358,7 +368,7 @@ describe("verifier CLI failure paths and validation", () => {
     const rewritten = JSON.parse(MET_CANONICAL) as Record<string, unknown>;
     rewritten.period_index = 1;
     const expected = commitDocument(rewritten, parseSalt(DEMO_SALT));
-    assert.equal(message.slice(65 * 2), expected.commitment.toString("hex"));
+    assert.equal(message.slice(65 * 2, 97 * 2), expected.commitment.toString("hex"));
     assert.notEqual(expected.commitment.toString("hex"), vector.commitment_hex);
   });
 
@@ -435,7 +445,7 @@ describe("verifier CLI failure paths and validation", () => {
       signature,
     ]);
     assert.notEqual(shortMessage.status, 0);
-    assert.match(shortMessage.stderr, /message must be 97 bytes of hex/);
+    assert.match(shortMessage.stderr, /message must be 161 bytes of hex/);
 
     const matched = run([
       "verify-local",

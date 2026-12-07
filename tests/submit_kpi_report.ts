@@ -19,6 +19,7 @@ import {
 import { loadKeypair } from "../services/verifier/src/keypair";
 import { signReport } from "../services/verifier/src/sign";
 import { SlbBond } from "../target/types/slb_bond";
+import { spawnChannelStub } from "./support/channel_stub";
 import {
   encodeKpiMessage,
   KPI_MESSAGE_LEN,
@@ -29,6 +30,7 @@ import {
   MISS_ATTAINED_SCALED,
   MISS_COMMITMENT,
   MISS_RATING,
+  VECTOR_CHANNEL_SIGNATURE,
 } from "../services/verifier/src/message";
 
 const DEMO_BASE_RATE_BPS = 500;
@@ -94,7 +96,7 @@ describe("submit_kpi_report", () => {
     );
     assert.include(
       source,
-      "/// CHECK: The address constraint pins this to the instructions sysvar. The program does not deserialize the account. It calls get_instruction_relative(-1, ...) and checks the previous instruction's program id, signature count, u16::MAX indexes, pubkey, and 97-byte message.",
+      "/// CHECK: The address constraint pins this to the instructions sysvar. The program does not deserialize the account. It calls get_instruction_relative(-1, ...) and checks the previous instruction's program id, signature count, u16::MAX indexes, pubkey, and 161-byte message.",
     );
     assert.include(source, "address = solana_instructions_sysvar::id()");
     assert.match(source, /pub ix_sysvar: UncheckedAccount<'info>/);
@@ -133,6 +135,7 @@ describe("submit_kpi_report", () => {
       attained_scaled: number;
       rating: number;
       commitment_hex: string;
+      channel_signature_hex: string;
       message_hex: string;
     };
     assert.equal(vector.commitment_hex, MET_COMMITMENT_HEX);
@@ -144,10 +147,11 @@ describe("submit_kpi_report", () => {
       attainedScaled: vector.attained_scaled,
       rating: vector.rating,
       dataCommitment: Buffer.from(vector.commitment_hex, "hex"),
+      channelSignature: Buffer.from(vector.channel_signature_hex, "hex"),
     });
     assert.equal(message.length, KPI_MESSAGE_LEN);
     assert.equal(message.toString("hex"), vector.message_hex);
-    assert.equal(message.subarray(0, 8).toString("ascii"), "SLBKPI_1");
+    assert.equal(message.subarray(0, 8).toString("ascii"), "SLBKPI_2");
   });
 
   it("fails when the ed25519 precompile is omitted", async () => {
@@ -195,7 +199,7 @@ describe("submit_kpi_report", () => {
     );
   });
 
-  it("fails when the signed message is not 97 bytes", async () => {
+  it("fails when the signed message is not 161 bytes", async () => {
     const verifier = Keypair.generate();
     const opened = await openBond(35, verifier.publicKey, "future");
     await expectCode(
@@ -423,6 +427,7 @@ describe("submit_kpi_report", () => {
       attainedScaled: MET_ATTAINED_SCALED,
       rating: MET_RATING,
       dataCommitment: MET_COMMITMENT,
+      channelSignature: VECTOR_CHANNEL_SIGNATURE,
     });
     const ed25519 = Ed25519Program.createInstructionWithPublicKey({
       publicKey: verifier.publicKey.toBytes(),
@@ -436,6 +441,7 @@ describe("submit_kpi_report", () => {
         new anchor.BN(MET_ATTAINED_SCALED),
         MET_RATING,
         Array.from(MET_COMMITMENT),
+        Array.from(VECTOR_CHANNEL_SIGNATURE),
       )
       .accounts({
         payer: admin.publicKey,
@@ -463,6 +469,7 @@ describe("submit_kpi_report", () => {
   it("submit sends the two-instruction transaction and the on-time slot matches", async () => {
     const verifier = loadKeypair(path.join(__dirname, "../fixtures/keys/verifier.json"));
     const opened = await openBond(51, verifier.publicKey, "future");
+    const channel = await spawnChannelStub();
     const result = spawnSync(
       path.join(__dirname, "../node_modules/.bin/ts-node"),
       [
@@ -482,8 +489,13 @@ describe("submit_kpi_report", () => {
         "--bond",
         opened.bond.toBase58(),
       ],
-      { cwd: path.join(__dirname, ".."), encoding: "utf8" },
+      {
+        cwd: path.join(__dirname, ".."),
+        encoding: "utf8",
+        env: { ...process.env, SLB_CHANNEL_URL: channel.url },
+      },
     );
+    channel.stop();
     assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
     const txLine = result.stdout.split("\n").find((line) => line.startsWith("transaction: "));
     assert.isString(txLine);
@@ -582,6 +594,7 @@ describe("submit_kpi_report", () => {
       attainedScaled: fields.attained ?? MET_ATTAINED_SCALED,
       rating: fields.rating ?? MET_RATING,
       dataCommitment: fields.commitment ?? MET_COMMITMENT,
+      channelSignature: VECTOR_CHANNEL_SIGNATURE,
     });
   }
 
@@ -629,6 +642,7 @@ describe("submit_kpi_report", () => {
         new anchor.BN(attained),
         rating,
         Array.from(commitment),
+        Array.from(VECTOR_CHANNEL_SIGNATURE),
       )
       .accounts({
         payer: opts.payer?.publicKey ?? admin.publicKey,
@@ -644,7 +658,7 @@ describe("submit_kpi_report", () => {
     const shape = opts.shape ?? "ok";
     let ed25519 = Ed25519Program.createInstructionWithPrivateKey({
       privateKey: signer.secretKey,
-      message: shape === "short-message" ? message.subarray(0, 96) : message,
+      message: shape === "short-message" ? message.subarray(0, 160) : message,
     });
     const tx = new Transaction();
     if (shape === "wrong-program") {

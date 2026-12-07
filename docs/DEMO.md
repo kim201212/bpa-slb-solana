@@ -4,6 +4,8 @@ One command runs the [demo script](PLAN.md#demo-script-same-code-both-outcomes) 
 
 The runner submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json`. They are `busan-port-bunkering-supply/v1` example data. The stated clean set (ammonia, biofuel, hydrogen, methanol; LNG excluded) yields attained scaled `3114000` and `6228000`. The screen prints those integers as percent: 3.114% stays at 500 bp, and 6.228% steps to 525 bp. Voyage files with no `schema` key still go through `compute_cii` and are not this runner's input. `vessel_imo` on the bond is the numeric supply-series ID `1234567`. `capacity_dwt` stays `100000` on the DCS files.
 
+The runner starts `services/channel-stub`, an in-memory fake of a Solana Private Channels gateway, on a free port with an operator token made for that run. Each report writes its document and salt there as a memo before the L1 submit, and the runner then audits the period back out of the channel. `--channel-url <gateway>` uses a gateway you run instead, with its token in `SLB_CHANNEL_TOKEN`. That path has not been run against a real gateway.
+
 The runner adds no instruction and no account. It calls `initialize_bond`, `add_kyc`, `mint_to_investor`, and `open_next_period` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
 
 ## Prerequisites
@@ -42,6 +44,7 @@ npm run demo -- --period-secs 10 --report-window-secs 5
 | --- | --- | --- |
 | `--period-secs` | `150` | `period_end - period_start`, in seconds. Minimum 1. |
 | `--report-window-secs` | `60` | `report_deadline - period_end`, in seconds. Minimum 0. |
+| `--channel-url` | none | A Private Channels gateway. Without it the runner starts the in-memory stub. |
 | `--rpc-port` | `8899` | JSON RPC port on `127.0.0.1`. The websocket uses the next port. Faucet, gossip, and the dynamic range sit just above that. |
 
 Each step prints one `demo:` line. A mismatch prints the reason on stderr and exits `1`. The runner then stops the validator it started.
@@ -54,9 +57,11 @@ It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on e
 2. Bond id `0`, supply-series ID `1234567` (account field `vessel_imo`), target scaled `5000000` (labeled **5.000%**), base rate `500` bp, step-up `25` bp. The external verifier is `fixtures/keys/verifier.json`. Period 0 uses the durations above.
 3. Allowlist a fresh investor and mint `1000` units. The investor account thaws. A second wallet, never allowlisted, gets a token account that the mint's default state freezes at amount 0. `mint_to_investor` for that wallet fails with `AccountNotInitialized`, and the account stays frozen at 0.
 4. The external verifier CLI submits `fixtures/bunkering/share-met.json` with rating `A` and the published demo salt (32 bytes of `0xA5`). The file states the default `clean_fuels`. Attained scaled is `3114000`, shown as **3.114%**. The commitment is `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
+   The runner then runs `verifier audit` for period 0: the memo fetched from the channel is signed by the verifier, names this bond and period, hashes to that commitment, and yields `3114000`.
 5. Wait until the Clock sysvar is strictly after the deadline. Keeper cranks period 0. Outcome is Met (`1`). `Bond.current_rate_bps` and the mint extension `current_rate` stay `500`. `stepped_up` stays false.
 6. Admin opens period 1 with the same durations and the same target.
 7. The external verifier CLI submits `fixtures/bunkering/share-miss-period-1.json` (rating `E`, attained scaled `6228000`, shown as **6.228%**). The commitment is `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
+   The runner audits period 1 from the channel the same way.
 8. Wait, then the keeper cranks period 1. Outcome is MissedAboveTarget (`3`). Both rates are `525`. `stepped_up` is true.
 
 `target/demo-ledger`, `target/demo-payer.json`, and `target/demo-validator.log` are gitignored with the rest of `target/`.

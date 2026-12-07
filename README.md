@@ -8,7 +8,7 @@ The pitch sets this bond next to Busan's Arctic-route plans: Busan port is a can
 
 The screen shows the demo integers as percent: target **5.000%**, met **3.114%** (coupon stays 500 bp), miss **6.228%** (coupon steps to 525 bp). The program still compares `attained <= target` on a scaled integer. Field names are unchanged. `vessel_imo` holds a numeric supply-series ID (`1234567` in the demo). `capacity_dwt` stays `100000` and is not the share's denominator. The mapping is in [fixtures/bunkering/README.md](fixtures/bunkering/README.md).
 
-`KpiReport` stores the 64-byte ed25519 signature, the attained figure, and a salted SHA-256 commitment. The supply rows stay off-chain. KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets. The pitch presents admin succession as a BPA multisig. The frozen program stores one admin pubkey.
+`KpiReport` stores the 64-byte ed25519 signature, the attained figure, a salted SHA-256 commitment, and the signature of a [Solana Private Channels](https://github.com/solana-foundation/solana-private-channels) transaction. The supply rows and the salt are in that channel transaction's memo, so an auditor with channel read access fetches them and checks them against the chain. They stay off the public chain. In this repo the channel gateway is an in-memory stub; a real one has not been run here (#108). KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets. The pitch presents admin succession as a BPA multisig. The frozen program stores one admin pubkey.
 
 This repository is a hackathon prototype. The external-verifier key, the example bunkering files, and the coupon "payment" are demo stand-ins. LNG is not counted as clean (decided 2026-12-04, #86).
 
@@ -24,7 +24,8 @@ This repository is a hackathon prototype. The external-verifier key, the example
 | Path | What it does |
 | --- | --- |
 | `programs/slb_bond` | Anchor program. Instructions: `initialize_bond`, `add_verifier`, `deactivate_verifier`, `add_kyc`, `deactivate_kyc`, `mint_to_investor`, `submit_kpi_report`, `crank_period`, `open_next_period`. |
-| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, and `verify-local`. Voyage files still go through `compute_cii`. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The auditor hash check calls `auditCommitment` in `services/verifier/src/commitment.ts`, which runs `commitDocument` (SHA-256 of the canonical JSON bytes concatenated with the raw salt) and compares that digest to one `KpiReport` slot. |
+| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, `audit`, and `verify-local`. `submit` writes the document and salt into the private channel as a memo, then sends the L1 report that names that channel transaction. `audit` reads a `KpiReport` slot, fetches the memo from the channel, and checks the signer, the bond and period, the commitment, and the attained integer. The gateway is `--channel-url` or `SLB_CHANNEL_URL`, and its token is read from `SLB_CHANNEL_TOKEN`. Voyage files still go through `compute_cii`. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The auditor hash check calls `auditCommitment` in `services/verifier/src/commitment.ts`, which runs `commitDocument` (SHA-256 of the canonical JSON bytes concatenated with the raw salt) and compares that digest to one `KpiReport` slot. |
+| `services/channel-stub` | In-memory fake of a Solana Private Channels gateway (`npm run channel-stub`). It answers `getLatestBlockhash`, `sendTransaction` (Memo only), `getSignatureStatuses`, and `getTransaction`, which needs an operator token when `CHANNEL_STUB_OPERATOR_TOKEN` is set. Tests, `npm run demo`, and the Vite dev server (at `/channel`) use it. |
 | `services/keeper` | One-shot crank. The only command is `crank`. |
 | `frontend` | Vite + React demo. **데모 흐름** shows the five steps of a period and the next button. **제출 데이터** shows the supply document as rows, the share that comes out, and what goes on chain. It initializes a bond on the local validator, submits a met or miss report, cranks after the Clock sysvar passes the deadline, and shows the coupon in basis points. **Auditor check** pastes KPI JSON and a salt, calls `auditCommitment`, and shows `match` or `mismatch`. With no `KpiReport` commitment on the period it shows the recomputed digest and the sentence "This period has no KpiReport commitment to compare." It reads the on-time commitment when that slot is filled, and the late commitment otherwise. The buttons are `Matching fixture`, `Tampered fixture`, and `Check commitment`. **Bond timeline** is read-only. It lists every bond on the validator. Each period row shows the target against the attained non-clean-fuel share (%), met or missed (`Open`, `Met`, `MissedAbsent`, `MissedAboveTarget`), the coupon carried in, the coupon written at crank, and the coupon record. The panel says the screen is not a legal verification. CI runs `lint` and `build`. |
 | `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
@@ -38,6 +39,7 @@ This repository is a hackathon prototype. The external-verifier key, the example
 
 Labeled as fakes.
 
+- The private channel is `services/channel-stub`, an in-memory stand-in for the gateway. It follows the gateway rules read from the Private Channels repository at `d1953d0`. It has no sequencer, no Postgres, and no escrow, and it forgets everything when it stops. The real stack is self-hosted and devnet-only, and it has not been run against this repo.
 - The external verifier is a demo keypair in `fixtures/keys/`. It is a stand-in, not a BPA key and not a class-society API.
 - Voyage data is synthetic DCS-shaped JSON and stays on the verifier test path. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01). `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` through `busan-port-bunkering-supply/v1`, with `clean_fuels` stated as the default set (ammonia, biofuel, hydrogen, methanol; LNG excluded).
 - `fixtures/bunkering/busan-supply.example.json` is example data. It is not a Busan Port Authority bunkering statistic and not a legal KPI source.
@@ -49,7 +51,7 @@ Labeled as fakes.
 
 ## Bunkering-supply input
 
-`services/verifier` accepts a second fixture shape. A voyage file is unchanged: no `schema` key, `compute_cii` supplies `attained_scaled`, and the met fixture still signs `3114000`. A document with `"schema": "busan-port-bunkering-supply/v1"` is Busan port bunkering supply. The attained KPI is the non-clean-fuel share in percent, times `1000000`, rounded half away from zero. Lower is better. The program still treats `attained <= target` as met. `SLBKPI_1` and the ed25519 signature are unchanged, and the program and IDL are unchanged.
+`services/verifier` accepts a second fixture shape. A voyage file is unchanged: no `schema` key, `compute_cii` supplies `attained_scaled`, and the met fixture still signs `3114000`. A document with `"schema": "busan-port-bunkering-supply/v1"` is Busan port bunkering supply. The attained KPI is the non-clean-fuel share in percent, times `1000000`, rounded half away from zero. Lower is better. The program still treats `attained <= target` as met. The signed message is `SLBKPI_2` for both shapes, and the program has no bunkering account or instruction.
 
 The example file `fixtures/bunkering/busan-supply.example.json` is example data. Under the default clean set it is 95% non-clean, so `sign` writes `95000000`.
 
@@ -57,10 +59,13 @@ Default clean fuels, when the file omits `clean_fuels`: `ammonia, biofuel, hydro
 
 ```bash
 npm run verifier -- commit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars>
-npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey>
-npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --clean-fuels methanol,LNG
-npm run verifier -- submit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey>
+npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --channel-signature <128 hex chars>
+npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --clean-fuels methanol,LNG --channel-signature <128 hex chars>
+npm run verifier -- submit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --channel-url <gateway>
+npm run verifier -- audit --bond <pubkey> --period 0 --channel-url <gateway>
 ```
+
+`sign` is offline, so it takes `--channel-signature <128 hex chars>`: the channel transaction the message will name. `submit` gets that signature from the gateway.
 
 `--rating` is still required. The share does not choose the letter. `--clean-fuels methanol,LNG` on the example is 90% (`90000000`). The full key table, the closed fuel list, and the aliases are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

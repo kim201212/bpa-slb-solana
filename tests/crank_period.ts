@@ -31,6 +31,7 @@ import {
   MISS_ATTAINED_SCALED,
   MISS_COMMITMENT,
   MISS_RATING,
+  VECTOR_CHANNEL_SIGNATURE,
 } from "../services/verifier/src/message";
 import { SlbBond } from "../target/types/slb_bond";
 
@@ -523,6 +524,7 @@ describe("crank_period", () => {
       attainedScaled: attained,
       rating,
       dataCommitment: commitment,
+      channelSignature: VECTOR_CHANNEL_SIGNATURE,
     });
     const ed25519 = Ed25519Program.createInstructionWithPublicKey({
       publicKey: verifier.publicKey.toBytes(),
@@ -536,6 +538,7 @@ describe("crank_period", () => {
         new anchor.BN(attained),
         rating,
         Array.from(commitment),
+        Array.from(VECTOR_CHANNEL_SIGNATURE),
       )
       .accounts({
         payer: admin.publicKey,

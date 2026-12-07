@@ -775,6 +775,7 @@ describe("kpi message", () => {
       attained_scaled: number;
       rating: number;
       commitment_hex: string;
+      channel_signature_hex: string;
       message_hex: string;
     };
     const message = encodeKpiMessage({
@@ -784,6 +785,7 @@ describe("kpi message", () => {
       attainedScaled: vector.attained_scaled,
       rating: vector.rating,
       dataCommitment: Buffer.from(vector.commitment_hex, "hex"),
+      channelSignature: Buffer.from(vector.channel_signature_hex, "hex"),
     });
     assert.equal(message.length, KPI_MESSAGE_LEN);
     assert.equal(message.toString("hex"), vector.message_hex);

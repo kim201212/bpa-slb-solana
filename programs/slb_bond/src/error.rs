@@ -47,7 +47,7 @@ pub enum SlbBondError {
     #[msg("ed25519 offsets must use u16::MAX instruction indexes")]
     Ed25519IndexNotCurrent,
 
-    #[msg("ed25519 message must be 97 bytes and the signature 64")]
+    #[msg("ed25519 message must be 161 bytes and the signature 64")]
     Ed25519PayloadLength,
 
     #[msg("ed25519 instruction data is truncated")]
@@ -96,6 +96,11 @@ pub enum SlbBondError {
     /// its own on-time report.
     #[msg("only the verifier that holds the on-time slot can replace it, as the payer")]
     OnTimeReplaceNotVerifier,
+
+    /// The report has to say which private-channel transaction discloses the
+    /// document. Zeros would be a report with no disclosure.
+    #[msg("channel_signature is all zeros")]
+    ChannelSignatureMissing,
 }
 
 #[cfg(test)]

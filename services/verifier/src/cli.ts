@@ -1,4 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
+import { auditFromChannel } from "./audit";
+import { CHANNEL_TOKEN_ENV } from "./channel";
 import { formatCliError } from "./cli-error";
 import { commitDocument, parseSalt } from "./commitment";
 import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
@@ -15,10 +17,15 @@ import {
 
 const USAGE = `usage:
   verifier commit --fixture <file> --salt <hex>
-  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>]
-  verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>]
+  verifier sign --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] --channel-signature <hex>
+  verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>] [--channel-url <gateway>]
+  verifier audit --bond <pubkey> --period <u64> [--slot <on-time|late>] [--url <rpc>] [--idl <file>] [--channel-url <gateway>]
   verifier verify-local --pubkey <base58> --message <hex> --signature <hex>
+
+The private-channel gateway is --channel-url or SLB_CHANNEL_URL. Its token is read from SLB_CHANNEL_TOKEN.
 `;
+
+const CHANNEL_URL_ENV = "SLB_CHANNEL_URL";
 
 const SIGN_FLAGS = [
   "fixture",
@@ -34,10 +41,17 @@ const SIGN_FLAGS = [
 
 const COMMANDS: Record<string, { flags: Set<string>; booleanFlags: Set<string> }> = {
   commit: { flags: new Set(["fixture", "salt"]), booleanFlags: new Set() },
-  sign: { flags: new Set(SIGN_FLAGS), booleanFlags: new Set(["allow-mismatch"]) },
-  submit: {
-    flags: new Set([...SIGN_FLAGS, "url", "payer", "idl"]),
+  sign: {
+    flags: new Set([...SIGN_FLAGS, "channel-signature"]),
     booleanFlags: new Set(["allow-mismatch"]),
+  },
+  submit: {
+    flags: new Set([...SIGN_FLAGS, "url", "payer", "idl", "channel-url"]),
+    booleanFlags: new Set(["allow-mismatch"]),
+  },
+  audit: {
+    flags: new Set(["bond", "period", "slot", "url", "idl", "channel-url"]),
+    booleanFlags: new Set(),
   },
   "verify-local": {
     flags: new Set(["pubkey", "message", "signature"]),
@@ -71,6 +85,7 @@ export async function main(argv: string[]): Promise<void> {
       attainedScaled: prepared.attainedScaled,
       rating: prepared.rating,
       dataCommitment: prepared.commitment,
+      channelSignature: parseHex(required(flags, "channel-signature"), "channel-signature", 64),
     });
     process.stdout.write(
       `message: ${signed.message.toString("hex")}\nsignature: ${signed.signature.toString("hex")}\n`,
@@ -97,6 +112,8 @@ export async function main(argv: string[]): Promise<void> {
       url,
       payerPath: flags.payer ?? defaultPayerPath(),
       idlPath: flags.idl ?? DEFAULT_IDL,
+      channelUrl: channelUrl(flags),
+      channelToken: process.env[CHANNEL_TOKEN_ENV],
     });
     // The field prefix names the slot the program wrote.
     const prefix = sent.slot === "on-time" ? "on_time" : "late";
@@ -105,6 +122,7 @@ export async function main(argv: string[]): Promise<void> {
         `transaction: ${sent.transaction}`,
         `${prefix}_attained_scaled: ${sent.attainedScaled}`,
         `${prefix}_commitment: ${sent.commitment.toString("hex")}`,
+        `${prefix}_channel_signature: ${sent.channelSignatureBase58}`,
         `${prefix}_signature: ${sent.signature.toString("hex")}`,
         "",
       ].join("\n"),
@@ -116,9 +134,44 @@ export async function main(argv: string[]): Promise<void> {
     }
     return;
   }
+  if (command === "audit") {
+    const slot = flags.slot;
+    if (slot !== undefined && slot !== "on-time" && slot !== "late") {
+      throw new Error("slot must be on-time or late");
+    }
+    const audit = await auditFromChannel({
+      bond: parsePubkey(required(flags, "bond"), "bond"),
+      periodIndex: parseU64(required(flags, "period"), "period"),
+      slot,
+      url: flags.url ?? defaultRpcUrl(),
+      idlPath: flags.idl ?? DEFAULT_IDL,
+      channelUrl: channelUrl(flags),
+      channelToken: process.env[CHANNEL_TOKEN_ENV],
+    });
+    process.stdout.write(
+      [
+        `slot: ${audit.slot}`,
+        `channel_signature: ${audit.channelSignature}`,
+        `channel_signer: ${audit.signer} ${verdict(audit.signerMatches)}`,
+        `bond: ${verdict(audit.bondMatches)}`,
+        `period: ${verdict(audit.periodMatches)}`,
+        `document: ${audit.canonical}`,
+        `commitment_recomputed: ${audit.recomputed}`,
+        `commitment_on_chain: ${audit.onChain} ${verdict(audit.commitmentMatches)}`,
+        `attained_recomputed: ${audit.recomputedAttainedScaled}`,
+        `attained_on_chain: ${audit.onChainAttainedScaled} ${verdict(audit.attainedMatches)}`,
+        `result: ${verdict(audit.match)}`,
+        "",
+      ].join("\n"),
+    );
+    if (!audit.match) {
+      throw new Error("the channel disclosure does not match the on-chain report");
+    }
+    return;
+  }
   if (command === "verify-local") {
     const pubkey = parsePubkey(required(flags, "pubkey"), "pubkey");
-    const message = parseHex(required(flags, "message"), "message", 97);
+    const message = parseHex(required(flags, "message"), "message", 161);
     const signature = parseHex(required(flags, "signature"), "signature", 64);
     if (!verifySignature(pubkey.toBytes(), message, signature)) {
       throw new Error("signature does not match this pubkey and message");
@@ -127,6 +180,18 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
   throw new Error(USAGE.trim());
+}
+
+function verdict(ok: boolean): string {
+  return ok ? "match" : "mismatch";
+}
+
+function channelUrl(flags: Record<string, string>): string {
+  const url = flags["channel-url"] ?? process.env[CHANNEL_URL_ENV];
+  if (url === undefined || url === "") {
+    throw new Error(`missing --channel-url (or ${CHANNEL_URL_ENV}): the private-channel gateway`);
+  }
+  return url;
 }
 
 function prepareFromFlags(flags: Record<string, string>) {

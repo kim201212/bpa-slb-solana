@@ -32,11 +32,24 @@ import {
   MISS_RATING,
   encodeKpiMessage,
 } from "../../services/verifier/src/message";
-import { demoDataCommitment } from "./periodCommitment";
+import { ChannelClient, postDisclosure } from "../../services/verifier/src/channel";
+import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment";
+import { demoDataCommitment, demoDocument } from "./periodCommitment";
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
 export const RPC_URL = import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8899";
+
+/**
+ * Private-channel gateway. With no `VITE_CHANNEL_URL`, the Vite server mounts
+ * `services/channel-stub` (an in-memory fake) at `/channel` on this origin.
+ */
+export const CHANNEL_URL = import.meta.env.VITE_CHANNEL_URL ?? `${window.location.origin}/channel`;
+
+/** `token` is a gateway JWT typed into the page. It is held in memory only. */
+export function channelClient(token?: string): ChannelClient {
+  return new ChannelClient(CHANNEL_URL, token);
+}
 export const POLL_MS = 2_000;
 export const BOND_ID = 0;
 export const VESSEL_IMO = 1_234_567;
@@ -59,6 +72,8 @@ export interface ReportSlot {
   verifier: string;
   submittedAt: number;
   commitmentHex: string;
+  /** Private-channel transaction that carries the document. 64 bytes, hex. */
+  channelSignatureHex: string;
 }
 
 export interface WalletBeat {
@@ -116,12 +131,14 @@ interface KpiAccount {
   onTimeAttainedScaled: BN;
   onTimeRating: number;
   onTimeCommitment: number[];
+  onTimeChannelSignature: number[];
   onTimeSubmittedAt: BN;
   latePresent: boolean;
   lateVerifier: PublicKey;
   lateAttainedScaled: BN;
   lateRating: number;
   lateCommitment: number[];
+  lateChannelSignature: number[];
   lateSubmittedAt: BN;
 }
 
@@ -146,6 +163,7 @@ interface SlbMethods {
     attainedScaled: BN,
     rating: number,
     dataCommitment: number[],
+    channelSignature: number[],
   ): Builder;
   crankPeriod(bondId: BN, periodIndex: BN): Builder;
   openNextPeriod(
@@ -343,6 +361,18 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
     view.clock <= view.reportDeadline &&
     view.onTime !== null &&
     view.onTime.verifier === verifier.publicKey.toBase58();
+  // The disclosure goes into the private channel first. The signed message
+  // names that channel transaction.
+  const posted = await postDisclosure({
+    client: channelClient(),
+    verifier,
+    disclosure: {
+      bond: bond.toBase58(),
+      periodIndex: view.periodIndex,
+      document: demoDocument(kind, view.periodIndex),
+      salt: parseSalt(DEMO_SALT_HEX),
+    },
+  });
   const message = encodeKpiMessage({
     bond,
     vesselImo: VESSEL_IMO,
@@ -350,6 +380,7 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
     attainedScaled: attained,
     rating,
     dataCommitment: commitment,
+    channelSignature: posted.signature,
   });
   const ed25519 = Ed25519Program.createInstructionWithPrivateKey({
     privateKey: verifier.secretKey,
@@ -362,6 +393,7 @@ export async function submitReport(connection: Connection, kind: "met" | "miss")
       new BN(attained),
       rating,
       Array.from(commitment),
+      Array.from(posted.signature),
     )
     .accounts({
       payer: replacing ? verifier.publicKey : admin.publicKey,
@@ -509,12 +541,14 @@ function slotFrom(kpi: KpiAccount, which: "onTime" | "late"): ReportSlot {
   const verifier = which === "onTime" ? kpi.onTimeVerifier : kpi.lateVerifier;
   const submittedAt = which === "onTime" ? kpi.onTimeSubmittedAt : kpi.lateSubmittedAt;
   const commitment = which === "onTime" ? kpi.onTimeCommitment : kpi.lateCommitment;
+  const channel = which === "onTime" ? kpi.onTimeChannelSignature : kpi.lateChannelSignature;
   return {
     attainedLabel: formatKpi(attained.toNumber()),
     ratingLetter: RATING_LETTERS[rating] ?? String(rating),
     verifier: verifier.toBase58(),
     submittedAt: submittedAt.toNumber(),
     commitmentHex: Buffer.from(commitment).toString("hex"),
+    channelSignatureHex: Buffer.from(channel).toString("hex"),
   };
 }
 

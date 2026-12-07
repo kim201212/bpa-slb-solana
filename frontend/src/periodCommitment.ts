@@ -94,7 +94,7 @@ export async function missCommitmentForPeriod(periodIndex: number): Promise<Uint
 
 /**
  * Both buttons hash their document at the period the bond is actually on,
- * so the 97-byte message's period_index and the commitment preimage name
+ * so the 161-byte message's period_index and the commitment preimage name
  * the same period. `services/verifier` does the same with `--period`.
  * Met on period 0 commits `13bf0474…9574`. Miss on period 1 commits
  * `db9bc977…aa3d`.

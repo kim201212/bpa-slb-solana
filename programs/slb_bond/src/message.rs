@@ -1,4 +1,4 @@
-//! 97-byte message the ed25519 precompile signs.
+//! 161-byte message the ed25519 precompile signs.
 //!
 //! `services/verifier/src/message.ts` is the TypeScript copy. A vector in
 //! `fixtures/kpi/message-vector.json` locks this encoder.
@@ -6,10 +6,13 @@
 use anchor_lang::prelude::*;
 
 /// ASCII domain. Stops this signature from being replayed into another program.
-pub const DOMAIN: &[u8; 8] = b"SLBKPI_1";
+pub const DOMAIN: &[u8; 8] = b"SLBKPI_2";
 
 /// Little-endian layout documented in `docs/ARCHITECTURE.md`.
-pub const MESSAGE_LEN: usize = 97;
+pub const MESSAGE_LEN: usize = 161;
+
+/// Signature of the private-channel transaction that carries the disclosure.
+pub const CHANNEL_SIGNATURE_LEN: usize = 64;
 
 pub const RATING_MIN: u8 = 1;
 pub const RATING_MAX: u8 = 5;
@@ -19,7 +22,7 @@ pub fn rating_in_range(rating: u8) -> bool {
     (RATING_MIN..=RATING_MAX).contains(&rating)
 }
 
-/// Domain, bond, IMO, period, attained, rating, commitment.
+/// Domain, bond, IMO, period, attained, rating, commitment, channel signature.
 pub fn encode(
     bond: &Pubkey,
     vessel_imo: u64,
@@ -27,6 +30,7 @@ pub fn encode(
     attained_scaled: u64,
     rating: u8,
     data_commitment: &[u8; 32],
+    channel_signature: &[u8; CHANNEL_SIGNATURE_LEN],
 ) -> [u8; MESSAGE_LEN] {
     let mut out = [0u8; MESSAGE_LEN];
     out[0..8].copy_from_slice(DOMAIN);
@@ -36,6 +40,7 @@ pub fn encode(
     out[56..64].copy_from_slice(&attained_scaled.to_le_bytes());
     out[64] = rating;
     out[65..97].copy_from_slice(data_commitment);
+    out[97..161].copy_from_slice(channel_signature);
     out
 }
 
@@ -79,11 +84,13 @@ mod tests {
     }
 
     #[test]
-    fn met_vector_matches_the_97_byte_layout() {
+    fn met_vector_matches_the_161_byte_layout() {
         let bond_bytes = hex_bytes(&json_string("bond_hex"));
         let bond = Pubkey::new_from_array(bond_bytes.as_slice().try_into().expect("32"));
         let commitment = hex_bytes(&json_string("commitment_hex"));
         let commitment: [u8; 32] = commitment.as_slice().try_into().expect("32");
+        let channel = hex_bytes(&json_string("channel_signature_hex"));
+        let channel: [u8; 64] = channel.as_slice().try_into().expect("64");
         let message = encode(
             &bond,
             json_u64("vessel_imo"),
@@ -91,9 +98,10 @@ mod tests {
             json_u64("attained_scaled"),
             json_u64("rating") as u8,
             &commitment,
+            &channel,
         );
         assert_eq!(message.len(), MESSAGE_LEN);
-        assert_eq!(&message[0..8], b"SLBKPI_1");
+        assert_eq!(&message[0..8], b"SLBKPI_2");
         assert_eq!(&message[8..40], bond.as_ref());
         assert_eq!(
             u64::from_le_bytes(message[40..48].try_into().unwrap()),
@@ -106,6 +114,7 @@ mod tests {
         );
         assert_eq!(message[64], 1);
         assert_eq!(&message[65..97], commitment.as_ref());
+        assert_eq!(&message[97..161], channel.as_ref());
         assert_eq!(
             message.as_slice(),
             hex_bytes(&json_string("message_hex")).as_slice()

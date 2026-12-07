@@ -1,6 +1,8 @@
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { ChannelStub } from "../services/channel-stub/src/gateway";
+import { serveStub } from "../services/channel-stub/src/server";
 
 const frontendModules = path.resolve(__dirname, "node_modules");
 
@@ -22,8 +24,30 @@ function commitmentCryptoShim(): Plugin {
   };
 }
 
+/**
+ * Mounts the in-memory channel gateway stub at `/channel` on the dev and
+ * preview servers, so the page has a gateway on its own origin. It is a fake
+ * and keeps its transactions only while the server runs. Set
+ * `VITE_CHANNEL_URL` to use a real gateway instead; this mount is then unused.
+ */
+function channelStubGateway(): Plugin {
+  const stub = new ChannelStub();
+  const mount = (server: { middlewares: { use: (route: string, handler: never) => void } }) => {
+    server.middlewares.use(
+      "/channel",
+      ((request: Parameters<typeof serveStub>[1], response: Parameters<typeof serveStub>[2]) =>
+        serveStub(stub, request, response)) as never,
+    );
+  };
+  return {
+    name: "channel-stub-gateway",
+    configureServer: mount,
+    configurePreviewServer: mount,
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), commitmentCryptoShim()],
+  plugins: [react(), commitmentCryptoShim(), channelStubGateway()],
   resolve: {
     // services/verifier/src/message.ts lives outside frontend/ and would
     // otherwise load the repo-root copy of these packages. Two PublicKey

@@ -22,10 +22,20 @@ const VECTOR_BOND = Buffer.alloc(32, 0x11);
 /** 950 / 1000 = 95%, times 1_000_000. Methanol is the only default-clean line. */
 const EXAMPLE_ATTAINED = 95_000_000;
 
+/** `sign` is offline, so it is told which channel transaction to name. */
+const CHANNEL_SIGNATURE_HEX = "c5".repeat(64);
+
+function withChannel(args: string[]): string[] {
+  if (args[0] !== "sign" || args.includes("--channel-signature")) {
+    return args;
+  }
+  return [...args, "--channel-signature", CHANNEL_SIGNATURE_HEX];
+}
+
 function run(args: string[]): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(
     path.join(ROOT, "node_modules/.bin/ts-node"),
-    ["-P", "tsconfig.json", "--transpile-only", "services/verifier/src/cli.ts", ...args],
+    ["-P", "tsconfig.json", "--transpile-only", "services/verifier/src/cli.ts", ...withChannel(args)],
     { cwd: ROOT, encoding: "utf8" },
   );
   return {
@@ -204,7 +214,7 @@ describe("bunkering supply parsing and non-clean share", () => {
 describe("bunkering supply CLI", () => {
   const bond = new PublicKey(VECTOR_BOND).toBase58();
 
-  it("commits the example file unchanged and signs the 95% share on SLBKPI_1", () => {
+  it("commits the example file unchanged and signs the 95% share on SLBKPI_2", () => {
     const committed = run(["commit", "--fixture", EXAMPLE, "--salt", DEMO_SALT]);
     assert.equal(committed.status, 0, committed.stderr);
     const text = fs.readFileSync(path.join(ROOT, EXAMPLE), "utf8").trim();
@@ -224,12 +234,12 @@ describe("bunkering supply CLI", () => {
     ]);
     assert.equal(signed.status, 0, signed.stderr);
     const message = messageHex(signed.stdout);
-    assert.equal(message.slice(0, 16), Buffer.from("SLBKPI_1", "ascii").toString("hex"));
+    assert.equal(message.slice(0, 16), Buffer.from("SLBKPI_2", "ascii").toString("hex"));
     assert.equal(message.length, KPI_MESSAGE_LEN * 2);
     assert.equal(readU64(message, 40), 1234567);
     assert.equal(readU64(message, 48), 0);
     assert.equal(readU64(message, 56), EXAMPLE_ATTAINED);
-    assert.equal(message.slice(65 * 2), expected.commitment.toString("hex"));
+    assert.equal(message.slice(65 * 2, 97 * 2), expected.commitment.toString("hex"));
 
     const pubkey = Keypair.fromSecretKey(
       Uint8Array.from(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/keys/verifier.json"), "utf8"))),
@@ -285,12 +295,12 @@ describe("bunkering supply CLI", () => {
     assert.equal(first.status, 0, first.stderr);
     assert.equal(second.status, 0, second.stderr);
     assert.equal(readU64(messageHex(first.stdout), 56), 90_000_000);
-    assert.equal(messageHex(first.stdout).slice(65 * 2), messageHex(second.stdout).slice(65 * 2));
+    assert.equal(messageHex(first.stdout).slice(65 * 2, 97 * 2), messageHex(second.stdout).slice(65 * 2, 97 * 2));
 
     const document = JSON.parse(fs.readFileSync(path.join(ROOT, EXAMPLE), "utf8")) as Record<string, unknown>;
     document.clean_fuels = ["LNG", "methanol"];
     const expected = commitDocument(document, parseSalt(DEMO_SALT));
-    assert.equal(messageHex(first.stdout).slice(65 * 2), expected.commitment.toString("hex"));
+    assert.equal(messageHex(first.stdout).slice(65 * 2, 97 * 2), expected.commitment.toString("hex"));
     assert.equal(canonicalJson(document).includes('"clean_fuels":["LNG","methanol"]'), true);
 
     const empty = run(signArgs(["--clean-fuels="]));
@@ -375,7 +385,7 @@ describe("bunkering supply CLI", () => {
     assert.include(committed.stdout, '"clean_fuels":["ammonia","biofuel","hydrogen","methanol"]');
     const signed = run(signArgs([], omitting));
     assert.equal(signed.status, 0, signed.stderr);
-    assert.equal(messageHex(signed.stdout).slice(65 * 2), expected.commitment.toString("hex"));
+    assert.equal(messageHex(signed.stdout).slice(65 * 2, 97 * 2), expected.commitment.toString("hex"));
     assert.equal(readU64(messageHex(signed.stdout), 56), EXAMPLE_ATTAINED);
 
     // The bare file's own hash is not what gets committed.
@@ -386,7 +396,7 @@ describe("bunkering supply CLI", () => {
     const withLng = run(signArgs(["--clean-fuels", "ammonia,biofuel,hydrogen,methanol,LNG"], omitting));
     assert.equal(withLng.status, 0, withLng.stderr);
     assert.equal(readU64(messageHex(withLng.stdout), 56), 90_000_000);
-    assert.notEqual(messageHex(withLng.stdout).slice(65 * 2), expected.commitment.toString("hex"));
+    assert.notEqual(messageHex(withLng.stdout).slice(65 * 2, 97 * 2), expected.commitment.toString("hex"));
   });
 
   it("signs the demo share files at 3114000 and 6228000 under the default clean set", () => {
@@ -415,13 +425,13 @@ describe("bunkering supply CLI", () => {
     assert.equal(metSigned.status, 0, metSigned.stderr);
     assert.equal(readU64(messageHex(metSigned.stdout), 48), 0);
     assert.equal(readU64(messageHex(metSigned.stdout), 56), 3_114_000);
-    assert.equal(messageHex(metSigned.stdout).slice(65 * 2), metCommitment);
+    assert.equal(messageHex(metSigned.stdout).slice(65 * 2, 97 * 2), metCommitment);
 
     const missSigned = run(signArgs([], missPath));
     assert.equal(missSigned.status, 0, missSigned.stderr);
     assert.equal(readU64(messageHex(missSigned.stdout), 48), 1);
     assert.equal(readU64(messageHex(missSigned.stdout), 56), 6_228_000);
-    assert.equal(messageHex(missSigned.stdout).slice(65 * 2), missCommitment);
+    assert.equal(messageHex(missSigned.stdout).slice(65 * 2, 97 * 2), missCommitment);
 
     const demo = fs.readFileSync(path.join(ROOT, "scripts/demo.ts"), "utf8");
     assert.include(demo, metPath);

@@ -2,7 +2,12 @@
 //!
 //! The transaction is the ed25519 precompile, then this instruction. The
 //! precompile checks the signature math. This instruction binds the pubkey to
-//! the verifier registry and the 97-byte message to the arguments.
+//! the verifier registry and the 161-byte message to the arguments.
+//!
+//! `channel_signature` names the private-channel transaction whose memo
+//! discloses the document behind `data_commitment`. The program cannot read
+//! the channel. It stores the 64 bytes the verifier signed, and an auditor
+//! fetches that transaction from the channel gateway.
 //!
 //! The first on-time write is permissionless: any payer may relay a signed
 //! report. The message carries no revision, so every signature the verifier
@@ -24,9 +29,13 @@ pub fn handler(
     attained_scaled: u64,
     rating: u8,
     data_commitment: [u8; 32],
+    channel_signature: [u8; 64],
 ) -> Result<()> {
     if !message::rating_in_range(rating) {
         return err!(SlbBondError::RatingOutOfRange);
+    }
+    if channel_signature == [0u8; 64] {
+        return err!(SlbBondError::ChannelSignatureMissing);
     }
 
     // The call is spelled out so the source matches the issue text.
@@ -50,6 +59,7 @@ pub fn handler(
         attained_scaled,
         rating,
         &data_commitment,
+        &channel_signature,
     );
     if parts.message.as_slice() != expected.as_slice() {
         return err!(SlbBondError::MessageMismatch);
@@ -65,6 +75,14 @@ pub fn handler(
     report.vessel_imo = vessel_imo;
     report.bump = ctx.bumps.kpi_report;
 
+    let signed = SignedReport {
+        verifier,
+        attained_scaled,
+        rating,
+        data_commitment,
+        channel_signature,
+        signature: parts.signature,
+    };
     if now <= ctx.accounts.period.report_deadline {
         // An older signature from this verifier is still valid, so only the
         // verifier itself may replace its own on-time report. A different
@@ -72,40 +90,26 @@ pub fn handler(
         if report.on_time_present && report.on_time_verifier == verifier && payer != verifier {
             return err!(SlbBondError::OnTimeReplaceNotVerifier);
         }
-        write_on_time(
-            report,
-            verifier,
-            attained_scaled,
-            rating,
-            data_commitment,
-            parts.signature,
-            now,
-        )?;
+        write_on_time(report, signed, now)?;
     } else {
-        write_late(
-            report,
-            ctx.accounts.verifier_record.verifier,
-            attained_scaled,
-            rating,
-            data_commitment,
-            parts.signature,
-            now,
-        )?;
+        write_late(report, signed, now)?;
     }
     Ok(())
 }
 
-fn write_on_time(
-    report: &mut KpiReport,
+/// What one accepted submission writes into a slot.
+struct SignedReport {
     verifier: Pubkey,
     attained_scaled: u64,
     rating: u8,
     data_commitment: [u8; 32],
+    channel_signature: [u8; 64],
     signature: [u8; 64],
-    now: i64,
-) -> Result<()> {
+}
+
+fn write_on_time(report: &mut KpiReport, signed: SignedReport, now: i64) -> Result<()> {
     let revision = if report.on_time_present {
-        if report.on_time_verifier != verifier {
+        if report.on_time_verifier != signed.verifier {
             return err!(SlbBondError::OnTimeSlotTaken);
         }
         next_revision(report.on_time_revision)?
@@ -113,25 +117,18 @@ fn write_on_time(
         0
     };
     report.on_time_present = true;
-    report.on_time_verifier = verifier;
-    report.on_time_attained_scaled = attained_scaled;
-    report.on_time_rating = rating;
-    report.on_time_commitment = data_commitment;
-    report.on_time_signature = signature;
+    report.on_time_verifier = signed.verifier;
+    report.on_time_attained_scaled = signed.attained_scaled;
+    report.on_time_rating = signed.rating;
+    report.on_time_commitment = signed.data_commitment;
+    report.on_time_channel_signature = signed.channel_signature;
+    report.on_time_signature = signed.signature;
     report.on_time_submitted_at = now;
     report.on_time_revision = revision;
     Ok(())
 }
 
-fn write_late(
-    report: &mut KpiReport,
-    verifier: Pubkey,
-    attained_scaled: u64,
-    rating: u8,
-    data_commitment: [u8; 32],
-    signature: [u8; 64],
-    now: i64,
-) -> Result<()> {
+fn write_late(report: &mut KpiReport, signed: SignedReport, now: i64) -> Result<()> {
     // The on-time slot, including a zeroed one, is not written here.
     let revision = if report.late_present {
         next_revision(report.late_revision)?
@@ -139,11 +136,12 @@ fn write_late(
         0
     };
     report.late_present = true;
-    report.late_verifier = verifier;
-    report.late_attained_scaled = attained_scaled;
-    report.late_rating = rating;
-    report.late_commitment = data_commitment;
-    report.late_signature = signature;
+    report.late_verifier = signed.verifier;
+    report.late_attained_scaled = signed.attained_scaled;
+    report.late_rating = signed.rating;
+    report.late_commitment = signed.data_commitment;
+    report.late_channel_signature = signed.channel_signature;
+    report.late_signature = signed.signature;
     report.late_submitted_at = now;
     report.late_revision = revision;
     Ok(())
@@ -189,7 +187,7 @@ pub struct SubmitKpiReport<'info> {
     )]
     pub kpi_report: Account<'info, KpiReport>,
 
-    /// CHECK: The address constraint pins this to the instructions sysvar. The program does not deserialize the account. It calls get_instruction_relative(-1, ...) and checks the previous instruction's program id, signature count, u16::MAX indexes, pubkey, and 97-byte message.
+    /// CHECK: The address constraint pins this to the instructions sysvar. The program does not deserialize the account. It calls get_instruction_relative(-1, ...) and checks the previous instruction's program id, signature count, u16::MAX indexes, pubkey, and 161-byte message.
     #[account(address = solana_instructions_sysvar::id())]
     pub ix_sysvar: UncheckedAccount<'info>,
 

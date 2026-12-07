@@ -1,5 +1,9 @@
 import { PublicKey } from "@solana/web3.js";
-import { encodeKpiMessage, KPI_MESSAGE_LEN } from "../../services/verifier/src/message";
+import {
+  encodeKpiMessage,
+  KPI_MESSAGE_LEN,
+  VECTOR_CHANNEL_SIGNATURE,
+} from "../../services/verifier/src/message";
 
 const raw = new Uint8Array(32).fill(9);
 const commitment = new Uint8Array(32).fill(4);
@@ -13,6 +17,7 @@ function fields(value: PublicKey | Uint8Array) {
     attainedScaled: 3_114_000,
     rating: 1,
     dataCommitment: commitment,
+    channelSignature: VECTOR_CHANNEL_SIGNATURE,
   };
 }
 
@@ -28,7 +33,7 @@ function assertBond(label: string, message: Buffer) {
   if (message.length !== KPI_MESSAGE_LEN) {
     throw new Error(`${label} length ${message.length}`);
   }
-  if (message.subarray(0, 8).toString("ascii") !== "SLBKPI_1") {
+  if (message.subarray(0, 8).toString("ascii") !== "SLBKPI_2") {
     throw new Error(`${label} domain`);
   }
   const got = Buffer.from(message.subarray(8, 40));
