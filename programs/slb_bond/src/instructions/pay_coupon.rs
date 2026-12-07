@@ -8,6 +8,10 @@
 //! holder is paid `per_unit` for the units they hold at this instant,
 //! straight from the admin's payment account.
 //!
+//! A period with nothing to pay (no units outstanding, or a per-unit
+//! amount that rounds to zero) is still recorded, with amount 0, so the
+//! in-order rule cannot stall on it.
+//!
 //! There is no window between funding and distribution, so units cannot
 //! move or appear in between, and no coupon cash is left in the vault.
 

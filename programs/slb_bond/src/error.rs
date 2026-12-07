@@ -151,7 +151,7 @@ pub enum SlbBondError {
     #[msg("holder balances do not add up to the mint supply")]
     HoldersIncomplete,
 
-    #[msg("a cranked period's coupon is not paid yet")]
+    #[msg("the coupon of a period cranked before maturity is not paid yet")]
     CouponUnpaid,
 
     /// A transfer fee would leave the receiver short of the amount recorded.

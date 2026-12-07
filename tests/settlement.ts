@@ -111,7 +111,7 @@ describe("settlement", () => {
     const cash = await createCash(opened.bond, TOKEN_PROGRAM_ID);
     await openCashAccount(cash, alice.publicKey);
     await openCashAccount(cash, bob.publicKey);
-    const maturity = (await chainUnixTime()) + 12;
+    const maturity = (await chainUnixTime()) + 25;
     await initSettlement(opened, cash, FACE_VALUE, maturity);
 
     const settlement = await program.account.settlement.fetch(settlementPda(opened.bond));
@@ -129,7 +129,7 @@ describe("settlement", () => {
     // Before the crank there is no rate to pay.
     await expectCode(payCoupon(opened, cash, 0, both), "PeriodNotCranked");
     // Before maturity nobody redeems.
-    await expectCode(redeem(opened, cash, alice, 0), "NotMatured");
+    await expectCode(redeem(opened, cash, alice), "NotMatured");
 
     await waitUntilClockAfter(opened.deadline);
     await crank(opened, 0);
@@ -190,9 +190,10 @@ describe("settlement", () => {
     assert.equal(period1.outcome, OUTCOME_MISSED_ABSENT);
     assert.equal(period1.rateAfterBps, STEPPED_RATE_BPS);
 
+    assert.isBelow(period1.crankedAt.toNumber(), maturity);
     await waitUntilClockAtLeast(maturity);
-    // Period 1 is cranked and unpaid, so the units stay until its coupon is out.
-    await expectCode(redeem(opened, cash, alice, 1), "CouponUnpaid");
+    // Period 1 was cranked before maturity and is unpaid, so the units stay until its coupon is out.
+    await expectCode(redeem(opened, cash, alice), "CouponUnpaid");
 
     await payCoupon(opened, cash, 1, both);
     const coupon1 = await program.account.couponPayment.fetch(couponPda(opened.bond, 1));
@@ -208,39 +209,38 @@ describe("settlement", () => {
       25_000_000n + 26_250_000n,
     );
 
-    await expectCode(redeem(opened, cash, alice, 1), "PrincipalNotFunded");
+    await expectCode(redeem(opened, cash, alice), "PrincipalNotFunded");
     await fundPrincipal(opened, cash);
     const funded = await program.account.settlement.fetch(settlementPda(opened.bond));
     assert.equal(funded.principalFunded.toNumber(), 1_500_000_000);
     assert.equal(await balance(cash.vault, cash.program), 1_500_000_000n);
     await expectCode(fundPrincipal(opened, cash), "PrincipalAlreadyFunded");
 
-    await redeem(opened, cash, alice, 1);
+    // No period 2 exists yet. Nothing is owed.
+    await redeem(opened, cash, alice);
     assert.equal(await balance(bondToken(opened.mint, alice.publicKey), TOKEN_2022_PROGRAM_ID), 0n);
     assert.equal(
       await balance(cashToken(cash, alice.publicKey), cash.program),
       50_000_000n + 52_500_000n + 1_000_000_000n,
     );
     assert.equal((await getMint(connection, opened.mint, COMMITMENT, TOKEN_2022_PROGRAM_ID)).supply, 500n);
-    await expectCode(redeem(opened, cash, alice, 1), "NothingToPay");
+    await expectCode(redeem(opened, cash, alice), "NothingToPay");
 
-    // Bob stays for one more period. Its coupon is owed to him alone, and first.
+    // Period 2 is cranked after maturity. Anyone can crank, so it does not hold the principal back.
     await openNextPeriod(opened, 2, "past");
     await crank(opened, 2);
-    await expectCode(redeem(opened, cash, bob, 2), "CouponUnpaid");
-    await payCoupon(opened, cash, 2, [bob.publicKey]);
-    const coupon2 = await program.account.couponPayment.fetch(couponPda(opened.bond, 2));
-    assert.equal(coupon2.units.toNumber(), 500);
-    assert.equal(coupon2.amount.toNumber(), 26_250_000);
-    assert.equal(coupon2.holders, 1);
-
-    // A period that is still open does not hold the principal back.
-    await openNextPeriod(opened, 3, "future");
-    await redeem(opened, cash, bob, 3);
+    await redeem(opened, cash, bob);
     assert.equal(
       await balance(cashToken(cash, bob.publicKey), cash.program),
-      25_000_000n + 26_250_000n + 26_250_000n + 500_000_000n,
+      25_000_000n + 26_250_000n + 500_000_000n,
     );
+
+    // No units are left. The period is recorded as paid, with nothing to pay.
+    await payCoupon(opened, cash, 2, []);
+    const coupon2 = await program.account.couponPayment.fetch(couponPda(opened.bond, 2));
+    assert.equal(coupon2.units.toNumber(), 0);
+    assert.equal(coupon2.amount.toNumber(), 0);
+    assert.equal(coupon2.holders, 0);
 
     const closed = await program.account.settlement.fetch(settlementPda(opened.bond));
     assert.equal(closed.principalPaid.toNumber(), 1_500_000_000);
@@ -344,7 +344,7 @@ describe("settlement", () => {
       BigInt(10 * COUPON_PER_UNIT_STEPPED),
     );
     await payCoupon(opened, cash, 1, holders);
-    await expectCode(redeem(opened, cash, investor, 1), "NotMatured");
+    await expectCode(redeem(opened, cash, investor), "NotMatured");
   });
 
   async function openBond(bondId: number, verifier: PublicKey, when: When): Promise<Opened> {
@@ -629,15 +629,16 @@ describe("settlement", () => {
       .rpc();
   }
 
-  /** `latestPeriod` is the bond's newest period, open or cranked. */
-  function redeem(opened: Opened, cash: Cash, investor: Keypair, latestPeriod: number) {
+  async function redeem(opened: Opened, cash: Cash, investor: Keypair) {
+    // The first period whose coupon is not paid. The account may not exist.
+    const { couponsPaid } = await program.account.settlement.fetch(settlementPda(opened.bond));
     return program.methods
       .redeemPrincipal(new anchor.BN(opened.bondId))
       .accounts({
         investor: investor.publicKey,
         bond: opened.bond,
         settlement: settlementPda(opened.bond),
-        period: periodPda(opened.bond, latestPeriod),
+        nextCouponPeriod: periodPda(opened.bond, couponsPaid.toNumber()),
         bondMint: opened.mint,
         investorBondToken: bondToken(opened.mint, investor.publicKey),
         paymentMint: cash.mint,

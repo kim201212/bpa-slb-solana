@@ -699,7 +699,8 @@ export async function redeemPrincipal(connection: Connection): Promise<string> {
         investor: investor.publicKey,
         bond,
         settlement: settlementPda(program.programId, bond),
-        period: periodPda(program.programId, bond, view.periodIndex),
+        // The first period whose coupon is not paid. It may not exist yet.
+        nextCouponPeriod: periodPda(program.programId, bond, settlement.coupons.length),
         bondMint,
         investorBondToken: tokenAccount(bondMint, investor.publicKey),
         paymentMint,

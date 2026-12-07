@@ -1372,8 +1372,8 @@
       "name": "redeem_principal",
       "docs": [
         "At or after maturity, burn the investor's units and pay their face",
-        "value from the vault. The investor signs. Refused while a cranked",
-        "period's coupon is unpaid."
+        "value from the vault. The investor signs. Refused while the coupon",
+        "of a period cranked before maturity is unpaid."
       ],
       "discriminator": [
         146,
@@ -1444,9 +1444,10 @@
           }
         },
         {
-          "name": "period",
+          "name": "next_coupon_period",
           "docs": [
-            "The bond's latest period."
+            "The first period whose coupon is not paid. It may not exist yet.",
+            "as a `Period` only when this program owns it."
           ],
           "pda": {
             "seeds": [
@@ -1467,8 +1468,8 @@
               },
               {
                 "kind": "account",
-                "path": "bond.next_period_index.saturating_sub(1)",
-                "account": "Bond"
+                "path": "settlement.coupons_paid",
+                "account": "Settlement"
               }
             ]
           }
@@ -2045,7 +2046,7 @@
     {
       "code": 6043,
       "name": "CouponUnpaid",
-      "msg": "a cranked period's coupon is not paid yet"
+      "msg": "the coupon of a period cranked before maturity is not paid yet"
     },
     {
       "code": 6044,

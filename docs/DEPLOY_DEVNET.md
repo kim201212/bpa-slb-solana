@@ -14,31 +14,31 @@ Devnet rent sysvar on 2026-12-03: `lamports_per_byte_year` 2575, exemption thres
 
 | Item | Value |
 | --- | --- |
-| ELF bytes | 461368 |
-| Program-data account | 461413 bytes (45 byte loader header + ELF) |
-| Temporary buffer account | 461405 bytes (37 byte loader header + ELF) |
+| ELF bytes | 459872 |
+| Program-data account | 459917 bytes (45 byte loader header + ELF) |
+| Temporary buffer account | 459909 bytes (37 byte loader header + ELF) |
 | Program account | 36 bytes |
-| Program-data rent | 1188468075 lamports (1.188468075 SOL) |
-| Temporary buffer rent | 1188447475 lamports (1.188447475 SOL) |
+| Program-data rent | 1184615875 lamports (1.184615875 SOL) |
+| Temporary buffer rent | 1184595275 lamports (1.184595275 SOL) |
 | Program account rent | 422300 lamports (0.000422300 SOL) |
-| Write transactions | 481 (960 bytes of ELF each) |
-| Signatures | 485 |
-| Transactions | 483 |
-| Base fees | 2425000 lamports (0.002425000 SOL) |
-| Priority fees | 33810000 lamports (0.033810000 SOL) |
-| Fees | 36235000 lamports (0.036235000 SOL) |
-| Exact balance required | 1225125375 lamports (1.225125375 SOL) |
-| Recommended balance | 1325125375 lamports (1.325125375 SOL) |
+| Write transactions | 480 (960 bytes of ELF each) |
+| Signatures | 484 |
+| Transactions | 482 |
+| Base fees | 2420000 lamports (0.002420000 SOL) |
+| Priority fees | 33740000 lamports (0.033740000 SOL) |
+| Fees | 36160000 lamports (0.036160000 SOL) |
+| Exact balance required | 1221198175 lamports (1.221198175 SOL) |
+| Recommended balance | 1321198175 lamports (1.321198175 SOL) |
 
-`solana program deploy` in CLI 4.1.2 creates the buffer with the program-data length's rent, 1188468075 lamports. That deposit becomes the program-data account when the deploy transaction lands. The buffer account's own rent-exempt minimum is 1188447475 lamports, and the CLI's deposit already covers it. The final transaction also creates the 36-byte program account (422300 lamports) and pays the fees.
+`solana program deploy` in CLI 4.1.2 creates the buffer with the program-data length's rent, 1184615875 lamports. That deposit becomes the program-data account when the deploy transaction lands. The buffer account's own rent-exempt minimum is 1184595275 lamports, and the CLI's deposit already covers it. The final transaction also creates the 36-byte program account (422300 lamports) and pays the fees.
 
-The workflow passes `--with-compute-unit-price 50000` (micro-lamports per compute unit). CLI 4.1.2 then puts `SetComputeUnitPrice` and `SetComputeUnitLimit(1400000)` on the create, each write, and the deploy. `1400000` is the max compute-unit limit. The payer check calls `getFeeForMessage` before it simulates, so it prices each of those 483 messages at `ceil(50000 * 1400000 / 1000000) = 70000` lamports of priority, on top of the signature fee. Simulation later lowers the limit to the units the message uses, and the landed priority fee is smaller. The balance still has to cover the payer-check price. That gap is larger than the 422300 lamport program account, which the payer check does not add.
+The workflow passes `--with-compute-unit-price 50000` (micro-lamports per compute unit). CLI 4.1.2 then puts `SetComputeUnitPrice` and `SetComputeUnitLimit(1400000)` on the create, each write, and the deploy. `1400000` is the max compute-unit limit. The payer check calls `getFeeForMessage` before it simulates, so it prices each of those 482 messages at `ceil(50000 * 1400000 / 1000000) = 70000` lamports of priority, on top of the signature fee. Simulation later lowers the limit to the units the message uses, and the landed priority fee is smaller. The balance still has to cover the payer-check price. That gap is larger than the 422300 lamport program account, which the payer check does not add.
 
-Those two compute-budget instructions, and the compute-budget program id, grow the empty write transaction from 219 bytes to 271. The chunk size is `1232 - 271 - 1 = 960` bytes of ELF. Without the compute-budget instructions the chunk is 1012. 461368 bytes take 481 writes. Signatures are 485: create 2, each write 1, deploy 2. Base fees are `485 * 5000 = 2425000`. Priority fees are `483 * 70000 = 33810000`. Fees are 36235000 lamports.
+Those two compute-budget instructions, and the compute-budget program id, grow the empty write transaction from 219 bytes to 271. The chunk size is `1232 - 271 - 1 = 960` bytes of ELF. Without the compute-budget instructions the chunk is 1012. 459872 bytes take 480 writes. Signatures are 484: create 2, each write 1, deploy 2. Base fees are `484 * 5000 = 2420000`. Priority fees are `482 * 70000 = 33740000`. Fees are 36160000 lamports.
 
-Exact balance required = program-data rent + program account rent + fees = **1.225125375 SOL** (1225125375 lamports).
+Exact balance required = program-data rent + program account rent + fees = **1.221198175 SOL** (1221198175 lamports).
 
-Recommended balance adds 0.1 SOL (100000000 lamports) for a resigned transaction and a short retry. That margin covers another pass of these fees. A retry reuses the same buffer, which is already funded. Fund the deployer with **1.325125375 SOL** (1325125375 lamports).
+Recommended balance adds 0.1 SOL (100000000 lamports) for a resigned transaction and a short retry. That margin covers another pass of these fees. A retry reuses the same buffer, which is already funded. Fund the deployer with **1.321198175 SOL** (1321198175 lamports).
 
 Signature layout when the deployer is the fee payer and the upgrade authority:
 
@@ -54,7 +54,7 @@ The workflow calls `solana program deploy` with `--program-id target/deploy/slb_
 
 `anchor deploy` reads the same program keypair, so it would land at that program id, with the provider wallet set to the deployer secret. Anchor 1.2.2 picks a priority fee from recent cluster fees, and the deprecated `anchor deploy` alias cannot pass `--use-rpc`. Either change moves this figure, so the job stays on `solana program deploy`.
 
-The workflow prints the deployer balance and stops before the build when the balance is below 1225125375 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
+The workflow prints the deployer balance and stops before the build when the balance is below 1221198175 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
 
 A later run upgrades the same program id. The balance check still requires the first-deploy figure above.
 
@@ -75,7 +75,7 @@ Each file is a JSON array of 64 bytes, with an empty passphrase. GitHub: Setting
 
 ## Fund and run
 
-Send at least 1.325125375 SOL to `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` on devnet. The exact minimum the workflow accepts is 1.225125375 SOL. Optional: add a repository secret named `DEVNET_RPC_URL` if the public devnet RPC is dropping writes. Leave it unset to use `https://api.devnet.solana.com`.
+Send at least 1.321198175 SOL to `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` on devnet. The exact minimum the workflow accepts is 1.221198175 SOL. Optional: add a repository secret named `DEVNET_RPC_URL` if the public devnet RPC is dropping writes. Leave it unset to use `https://api.devnet.solana.com`.
 
 Then Actions → deploy-devnet → Run workflow. The log prints, in order:
 

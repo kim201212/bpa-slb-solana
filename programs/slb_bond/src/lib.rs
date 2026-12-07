@@ -16,7 +16,8 @@
 //! face value of a unit, and the maturity. After each crank the admin pays
 //! that period's coupon, at the rate the crank wrote, to every holder in one
 //! instruction. At maturity the admin funds the principal and each holder
-//! burns their units for it, once every cranked period's coupon is paid.
+//! burns their units for it, once the coupon of every period cranked before
+//! maturity is paid.
 
 use anchor_lang::prelude::*;
 
@@ -268,8 +269,8 @@ pub mod slb_bond {
     }
 
     /// At or after maturity, burn the investor's units and pay their face
-    /// value from the vault. The investor signs. Refused while a cranked
-    /// period's coupon is unpaid.
+    /// value from the vault. The investor signs. Refused while the coupon
+    /// of a period cranked before maturity is unpaid.
     pub fn redeem_principal(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         instructions::redeem_principal::handler(ctx, bond_id)
     }

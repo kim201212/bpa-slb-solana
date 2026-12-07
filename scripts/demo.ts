@@ -974,7 +974,7 @@ function redeemPrincipal(
   bondMint: PublicKey,
   investor: Keypair,
   cash: Cash,
-  latestPeriod: number,
+  couponsPaid: number,
 ): Promise<string> {
   return program.methods
     .redeemPrincipal(new BN(BOND_ID))
@@ -982,7 +982,8 @@ function redeemPrincipal(
       investor: investor.publicKey,
       bond,
       settlement: settlementAddress(program.programId, bond),
-      period: periodAddress(program.programId, bond, latestPeriod),
+      // The first period whose coupon is not paid. It may not exist yet.
+      nextCouponPeriod: periodAddress(program.programId, bond, couponsPaid),
       bondMint,
       investorBondToken: investorAta(bondMint, investor.publicKey),
       paymentMint: cash.mint,
@@ -1025,7 +1026,7 @@ async function redeemAtMaturity(
   expectCash("vault after fund_principal", await cashBalance(session, cash.vault), principal);
 
   const before = await cashBalance(session, cash.investor);
-  await redeemPrincipal(program, bond, bondMint, investor, cash, 1);
+  await redeemPrincipal(program, bond, bondMint, investor, cash, 2);
   const after = await cashBalance(session, cash.investor);
   expectCash("principal received", after - before, principal);
   const units = await getAccount(
