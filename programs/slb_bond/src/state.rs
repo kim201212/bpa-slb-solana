@@ -1,4 +1,4 @@
-//! Bond, period, KPI report, verifier, and KYC accounts.
+//! Bond, period, KPI report, verifier, KYC, and settlement accounts.
 
 use anchor_lang::prelude::*;
 
@@ -117,5 +117,60 @@ pub struct KycRecord {
     pub bond: Pubkey,
     pub investor: Pubkey,
     pub active: bool,
+    pub bump: u8,
+}
+
+/// Cash terms of one bond: the payment token, the face value of a unit, and
+/// the maturity. `init_settlement` creates it once.
+///
+/// One vault holds coupon and principal cash. Each `CouponPool` counts its
+/// own coupon cash, and the two principal fields count the rest, so a
+/// redemption cannot spend a coupon and a coupon cannot spend principal.
+#[account]
+#[derive(InitSpace)]
+pub struct Settlement {
+    pub bond: Pubkey,
+    pub payment_mint: Pubkey,
+    /// The bond PDA's associated token account for `payment_mint`.
+    pub vault: Pubkey,
+    /// Payment-token base units repaid per bond unit at maturity.
+    pub face_value: u64,
+    /// Unix seconds. `redeem_principal` runs at or after this second.
+    pub maturity_ts: i64,
+    pub principal_funded: u64,
+    pub principal_paid: u64,
+    pub bump: u8,
+}
+
+/// The coupon of one cranked period. `fund_coupon` creates it once.
+#[account]
+#[derive(InitSpace)]
+pub struct CouponPool {
+    pub bond: Pubkey,
+    pub period_index: u64,
+    /// `Period.rate_after_bps` at funding.
+    pub rate_bps: u16,
+    /// `face_value * rate_bps / 10_000`, rounded down.
+    pub per_unit: u64,
+    /// Bond mint supply at funding. `funded` is `per_unit * units`.
+    pub units: u64,
+    pub funded: u64,
+    pub paid: u64,
+    pub funded_at: i64,
+    pub bump: u8,
+}
+
+/// One coupon payment to one investor. Its address is why a second
+/// `distribute_coupon` for the same period and investor fails.
+#[account]
+#[derive(InitSpace)]
+pub struct CouponReceipt {
+    pub bond: Pubkey,
+    pub period_index: u64,
+    pub investor: Pubkey,
+    /// Bond units the investor held when paid.
+    pub units: u64,
+    pub amount: u64,
+    pub paid_at: i64,
     pub bump: u8,
 }

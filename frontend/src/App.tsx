@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AuditorPanel } from "./AuditorPanel";
 import { BondTimeline } from "./BondTimeline";
 import { FlowStrip, SupplyPanel } from "./DemoGuide";
+import { SettlementPanel } from "./SettlementPanel";
 import { COUNT_UP_MS } from "./rateMotion";
 import { useCouponMotion } from "./useCouponMotion";
 import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../../services/verifier/src/message";
 import {
+  DEMO_MATURITY_SECONDS,
   DEMO_WINDOW_SECONDS,
   MINT_AMOUNT,
   POLL_MS,
@@ -16,6 +18,8 @@ import {
   formatKpi,
   loadDemo,
   openNextPeriod,
+  payCoupon,
+  redeemPrincipal,
   startDemo,
   submitReport,
   type DemoView,
@@ -25,7 +29,7 @@ import {
 const PERIOD_OPEN = 0;
 const RAIL_SCALE = 8;
 
-type ActionId = "start" | "met" | "miss" | "misreport" | "crank" | "next";
+type ActionId = "start" | "met" | "miss" | "misreport" | "crank" | "coupon" | "next" | "redeem";
 
 export function App() {
   const [view, setView] = useState<DemoView | null>(null);
@@ -101,6 +105,7 @@ export function App() {
   const remaining = useCountdown(view?.clock ?? null, view?.reportDeadline ?? null);
   const next = nextAction(view);
   const showCrankHint = view !== null && crankWaiting(view);
+  const showRedeemHint = view !== null && redeemWaiting(view);
   const coupon = useCouponMotion(view?.currentRateBps ?? null);
 
   return (
@@ -150,7 +155,10 @@ export function App() {
                 <span className="unit">bp</span>
               </p>
               <p className="note">{rateNote(view)}</p>
-              <p className="fine">화면용 금리입니다. 이 데모는 쿠폰을 지급하지 않습니다.</p>
+              <p className="fine">
+                기간이 확정되면 이 금리로 그 기간의 이자를 지급합니다. 지급 토큰은 데모용 원화 대역
+                토큰입니다.
+              </p>
               <p className="mono-caption">
                 Bond.current_rate_bps {view.currentRateBps} · mint current_rate {view.mintRate}
                 {view.steppedUp ? " · stepped_up" : ""}
@@ -163,7 +171,7 @@ export function App() {
               <details className="disclosure">
                 <summary>복리 산식</summary>
                 <p>
-                  Token-2022 UI 금액은 연속 복리로 불어나며 현금 지급이 아닙니다. 공개 잔액을 exp(rate_bps
+                  이자 지급과 별개로, Token-2022 UI 금액은 연속 복리로 불어나며 현금 지급이 아닙니다. 공개 잔액을 exp(rate_bps
                   / 10_000 × seconds / 31_556_736)로 확대합니다. 500 bp를 1년 두면 약 ×1.0513입니다.
                 </p>
               </details>
@@ -275,12 +283,31 @@ export function App() {
               </button>
               <button
                 type="button"
+                className={next === "coupon" ? "next-action" : undefined}
+                disabled={busy || view.settlement === null || view.settlement.couponDue === null}
+                aria-busy={pending === "coupon"}
+                onClick={() => void run("coupon", () => payCoupon(demoConnection()))}
+              >
+                이자 지급
+              </button>
+              <button
+                type="button"
                 className={next === "next" ? "next-action" : undefined}
                 disabled={busy}
                 aria-busy={pending === "next"}
                 onClick={() => void run("next", () => openNextPeriod(demoConnection()))}
               >
                 다음 기간 열기
+              </button>
+              <button
+                type="button"
+                className={next === "redeem" ? "next-action" : undefined}
+                disabled={busy || view.settlement === null || !view.settlement.redeemable}
+                aria-busy={pending === "redeem"}
+                aria-describedby={showRedeemHint ? "redeem-hint" : undefined}
+                onClick={() => void run("redeem", () => redeemPrincipal(demoConnection()))}
+              >
+                만기 상환
               </button>
             </div>
           )}
@@ -306,6 +333,11 @@ export function App() {
           {showCrankHint ? (
             <p id="crank-hint" className="hint">
               기한이 지나야 Crank를 누를 수 있습니다.
+            </p>
+          ) : null}
+          {showRedeemHint ? (
+            <p id="redeem-hint" className="hint">
+              만기 상환은 만기가 지나고, 확정된 기간의 이자를 모두 지급한 뒤에 누를 수 있습니다.
             </p>
           ) : null}
           {actionError !== null ? (
@@ -342,6 +374,8 @@ export function App() {
             </details>
           </div>
         ) : null}
+
+        <SettlementPanel view={view} />
 
         <SupplyPanel view={view} />
 
@@ -380,7 +414,8 @@ export function App() {
 
         <p className="footer-note">
           <code>{RPC_URL}</code>을 2초마다 조회합니다. 새 기간의 보고 기한은 약 {DEMO_WINDOW_SECONDS}초
-          뒤입니다. Clock sysvar가 그 기한을 지나야 Crank를 누를 수 있습니다.
+          뒤입니다. Clock sysvar가 그 기한을 지나야 Crank를 누를 수 있습니다. 만기는 데모 시작 약{" "}
+          {DEMO_MATURITY_SECONDS}초 뒤입니다.
         </p>
       </section>
     </main>
@@ -525,7 +560,14 @@ function nextAction(view: DemoView | null): ActionId | null {
     return "start";
   }
   if (view.outcome !== PERIOD_OPEN) {
-    return view.periodIndex === 0 ? "next" : null;
+    if (view.settlement !== null && view.settlement.couponDue !== null) {
+      return "coupon";
+    }
+    // The first period leads to the second, so the demo shows both rates before the principal.
+    if (view.periodIndex === 0) {
+      return "next";
+    }
+    return view.settlement !== null && view.settlement.redeemable ? "redeem" : null;
   }
   if (view.crankEnabled || view.onTime !== null) {
     return "crank";
@@ -535,6 +577,18 @@ function nextAction(view: DemoView | null): ActionId | null {
 
 function crankWaiting(view: DemoView): boolean {
   return view.outcome === PERIOD_OPEN && !view.crankEnabled && view.clock <= view.reportDeadline;
+}
+
+/** The second period is closed and paid, and only the maturity is still ahead. */
+function redeemWaiting(view: DemoView): boolean {
+  const settlement = view.settlement;
+  return (
+    settlement !== null &&
+    !settlement.redeemed &&
+    !settlement.redeemable &&
+    view.periodIndex > 0 &&
+    view.outcome !== PERIOD_OPEN
+  );
 }
 
 function attainedNow(view: DemoView): string {

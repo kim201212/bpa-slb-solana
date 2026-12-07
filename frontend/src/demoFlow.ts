@@ -1,9 +1,9 @@
 /**
- * Where the demo is in its five steps, and what the presenter does next.
+ * Where the demo is in its six steps, and what the presenter does next.
  * Pure: it reads the polled bond view and returns labels. No chain calls.
  */
 
-export type FlowStepId = "open" | "submit" | "record" | "crank" | "coupon";
+export type FlowStepId = "open" | "submit" | "record" | "crank" | "coupon" | "pay";
 export type FlowStepState = "done" | "current" | "todo" | "skipped";
 
 export interface FlowStep {
@@ -29,6 +29,21 @@ export interface FlowInput {
   reportDeadline: number;
   hasOnTimeReport: boolean;
   currentRateBps: number;
+  /** The cash leg. `null` on a bond with no settlement: the line then ends at the coupon rate. */
+  cash: FlowCash | null;
+}
+
+export interface FlowCash {
+  /** This period's coupon reached the investor. */
+  couponPaid: boolean;
+  /** What the unpaid coupon will pay, already formatted. `null` when nothing is due. */
+  couponDueLabel: string | null;
+  /** The period 이자 지급 pays next: the oldest cranked period still unpaid. `null` when nothing is due. */
+  couponDuePeriod: number | null;
+  /** The clock is at or past maturity. */
+  matured: boolean;
+  /** The investor's units were burned for the principal. */
+  redeemed: boolean;
 }
 
 const OUTCOME_OPEN = 0;
@@ -39,9 +54,10 @@ const TITLES: Record<FlowStepId, string> = {
   record: "온체인 기록",
   crank: "기한 후 Crank",
   coupon: "쿠폰 확정",
+  pay: "이자 지급",
 };
 
-const ORDER: FlowStepId[] = ["open", "submit", "record", "crank", "coupon"];
+const ORDER: FlowStepId[] = ["open", "submit", "record", "crank", "coupon", "pay"];
 
 export function demoFlow(input: FlowInput | null): FlowView {
   if (input === null) {
@@ -52,9 +68,39 @@ export function demoFlow(input: FlowInput | null): FlowView {
   }
   if (input.outcome !== OUTCOME_OPEN) {
     const reported: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
+    const closed = { open: "done", submit: reported, record: reported, crank: "done", coupon: "done" } as const;
+    if (input.cash === null) {
+      return {
+        steps: build({ ...closed, pay: "skipped" }),
+        now: `${closedSentence(input)} 다음 기간 열기로 다음 기간을 엽니다.`,
+      };
+    }
+    if (!input.cash.couponPaid && input.cash.redeemed) {
+      // A period opened after the redemption: no units are left to earn a coupon.
+      return {
+        steps: build({ ...closed, pay: "skipped" }),
+        now: `${closedSentence(input)} 원금을 상환해 남은 채권 단위가 없으므로 이 기간에는 지급할 이자가 없습니다.`,
+      };
+    }
+    const duePeriod = input.cash.couponDuePeriod;
+    if (!input.cash.couponPaid && duePeriod !== null && duePeriod !== input.periodIndex) {
+      // An earlier period was skipped. The button pays that one first, at its own rate.
+      const amount = input.cash.couponDueLabel === null ? "" : ` ${input.cash.couponDueLabel}`;
+      return {
+        steps: build({ ...closed, pay: "current" }),
+        now: `${closedSentence(input)} 이자 지급을 누르면 아직 지급하지 않은 기간 ${duePeriod}의 이자${amount}부터 보냅니다. 한 번 더 누르면 이번 기간 이자를 보냅니다.`,
+      };
+    }
+    if (!input.cash.couponPaid) {
+      const amount = input.cash.couponDueLabel === null ? "를" : ` ${input.cash.couponDueLabel}을`;
+      return {
+        steps: build({ ...closed, pay: "current" }),
+        now: `${closedSentence(input)} 이자 지급을 누르면 이 금리로 이번 기간 이자${amount} 투자자에게 보냅니다.`,
+      };
+    }
     return {
-      steps: build({ open: "done", submit: reported, record: reported, crank: "done", coupon: "done" }),
-      now: `${closedSentence(input)} 다음 기간 열기로 다음 기간을 엽니다.`,
+      steps: build({ ...closed, pay: "done" }),
+      now: `${closedSentence(input)} 이자를 지급했습니다. ${afterCoupon(input.periodIndex, input.cash)}`,
     };
   }
   const pastDeadline = input.clock > input.reportDeadline;
@@ -95,6 +141,21 @@ export function couponEffect(
     return `${outcome}. 이미 올랐으므로 쿠폰은 다시 움직이지 않습니다. ${stepped} bp에 머뭅니다.`;
   }
   return met ? `${outcome}. 쿠폰은 ${baseBps} bp를 유지합니다.` : `${outcome}. 쿠폰이 ${stepped} bp로 오릅니다.`;
+}
+
+/** What comes after a paid coupon: the next period, or the principal at maturity. */
+function afterCoupon(periodIndex: number, cash: FlowCash): string {
+  if (cash.redeemed) {
+    return "만기에 원금을 상환했고 채권 단위는 소각되었습니다.";
+  }
+  // The first period always leads to the second, so the demo shows both rates.
+  if (periodIndex === 0) {
+    return "다음 기간 열기로 다음 기간을 엽니다.";
+  }
+  if (cash.matured) {
+    return "만기가 지났습니다. 만기 상환을 누르면 투자자가 채권 단위를 소각하고 원금을 받습니다.";
+  }
+  return "만기가 지나면 만기 상환을 누를 수 있습니다. 그 전에는 다음 기간 열기로 기간을 더 열 수 있습니다.";
 }
 
 function closedSentence(input: FlowInput): string {

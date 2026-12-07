@@ -5,7 +5,12 @@
 // The met and miss reports go through the verifier CLI as
 // busan-port-bunkering-supply/v1. The fixtures state clean_fuels as the
 // default set (ammonia, biofuel, hydrogen, methanol; LNG excluded).
-// Both cranks go through the keeper CLI. No new instruction or account.
+// Both cranks go through the keeper CLI.
+//
+// The cash leg uses a payment mint this runner creates (a stand-in for a
+// KRW stablecoin). After each crank the admin funds that period's coupon and
+// the runner distributes it. At maturity the admin funds the principal and
+// the investor redeems.
 
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import { randomBytes } from "crypto";
@@ -15,10 +20,14 @@ import { AnchorProvider, BN, Idl, Program, Wallet } from "@anchor-lang/core";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
   createAssociatedTokenAccount,
+  createMint,
   getAccount,
   getAssociatedTokenAddressSync,
   getInterestBearingMintConfigState,
+  getMint,
+  mintTo,
   unpackMint,
 } from "@solana/spl-token";
 import {
@@ -27,6 +36,7 @@ import {
   PublicKey,
   SYSVAR_CLOCK_PUBKEY,
   SystemProgram,
+  Transaction,
 } from "@solana/web3.js";
 import { commitDocument, DEMO_SALT_HEX, parseSalt } from "../services/verifier/src/commitment";
 import { loadKeypair } from "../services/verifier/src/keypair";
@@ -46,6 +56,13 @@ const BASE_RATE_BPS = 500;
 const STEP_UP_BPS = 25;
 const STEPPED_RATE_BPS = BASE_RATE_BPS + STEP_UP_BPS;
 const MINT_AMOUNT = 1_000;
+/** Payment-token base units repaid per bond unit. The payment mint has 0 decimals. */
+const FACE_VALUE = 1_000_000;
+const BPS_DENOMINATOR = 10_000;
+/** Cash the issuer starts with: both coupons and the principal, with room to spare. */
+const ISSUER_CASH = 2_000_000_000n;
+/** Maturity sits this many seconds after two full periods, so both coupons come first. */
+const MATURITY_MARGIN_SECS = 20;
 const OUTCOME_MET = 1;
 const OUTCOME_MISSED_ABOVE_TARGET = 3;
 const DEFAULT_PERIOD_SECS = 150;
@@ -91,6 +108,7 @@ interface Session {
 interface MethodBuilder {
   accounts: (accounts: Record<string, PublicKey>) => {
     rpc: () => Promise<string>;
+    signers: (signers: Keypair[]) => { rpc: () => Promise<string> };
   };
 }
 
@@ -104,6 +122,7 @@ interface BondAccount {
 
 interface PeriodAccount {
   outcome: number;
+  rateAfterBps: number;
   targetScaled: { toString(): string };
   reportDeadline: { toNumber(): number };
 }
@@ -133,11 +152,41 @@ interface DemoProgram {
       reportDeadline: BN,
       targetScaled: BN,
     ) => MethodBuilder;
+    initSettlement: (bondId: BN, faceValue: BN, maturityTs: BN) => MethodBuilder;
+    fundCoupon: (bondId: BN, periodIndex: BN) => MethodBuilder;
+    distributeCoupon: (bondId: BN, periodIndex: BN) => MethodBuilder;
+    fundPrincipal: (bondId: BN) => MethodBuilder;
+    redeemPrincipal: (bondId: BN) => MethodBuilder;
   };
   account: {
     bond: { fetch: (address: PublicKey) => Promise<BondAccount> };
     period: { fetch: (address: PublicKey) => Promise<PeriodAccount> };
+    settlement: { fetch: (address: PublicKey) => Promise<SettlementAccount> };
+    couponPool: { fetch: (address: PublicKey) => Promise<CouponPoolAccount> };
   };
+}
+
+interface SettlementAccount {
+  faceValue: { toString(): string };
+  maturityTs: { toNumber(): number };
+  principalFunded: { toString(): string };
+  principalPaid: { toString(): string };
+}
+
+interface CouponPoolAccount {
+  rateBps: number;
+  perUnit: { toString(): string };
+  funded: { toString(): string };
+  paid: { toString(): string };
+}
+
+/** The payment token and the accounts the cash leg moves it between. */
+interface Cash {
+  mint: PublicKey;
+  issuer: PublicKey;
+  vault: PublicKey;
+  investor: PublicKey;
+  maturity: number;
 }
 
 class DemoFailure extends Error {
@@ -516,6 +565,28 @@ function kycAddress(programId: PublicKey, bond: PublicKey, investor: PublicKey):
   return pda(programId, [Buffer.from("kyc"), bond.toBuffer(), investor.toBuffer()]);
 }
 
+function settlementAddress(programId: PublicKey, bond: PublicKey): PublicKey {
+  return pda(programId, [Buffer.from("settlement"), bond.toBuffer()]);
+}
+
+function couponAddress(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return pda(programId, [Buffer.from("coupon"), bond.toBuffer(), leU64(index)]);
+}
+
+function receiptAddress(
+  programId: PublicKey,
+  bond: PublicKey,
+  index: number,
+  investor: PublicKey,
+): PublicKey {
+  return pda(programId, [Buffer.from("receipt"), bond.toBuffer(), leU64(index), investor.toBuffer()]);
+}
+
+/** Payment-token account. The owner may be the bond PDA, which is off-curve. */
+function cashAta(mint: PublicKey, owner: PublicKey): PublicKey {
+  return getAssociatedTokenAddressSync(mint, owner, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+}
+
 function investorAta(mint: PublicKey, investor: PublicKey): PublicKey {
   return getAssociatedTokenAddressSync(
     mint,
@@ -735,6 +806,260 @@ async function assertRates(
   );
 }
 
+async function cashBalance(session: Session, account: PublicKey): Promise<bigint> {
+  const info = await session.connection.getAccountInfo(account, "confirmed");
+  if (info === null) {
+    return 0n;
+  }
+  return (await getAccount(session.connection, account, "confirmed", TOKEN_PROGRAM_ID)).amount;
+}
+
+function expectCash(label: string, actual: bigint, expected: bigint): void {
+  if (actual !== expected) {
+    throw new DemoFailure(`${label} is ${actual}, expected ${expected}`);
+  }
+}
+
+/**
+ * The cash terms: a payment mint made for this run, the face value of a unit,
+ * and a maturity after both periods. A redemption before maturity must fail.
+ */
+async function openSettlement(
+  session: Session,
+  program: DemoProgram,
+  bond: PublicKey,
+  bondMint: PublicKey,
+  investor: Keypair,
+  args: Args,
+): Promise<Cash> {
+  const admin = session.payer.publicKey;
+  const mint = await createMint(
+    session.connection,
+    session.payer,
+    admin,
+    null,
+    0,
+    undefined,
+    { commitment: "confirmed" },
+    TOKEN_PROGRAM_ID,
+  );
+  const issuer = await createAssociatedTokenAccount(
+    session.connection,
+    session.payer,
+    mint,
+    admin,
+    { commitment: "confirmed" },
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  await mintTo(session.connection, session.payer, mint, issuer, session.payer, ISSUER_CASH, [], {
+    commitment: "confirmed",
+  });
+  const now = await clockUnixTime(session.connection);
+  const maturity = now + 2 * (args.periodSecs + args.reportWindowSecs) + MATURITY_MARGIN_SECS;
+  const cash: Cash = {
+    mint,
+    issuer,
+    vault: cashAta(mint, bond),
+    investor: cashAta(mint, investor.publicKey),
+    maturity,
+  };
+  await program.methods
+    .initSettlement(new BN(BOND_ID), new BN(FACE_VALUE), new BN(maturity))
+    .accounts({
+      admin,
+      bond,
+      settlement: settlementAddress(program.programId, bond),
+      paymentMint: mint,
+      vault: cash.vault,
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  const stored = await program.account.settlement.fetch(settlementAddress(program.programId, bond));
+  if (stored.faceValue.toString() !== String(FACE_VALUE) || stored.maturityTs.toNumber() !== maturity) {
+    throw new DemoFailure(
+      `settlement face_value ${stored.faceValue.toString()} maturity ${stored.maturityTs.toNumber()}, ` +
+        `expected ${FACE_VALUE} and ${maturity}`,
+    );
+  }
+  log(
+    `settlement payment_mint=${mint.toBase58()} (demo stand-in for a KRW stablecoin) ` +
+      `face_value=${FACE_VALUE} maturity=${maturity} issuer_cash=${ISSUER_CASH}`,
+  );
+
+  // The redemption can open the investor's payment account, which the investor
+  // pays for. Without lamports the early attempt would fail on rent, not on maturity.
+  await session.provider.sendAndConfirm(
+    new Transaction().add(
+      SystemProgram.transfer({ fromPubkey: admin, toPubkey: investor.publicKey, lamports: 10_000_000 }),
+    ),
+  );
+  let early = "";
+  try {
+    await redeemPrincipal(program, bond, bondMint, investor, cash);
+  } catch (err) {
+    early = errorText(err);
+  }
+  if (!/NotMatured/.test(early)) {
+    throw new DemoFailure(`redeeming before maturity should fail with NotMatured, got: ${early || "success"}`);
+  }
+  log("redeem before maturity refused (NotMatured)");
+  return cash;
+}
+
+/**
+ * The admin funds the cranked period's coupon at the rate that crank wrote,
+ * and the payer distributes it. The investor does not sign.
+ */
+async function payCoupon(
+  session: Session,
+  program: DemoProgram,
+  bond: PublicKey,
+  bondMint: PublicKey,
+  investor: PublicKey,
+  cash: Cash,
+  periodIndex: number,
+  rateBps: number,
+): Promise<void> {
+  const admin = session.payer.publicKey;
+  const perUnit = BigInt((FACE_VALUE * rateBps) / BPS_DENOMINATOR);
+  const expected = perUnit * BigInt(MINT_AMOUNT);
+  const pool = couponAddress(program.programId, bond, periodIndex);
+  const before = await cashBalance(session, cash.investor);
+  await program.methods
+    .fundCoupon(new BN(BOND_ID), new BN(periodIndex))
+    .accounts({
+      admin,
+      bond,
+      settlement: settlementAddress(program.programId, bond),
+      period: periodAddress(program.programId, bond, periodIndex),
+      couponPool: pool,
+      bondMint,
+      paymentMint: cash.mint,
+      adminPayment: cash.issuer,
+      vault: cash.vault,
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  const funded = await program.account.couponPool.fetch(pool);
+  if (funded.rateBps !== rateBps || funded.perUnit.toString() !== perUnit.toString()) {
+    throw new DemoFailure(
+      `coupon pool ${periodIndex} rate ${funded.rateBps} per_unit ${funded.perUnit.toString()}, ` +
+        `expected ${rateBps} and ${perUnit}`,
+    );
+  }
+  expectCash(`coupon pool ${periodIndex} funded`, BigInt(funded.funded.toString()), expected);
+
+  await program.methods
+    .distributeCoupon(new BN(BOND_ID), new BN(periodIndex))
+    .accounts({
+      payer: admin,
+      bond,
+      settlement: settlementAddress(program.programId, bond),
+      couponPool: pool,
+      investor,
+      investorBondToken: investorAta(bondMint, investor),
+      receipt: receiptAddress(program.programId, bond, periodIndex, investor),
+      paymentMint: cash.mint,
+      investorPayment: cash.investor,
+      vault: cash.vault,
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  const after = await cashBalance(session, cash.investor);
+  expectCash(`period ${periodIndex} coupon received`, after - before, expected);
+  const paid = await program.account.couponPool.fetch(pool);
+  expectCash(`coupon pool ${periodIndex} paid`, BigInt(paid.paid.toString()), expected);
+  log(
+    `paid period ${periodIndex} coupon at ${rateBps} bp: ${perUnit} per unit x ${MINT_AMOUNT} units = ` +
+      `${expected}; investor cash=${after}`,
+  );
+}
+
+function redeemPrincipal(
+  program: DemoProgram,
+  bond: PublicKey,
+  bondMint: PublicKey,
+  investor: Keypair,
+  cash: Cash,
+): Promise<string> {
+  return program.methods
+    .redeemPrincipal(new BN(BOND_ID))
+    .accounts({
+      investor: investor.publicKey,
+      bond,
+      settlement: settlementAddress(program.programId, bond),
+      bondMint,
+      investorBondToken: investorAta(bondMint, investor.publicKey),
+      paymentMint: cash.mint,
+      investorPayment: cash.investor,
+      vault: cash.vault,
+      bondTokenProgram: TOKEN_2022_PROGRAM_ID,
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .signers([investor])
+    .rpc();
+}
+
+/** At maturity the admin funds the principal and the investor burns the units for it. */
+async function redeemAtMaturity(
+  session: Session,
+  program: DemoProgram,
+  bond: PublicKey,
+  bondMint: PublicKey,
+  investor: Keypair,
+  cash: Cash,
+): Promise<void> {
+  const clock = await waitUntilClockAfter(session.connection, cash.maturity - 1);
+  log(`clock ${clock} reached maturity ${cash.maturity}`);
+  const principal = BigInt(FACE_VALUE) * BigInt(MINT_AMOUNT);
+  await program.methods
+    .fundPrincipal(new BN(BOND_ID))
+    .accounts({
+      admin: session.payer.publicKey,
+      bond,
+      settlement: settlementAddress(program.programId, bond),
+      bondMint,
+      paymentMint: cash.mint,
+      adminPayment: cash.issuer,
+      vault: cash.vault,
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .rpc();
+  expectCash("vault after fund_principal", await cashBalance(session, cash.vault), principal);
+
+  const before = await cashBalance(session, cash.investor);
+  await redeemPrincipal(program, bond, bondMint, investor, cash);
+  const after = await cashBalance(session, cash.investor);
+  expectCash("principal received", after - before, principal);
+  const units = await getAccount(
+    session.connection,
+    investorAta(bondMint, investor.publicKey),
+    "confirmed",
+    TOKEN_2022_PROGRAM_ID,
+  );
+  const supply = (await getMint(session.connection, bondMint, "confirmed", TOKEN_2022_PROGRAM_ID)).supply;
+  if (units.amount !== 0n || supply !== 0n) {
+    throw new DemoFailure(`after redemption investor units=${units.amount} supply=${supply}, expected 0 and 0`);
+  }
+  const settled = await program.account.settlement.fetch(settlementAddress(program.programId, bond));
+  if (settled.principalPaid.toString() !== principal.toString()) {
+    throw new DemoFailure(`settlement principal_paid ${settled.principalPaid.toString()}, expected ${principal}`);
+  }
+  expectCash("vault after redemption", await cashBalance(session, cash.vault), 0n);
+  log(
+    `redeemed ${MINT_AMOUNT} units at maturity: principal ${principal} paid; ` +
+      `investor cash=${after} bond units=0 supply=0`,
+  );
+}
+
 async function runDemo(session: Session, args: Args): Promise<void> {
   const program = loadProgram(session);
   const admin = session.payer.publicKey;
@@ -886,6 +1211,8 @@ async function runDemo(session: Session, args: Args): Promise<void> {
     `outsider ${outsider.publicKey.toBase58()} cannot receive (AccountNotInitialized); frozen=true amount=0`,
   );
 
+  const cash = await openSettlement(session, program, bond, mint, investor, args);
+
   requireFuture(await clockUnixTime(session.connection), first.deadline);
   // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
   submitReport(session, MET_FIXTURE, "A", MET_ATTAINED_SCALED);
@@ -894,6 +1221,7 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   log(`clock ${afterMetDeadline} passed period 0 deadline ${first.deadline}`);
   crank(session, bond, 0, OUTCOME_MET, BASE_RATE_BPS);
   await assertRates(session, program, bond, mint, period0, 0, OUTCOME_MET, BASE_RATE_BPS, false);
+  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 0, BASE_RATE_BPS);
 
   const nextNow = await clockUnixTime(session.connection);
   const second = windowFrom(nextNow, args);
@@ -936,6 +1264,8 @@ async function runDemo(session: Session, args: Args): Promise<void> {
     STEPPED_RATE_BPS,
     true,
   );
+  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 1, STEPPED_RATE_BPS);
+  await redeemAtMaturity(session, program, bond, mint, investor, cash);
 }
 
 let channelStub: ChildProcess | null = null;
@@ -1055,12 +1385,17 @@ if (require.main === module) {
     stopChannel();
     void stopValidator().finally(() => process.exit(1));
   });
-  main().catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err);
-    fs.writeSync(2, `demo: ${message}\n`);
-    stopChannel();
-    void stopValidator().finally(() => {
-      process.exit(1);
-    });
-  });
+  main().then(
+    // The last transaction lands just before the validator stops, and the
+    // RPC client then keeps retrying its websocket. The run is over, so exit.
+    () => process.exit(0),
+    (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      fs.writeSync(2, `demo: ${message}\n`);
+      stopChannel();
+      void stopValidator().finally(() => {
+        process.exit(1);
+      });
+    },
+  );
 }

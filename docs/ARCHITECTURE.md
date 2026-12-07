@@ -99,6 +99,10 @@ Derived addresses that are separate accounts:
 | KpiReport | `["kpi", bond_pubkey, period_index_le_u64]` | `slb_bond` |
 | VerifierRecord | `["verifier", bond_pubkey, verifier_pubkey]` | `slb_bond` |
 | KycRecord | `["kyc", bond_pubkey, investor_pubkey]` | `slb_bond` |
+| Settlement | `["settlement", bond_pubkey]` | `slb_bond` |
+| Vault | associated token account of the bond PDA for the payment mint | the payment mint's token program |
+| CouponPool | `["coupon", bond_pubkey, period_index_le_u64]` | `slb_bond` |
+| CouponReceipt | `["receipt", bond_pubkey, period_index_le_u64, investor_pubkey]` | `slb_bond` |
 
 The bond PDA is the mint authority, the freeze authority, and the `InterestBearingConfig` rate authority. It is program-owned, so Token-2022 `validate_owner` takes the single-signer path rather than the multisig path (that path requires a token-owned account of multisig size). The program passes the bond account into the CPI and signs with `invoke_signed`.
 
@@ -179,6 +183,16 @@ Rating is stored because the external verifier signed it. The step-up compares a
 
 Admin creates and deactivates both. Deactivating a verifier blocks later `submit_kpi_report` signatures from that key. It does not delete an on-time report already stored, and the crank does not look at the registry again.
 
+### Settlement, CouponPool, CouponReceipt
+
+These three accounts are the cash leg (#118). A bond without a `Settlement` behaves as before.
+
+`Settlement`: `bond`, `payment_mint`, `vault`, `face_value`, `maturity_ts`, `principal_funded`, `principal_paid`, `bump`. One per bond. `face_value` is payment-token base units per bond unit. The vault is one token account, owned by the bond PDA, and it holds coupon cash and principal cash together. Each `CouponPool` counts its own coupon cash, and the two principal fields count the rest.
+
+`CouponPool`: `bond`, `period_index`, `rate_bps`, `per_unit`, `units`, `funded`, `paid`, `funded_at`, `bump`. One per cranked period. `rate_bps` is that period's `rate_after_bps`, and `units` is the bond mint's supply when the pool was funded.
+
+`CouponReceipt`: `bond`, `period_index`, `investor`, `units`, `amount`, `paid_at`, `bump`. One per investor per period. Its `init` is what refuses a second payment.
+
 ## Instructions
 
 | Instruction | Signer | Effect |
@@ -190,10 +204,33 @@ Admin creates and deactivates both. Deactivating a verifier blocks later `submit
 | `open_next_period` | admin | Previous period must already be cranked. Creates the next `Period` with caller-supplied start, end, deadline, and target. |
 | `submit_kpi_report` | registered verifier, via the ed25519 instruction | Writes the on-time slot or the late slot. |
 | `crank_period` | none (payer only) | After the deadline, once. Maybe CPI `UpdateRate`. |
+| `init_settlement` | admin | Once per bond. Stores the payment mint, `face_value`, and `maturity_ts`, and creates the vault. |
+| `fund_coupon` | admin | The period must be cranked. Creates its `CouponPool` and moves `per_unit * supply` from the admin's payment account into the vault. |
+| `distribute_coupon` | none (payer only) | Pays one investor `per_unit * units held` from the vault and creates the `CouponReceipt`. |
+| `fund_principal` | admin | Tops the vault up to `face_value * outstanding supply`. |
+| `redeem_principal` | investor | At or after `maturity_ts`. Burns the investor's units and pays `face_value * units` from the vault. |
 
 `mint_to_investor` is the only thaw path in the demo. A wallet with no `KycRecord` can still create a token account elsewhere; that account stays frozen because the default state is frozen, and a frozen account cannot receive tokens.
 
 There is no transfer hook.
+
+### Coupon and principal
+
+The five settlement instructions were added after the first nine. No earlier account, instruction, or error number changed, and their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029).
+
+- **Payment token.** Any SPL Token or Token-2022 mint other than the bond mint. The demo creates its own mint with 0 decimals as a stand-in for a KRW stablecoin. It is not a stablecoin.
+- **Coupon.** One period is one coupon period at the full stated rate: `per_unit = face_value * rate_after_bps / 10_000`, rounded down. There is no day-count fraction. Period N pays the rate its crank wrote, so a missed period pays the stepped rate. `fund_coupon` refuses an open period with `PeriodNotCranked`, and a second pool for the same period fails at `init`.
+- **Distribution.** `distribute_coupon` takes no authority: anyone can pay the fee to push a coupon to an investor's payment account. The amount is `per_unit` times the units in the investor's bond token account at that moment. Zero units fail with `NothingToPay`. A payment that would take the pool past `funded` fails with `CouponPoolExhausted`.
+- **Principal.** `fund_principal` computes `face_value * supply - (principal_funded - principal_paid)` and moves that amount. It fails with `PrincipalAlreadyFunded` when the vault already covers every unit. `redeem_principal` fails with `NotMatured` before `maturity_ts` and with `PrincipalNotFunded` when the principal cash is short. It burns the units, so the supply falls as investors redeem.
+
+Limits, stated:
+
+- There is no record date. The pool is sized from the supply when it is funded, and each payment uses the balance when it is distributed. Units that move between two allowlisted wallets after one of them was paid can be paid again from the same pool, and units minted after `fund_coupon` draw on a pool that did not count them. The pool cap bounds the total at what the issuer funded, and the last investor is then short. No instruction tops a pool up.
+- Coupon cash nobody can claim stays in the vault. No instruction returns a pool's unpaid remainder to the issuer.
+- `fund_coupon` and `fund_principal` record the amount sent, not the amount the vault received. A Token-2022 payment mint with a transfer fee would leave the vault short of the books, and `init_settlement` does not reject one. Use a payment mint with no transfer fee.
+- An investor who redeems before a period's coupon is distributed holds zero units and gets no coupon for that period.
+- `mint_to_investor` still takes no payment for the units.
+- `open_next_period` still works after maturity.
 
 ### initialize_bond arguments
 
@@ -585,6 +622,7 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 - Read-only panels use the local validator RPC and poll every 2 seconds.
 - The large figure is `Bond.current_rate_bps`, with the mint extension's `current_rate` beside it. They match after a confirmed crank.
 - A secondary line shows Token-2022's idea of a UI amount and a sentence that this is continuous compounding on the raw balance, not a cash coupon. Formula, from the interest-bearing source: scale by `exp(rate_bps / 10_000 * seconds / 31_556_736)`. At 500 bp for one year that is about ×1.0513. Over a three-minute demo the balance does not visibly move, which is why the bp figure is the headline.
+- **이자 · 원금** shows the cash leg: what the investor has received, one row per coupon, and the principal row. **이자 지급** sends `fund_coupon` and `distribute_coupon` for the cranked period in one transaction. **만기 상환** sends `fund_principal` and `redeem_principal`, signed by the demo admin and the demo investor, and enables once the Clock sysvar reaches `maturity_ts` and no coupon is due. The page sets the maturity 90 seconds after **로컬 데모 시작**.
 - Buttons for the scripted actions (submit met, submit miss, crank, open next period) call the verifier CLI's library functions with the demo keypairs. The crank button enables when the Clock sysvar is past `report_deadline`.
 - Copy is Korean for the bond title and the step-up sentence, English for pubkeys, bp, and the supply-series ID.
 
@@ -748,7 +786,8 @@ Arcium's encrypted SPL work is too early to build on, and Elusiv has shut down. 
 ```
 programs/slb_bond/
   src/lib.rs
-  src/state.rs          Bond, Period, KpiReport, VerifierRecord, KycRecord
+  src/state.rs          Bond, Period, KpiReport, VerifierRecord, KycRecord, Settlement, CouponPool, CouponReceipt
+  src/settlement.rs     coupon and principal amounts, integer math
   src/message.rs        161-byte encoder, shared by submit
   src/instructions/     one file per instruction
 Anchor.toml
