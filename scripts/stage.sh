@@ -5,10 +5,10 @@
 #   npm run stage -- --build      rebuild the program first
 #   npm run stage -- --no-open    do not open the browser
 #
-# It does what docs/DEMO_RUNBOOK.md sections 1 to 3 do by hand:
-#   1. `anchor build --ignore-keys`, when target/deploy/slb_bond.so is missing
-#   2. `solana-test-validator --reset` with the program loaded at its declared id
-#   3. the Vite dev server in frontend/
+# It does what docs/DEMO_RUNBOOK.md sections 2 and 3 do by hand:
+# a fresh validator with the program loaded, then the page, then the browser.
+# It builds first when target/deploy/slb_bond.so is missing, or with --build.
+# Section 1 is the toolchain check. This script does not run it.
 # Ctrl-C stops the validator and the page. The chain starts empty every run.
 set -euo pipefail
 
@@ -59,9 +59,9 @@ port_busy() {
 }
 
 wait_for() {
-  # wait_for <label> <seconds> <command...>
-  local label="$1" limit="$2" waited=0
-  shift 2
+  # wait_for <seconds> <command...>
+  local limit="$1" waited=0
+  shift
   until "$@" >/dev/null 2>&1; do
     waited=$((waited + 1))
     if [ "$waited" -ge "$limit" ]; then
@@ -69,6 +69,33 @@ wait_for() {
     fi
     sleep 1
   done
+}
+
+# exec the command in a new session. The caller backgrounds it, so $! is the
+# process group id. npm run dev is npm -> sh -c -> node (Vite); signaling
+# only npm's child reparents Vite, which keeps port 5173.
+run_detached() {
+  if command -v setsid >/dev/null 2>&1; then
+    exec setsid "$@"
+  fi
+  # macOS has no setsid. perl does, and exec keeps this pid.
+  exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or die $!' -- "$@"
+}
+
+# shellcheck disable=SC2317 # called from cleanup, which the EXIT trap invokes
+stop_group() {
+  # Signal the whole group. Killing only the recorded pid stops sh and
+  # reparents Vite, which keeps the page port.
+  local pid="$1"
+  case "$pid" in
+    ''|*[!0-9]*|0|1) return 0 ;;
+  esac
+  kill -TERM -"$pid" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    kill -0 -"$pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -"$pid" 2>/dev/null || true
 }
 
 need node "Install Node.js 22."
@@ -115,13 +142,10 @@ mint="$(solana-keygen pubkey "$PAYER")"
 
 validator_pid=""
 web_pid=""
+# shellcheck disable=SC2317 # EXIT trap is the only caller
 cleanup() {
   trap - EXIT INT TERM
-  if [ -n "$web_pid" ]; then
-    # npm starts Vite as a child. Stop the child too, or it keeps the port.
-    pkill -P "$web_pid" 2>/dev/null || true
-    kill "$web_pid" 2>/dev/null || true
-  fi
+  stop_group "$web_pid"
   if [ -n "$validator_pid" ]; then kill "$validator_pid" 2>/dev/null || true; fi
   wait 2>/dev/null || true
   say "stopped"
@@ -139,7 +163,7 @@ solana-test-validator --reset --quiet \
   >"${LOG_DIR}/validator.log" 2>&1 &
 validator_pid=$!
 
-if ! wait_for validator 60 curl -fsS "${RPC_URL}/health"; then
+if ! wait_for 60 curl -fsS "${RPC_URL}/health"; then
   tail -n 20 "${LOG_DIR}/validator.log" >&2 || true
   fail "the validator did not answer on ${RPC_URL} within 60 seconds. Log: ${LOG_DIR}/validator.log"
 fi
@@ -147,20 +171,26 @@ say "validator ready, program ${PROGRAM_ID}"
 
 say "starting the page on ${WEB_URL}"
 # --strictPort: fail instead of moving to another port the browser would not open.
-npm run --prefix frontend dev -- --port "$WEB_PORT" --strictPort \
+run_detached npm run --prefix frontend dev -- --port "$WEB_PORT" --strictPort \
   >"${LOG_DIR}/frontend.log" 2>&1 &
 web_pid=$!
 
-if ! wait_for page 60 curl -fsS -o /dev/null "$WEB_URL"; then
+if ! wait_for 60 curl -fsS -o /dev/null "$WEB_URL"; then
   tail -n 20 "${LOG_DIR}/frontend.log" >&2 || true
   fail "the page did not answer on ${WEB_URL} within 60 seconds. Log: ${LOG_DIR}/frontend.log"
 fi
 
 if [ "$open_browser" = 1 ]; then
+  # On Linux, /usr/bin/open is xdg-open. With no display it exits non-zero,
+  # and an unguarded call aborts the demo under set -e. Warn and keep going.
+  opener=""
   if command -v open >/dev/null 2>&1; then
-    open "$WEB_URL"
+    opener=open
   elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$WEB_URL" >/dev/null 2>&1 || true
+    opener=xdg-open
+  fi
+  if [ -n "$opener" ] && ! "$opener" "$WEB_URL" >/dev/null 2>&1; then
+    printf 'stage: could not open a browser for %s. The page is still running.\n' "$WEB_URL" >&2
   fi
 fi
 
