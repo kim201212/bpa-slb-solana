@@ -176,7 +176,7 @@ Expected:
 
 Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. Use the seconds that remain while the clock line says `still at or before`. If that line has flipped to `past`, do step 7 first, then come back to this check before **Open next period**. Crank leaves the on-time commitment in place.
 
-The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under the `Reports` row, and above the `Last signature` line. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put. Scroll the work area if a later period pushes the check down.
+The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel is the card directly under `제출 데이터` and above the timeline. `해시 대조로 이동 ↓` in the supply-data panel scrolls to it. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put.
 
 The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**, the navy button. The result is a banner: the word in large type, one Korean line on what it means, then the two hashes.
 
