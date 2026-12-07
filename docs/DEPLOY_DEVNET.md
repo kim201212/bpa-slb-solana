@@ -67,6 +67,8 @@ The two keypairs already exist. Do not generate a new program keypair. A new one
 | `DEVNET_DEPLOYER_KEYPAIR` | `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` | Pays rent and stays the upgrade authority. |
 | `DEVNET_PROGRAM_KEYPAIR` | `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` | Program id. The first deploy signs with this key so the address stays fixed. |
 
+The deploy job runs in the `devnet` environment (Settings → Environments). That environment requires a reviewer to approve each run and only accepts runs from `main`. The job reads repository secrets and environment secrets alike, so the secrets can live in either place. Keeping them only in the `devnet` environment means a workflow on another branch cannot read them.
+
 Each file is a JSON array of 64 bytes, with an empty passphrase. GitHub: Settings → Secrets and variables → Actions. The secret value is the full file text. Do not commit either file, and do not paste either file into a log, a pull request, or a chat.
 
 `declare_id!`, `[programs.localnet]`, and `[programs.devnet]` are already `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`. The workflow checks both secret pubkeys, copies the program secret to `target/deploy/slb_bond-keypair.json` for the build and the deploy, and deletes that copy when the job ends. `anchor build` on that runner sees a keypair that matches `declare_id!`, so it does not generate another one.
