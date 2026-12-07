@@ -38,6 +38,7 @@ export function FlowStrip({ view, children }: { view: DemoView | null; children?
                     view.settlement.couponDueAmount === null
                       ? null
                       : formatCash(view.settlement.couponDueAmount),
+                  couponDuePeriod: view.settlement.couponDue,
                   matured: view.settlement.matured,
                   redeemed: view.settlement.redeemed,
                 },

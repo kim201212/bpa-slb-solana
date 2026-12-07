@@ -225,7 +225,9 @@ The five settlement instructions were added after the first nine. No earlier acc
 
 Limits, stated:
 
-- There is no record date. Units that move between two allowlisted wallets after one of them was paid can be paid again from the same pool. The pool cap bounds the total at what the issuer funded, and the last investor is then short.
+- There is no record date. The pool is sized from the supply when it is funded, and each payment uses the balance when it is distributed. Units that move between two allowlisted wallets after one of them was paid can be paid again from the same pool, and units minted after `fund_coupon` draw on a pool that did not count them. The pool cap bounds the total at what the issuer funded, and the last investor is then short. No instruction tops a pool up.
+- Coupon cash nobody can claim stays in the vault. No instruction returns a pool's unpaid remainder to the issuer.
+- `fund_coupon` and `fund_principal` record the amount sent, not the amount the vault received. A Token-2022 payment mint with a transfer fee would leave the vault short of the books, and `init_settlement` does not reject one. Use a payment mint with no transfer fee.
 - An investor who redeems before a period's coupon is distributed holds zero units and gets no coupon for that period.
 - `mint_to_investor` still takes no payment for the units.
 - `open_next_period` still works after maturity.

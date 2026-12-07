@@ -263,7 +263,7 @@ Expected:
 Click **이자 지급**. One transaction funds the period 0 coupon and pays the investor.
 
 - `투자자 수령액` reads `50,000,000원`. The `기간 0 이자` row reads `500 bp`, `50,000원`, `50,000,000원`, `지급 완료`.
-- **다음 기간 열기** has the navy fill and brass ring. It also works before **이자 지급**; the coupon button then pays the current period only, so pay first.
+- **다음 기간 열기** has the navy fill and brass ring. It also works before **이자 지급**. The coupon button pays the oldest unpaid period first, so a skipped period 0 takes one more click later. Pay first to keep the sentences on the page simple.
 
 ## 8. Open the next period (0:10)
 

@@ -69,10 +69,11 @@ describe("demo guide: flow", () => {
   const unpaid: FlowCash = {
     couponPaid: false,
     couponDueLabel: "50,000,000원",
+    couponDuePeriod: 0,
     matured: false,
     redeemed: false,
   };
-  const paid: FlowCash = { ...unpaid, couponPaid: true, couponDueLabel: null };
+  const paid: FlowCash = { ...unpaid, couponPaid: true, couponDueLabel: null, couponDuePeriod: null };
   const states = (input: FlowInput | null) => demoFlow(input).steps.map((step) => step.state);
 
   it("walks the steps of a met period on a bond with no settlement", () => {
@@ -147,11 +148,16 @@ describe("demo guide: flow", () => {
     const redeemed = demoFlow({ ...second, cash: { ...paid, matured: true, redeemed: true } });
     assert.include(redeemed.now, "원금을 상환했고 채권 단위는 소각되었습니다");
 
+    // Period 0 was skipped: the button pays it first, and the sentence says so.
+    const skipped = demoFlow({ ...second, cash: unpaid }).now;
+    assert.include(skipped, "아직 지급하지 않은 기간 0의 이자 50,000,000원부터");
+    assert.notInclude(skipped, "이 금리로");
+
     // A period opened after the redemption has no units to pay, so the page asks for no coupon.
     const after = demoFlow({
       ...second,
       periodIndex: 2,
-      cash: { couponPaid: false, couponDueLabel: null, matured: true, redeemed: true },
+      cash: { couponPaid: false, couponDueLabel: null, couponDuePeriod: null, matured: true, redeemed: true },
     });
     assert.include(after.now, "이 기간에는 지급할 이자가 없습니다");
     assert.notInclude(after.now, "이자 지급을 누르면");

@@ -38,6 +38,8 @@ export interface FlowCash {
   couponPaid: boolean;
   /** What the unpaid coupon will pay, already formatted. `null` when nothing is due. */
   couponDueLabel: string | null;
+  /** The period 이자 지급 pays next: the oldest cranked period still unpaid. `null` when nothing is due. */
+  couponDuePeriod: number | null;
   /** The clock is at or past maturity. */
   matured: boolean;
   /** The investor's units were burned for the principal. */
@@ -78,6 +80,15 @@ export function demoFlow(input: FlowInput | null): FlowView {
       return {
         steps: build({ ...closed, pay: "skipped" }),
         now: `${closedSentence(input)} 원금을 상환해 남은 채권 단위가 없으므로 이 기간에는 지급할 이자가 없습니다.`,
+      };
+    }
+    const duePeriod = input.cash.couponDuePeriod;
+    if (!input.cash.couponPaid && duePeriod !== null && duePeriod !== input.periodIndex) {
+      // An earlier period was skipped. The button pays that one first, at its own rate.
+      const amount = input.cash.couponDueLabel === null ? "" : ` ${input.cash.couponDueLabel}`;
+      return {
+        steps: build({ ...closed, pay: "current" }),
+        now: `${closedSentence(input)} 이자 지급을 누르면 아직 지급하지 않은 기간 ${duePeriod}의 이자${amount}부터 보냅니다. 한 번 더 누르면 이번 기간 이자를 보냅니다.`,
       };
     }
     if (!input.cash.couponPaid) {
