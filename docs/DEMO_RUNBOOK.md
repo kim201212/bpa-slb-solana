@@ -53,6 +53,23 @@ anchor build --ignore-keys
 
 Steps 3 and the reading after each crank are where the sentences go. Steps 4 and 5 are one motion: the 40-second deadline is already running when 500 bp appears, and a full minute of talk before **Submit met** stores that report in the late slot. Crank then sees an empty on-time slot, outcome MissedAbsent, and the coupon steps to 525 bp. Steps 8 and 9 are the same motion on the new deadline. Step 6 fits in the seconds that remain after the met report is on time. If the clock line has already flipped to `past`, crank first, then do step 6 before **Open next period**. The on-time hash is unchanged by crank.
 
+## Shortcut: one command
+
+`npm run stage`, from the repo root, does sections 2 and 3 below: a fresh validator with the program loaded, then the page, then the browser. It builds first when `target/deploy/slb_bond.so` is missing. Ctrl-C stops the validator and the page. Use it for rehearsal and as the fast way back after a reset. The sections below are the same steps by hand, with the expected output of each.
+
+```bash
+npm run stage               # install if needed, build if needed, validator, page, browser
+npm run stage -- --build    # run `anchor build --ignore-keys` first, even when the binary exists
+npm run stage -- --no-open  # start everything, leave the browser alone
+npm run stage -- --help     # print this list
+```
+
+- It runs `npm ci` in the root and in `frontend/` when `node_modules` is missing.
+- It stops with a message when port 8899 or 5173 is already in use. Stop the old validator or page first.
+- Every run starts an empty chain (`--reset`). A bond from the last run is gone.
+- The validator and page logs are `target/stage-logs/validator.log` and `target/stage-logs/frontend.log`.
+- An unknown flag exits 2. A missing tool, a busy port, or a process that does not come up within 60 seconds exits 1.
+
 ## 1. Toolchain check (0:30)
 
 From the repo root:
@@ -176,7 +193,7 @@ Expected:
 
 Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. Use the seconds that remain while the clock line says `still at or before`. If that line has flipped to `past`, do step 7 first, then come back to this check before **Open next period**. Crank leaves the on-time commitment in place.
 
-The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under the `Reports` row, and above the `Last signature` line. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put. Scroll the work area if a later period pushes the check down.
+The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel is the card directly under `제출 데이터` and above the timeline. `해시 대조로 이동 ↓` in the supply-data panel scrolls to it. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put.
 
 The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**, the navy button. The result is a banner: the word in large type, one Korean line on what it means, then the two hashes.
 
