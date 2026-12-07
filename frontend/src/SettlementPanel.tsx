@@ -1,4 +1,4 @@
-import { formatCash, type CouponBeat, type DemoView, type SettlementView } from "./chain";
+import { formatCash, type DemoView, type SettlementView } from "./chain";
 import "./SettlementPanel.css";
 
 /**
@@ -50,8 +50,8 @@ export function SettlementPanel({ view }: { view: DemoView | null }) {
               <th scope="row">기간 {coupon.periodIndex} 이자</th>
               <td className="num">{coupon.rateBps} bp</td>
               <td className="num">{formatCash(coupon.perUnit)}</td>
-              <td className="num">{formatCash(coupon.funded)}</td>
-              <td>{couponStatus(coupon)}</td>
+              <td className="num">{formatCash(coupon.amount)}</td>
+              <td>지급 완료</td>
             </tr>
           ))}
           {dueRow(settlement)}
@@ -72,7 +72,7 @@ export function SettlementPanel({ view }: { view: DemoView | null }) {
   );
 }
 
-/** The cranked period that has no pool yet: what 이자 지급 will pay. */
+/** The cranked period whose coupon is not paid yet: what 이자 지급 will pay. */
 function dueRow(settlement: SettlementView) {
   const index = settlement.couponDue;
   if (index === null || settlement.coupons.some((coupon) => coupon.periodIndex === index)) {
@@ -89,10 +89,6 @@ function dueRow(settlement: SettlementView) {
       <td>지급 대기</td>
     </tr>
   );
-}
-
-function couponStatus(coupon: CouponBeat): string {
-  return coupon.investorPaid ? "지급 완료" : "지급 대기";
 }
 
 function principalStatus(settlement: SettlementView): string {

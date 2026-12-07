@@ -2,6 +2,9 @@
 //! burns only with the owner's signature and the mint has no permanent
 //! delegate.
 //!
+//! Every cranked period's coupon must be paid first. Otherwise the burn
+//! would leave the investor with no units for `pay_coupon` to pay.
+//!
 //! Burns every unit in the investor's associated token account and pays
 //! `face_value` for each from the vault's principal cash.
 
@@ -14,7 +17,7 @@ use anchor_spl::token_interface::{
 
 use crate::error::SlbBondError;
 use crate::settlement::{matured, principal_available, total_for_units};
-use crate::state::{Bond, Settlement};
+use crate::state::{Bond, Period, Settlement, OUTCOME_OPEN};
 
 pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
     if !matured(
@@ -22,6 +25,16 @@ pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         ctx.accounts.settlement.maturity_ts,
     ) {
         return err!(SlbBondError::NotMatured);
+    }
+    // `next_period_index` counts the periods opened. All but an open last one are cranked.
+    let opened = ctx.accounts.bond.next_period_index;
+    let cranked = if ctx.accounts.period.outcome == OUTCOME_OPEN {
+        opened.saturating_sub(1)
+    } else {
+        opened
+    };
+    if ctx.accounts.settlement.coupons_paid < cranked {
+        return err!(SlbBondError::CouponUnpaid);
     }
     let expected = get_associated_token_address_with_program_id(
         &ctx.accounts.investor.key(),
@@ -104,6 +117,17 @@ pub struct RedeemPrincipal<'info> {
         bump = settlement.bump,
     )]
     pub settlement: Box<Account<'info, Settlement>>,
+
+    /// The bond's latest period.
+    #[account(
+        seeds = [
+            b"period",
+            bond.key().as_ref(),
+            &bond.next_period_index.saturating_sub(1).to_le_bytes(),
+        ],
+        bump = period.bump,
+    )]
+    pub period: Box<Account<'info, Period>>,
 
     /// The bond's Token-2022 mint. The burn lowers its supply.
     #[account(

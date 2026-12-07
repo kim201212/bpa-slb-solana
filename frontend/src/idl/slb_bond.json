@@ -477,400 +477,6 @@
       ]
     },
     {
-      "name": "distribute_coupon",
-      "docs": [
-        "Pay one investor the coupon of a funded period. Permissionless.",
-        "Seeds: receipt `[\"receipt\", bond, period_index_le, investor]`."
-      ],
-      "discriminator": [
-        173,
-        189,
-        184,
-        145,
-        61,
-        187,
-        36,
-        107
-      ],
-      "accounts": [
-        {
-          "name": "payer",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "bond",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  98,
-                  111,
-                  110,
-                  100
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond.admin",
-                "account": "Bond"
-              },
-              {
-                "kind": "arg",
-                "path": "bond_id"
-              }
-            ]
-          }
-        },
-        {
-          "name": "settlement",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  115,
-                  101,
-                  116,
-                  116,
-                  108,
-                  101,
-                  109,
-                  101,
-                  110,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond"
-              }
-            ]
-          }
-        },
-        {
-          "name": "coupon_pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  117,
-                  112,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond"
-              },
-              {
-                "kind": "arg",
-                "path": "period_index"
-              }
-            ]
-          }
-        },
-        {
-          "name": "investor",
-          "docs": [
-            "token accounts below. The investor does not sign."
-          ]
-        },
-        {
-          "name": "investor_bond_token",
-          "docs": [
-            "The investor's bond units. The handler requires the Token-2022",
-            "associated token account, the one `mint_to_investor` thaws."
-          ]
-        },
-        {
-          "name": "receipt",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  99,
-                  101,
-                  105,
-                  112,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond"
-              },
-              {
-                "kind": "arg",
-                "path": "period_index"
-              },
-              {
-                "kind": "account",
-                "path": "investor"
-              }
-            ]
-          }
-        },
-        {
-          "name": "payment_mint"
-        },
-        {
-          "name": "investor_payment",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "investor"
-              },
-              {
-                "kind": "account",
-                "path": "payment_token_program"
-              },
-              {
-                "kind": "account",
-                "path": "payment_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "vault",
-          "writable": true
-        },
-        {
-          "name": "payment_token_program"
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "bond_id",
-          "type": "u64"
-        },
-        {
-          "name": "period_index",
-          "type": "u64"
-        }
-      ]
-    },
-    {
-      "name": "fund_coupon",
-      "docs": [
-        "Fund the coupon of a cranked period at `Period.rate_after_bps`.",
-        "Admin only, once per period. Seeds: `[\"coupon\", bond, period_index_le]`."
-      ],
-      "discriminator": [
-        117,
-        141,
-        5,
-        65,
-        108,
-        81,
-        163,
-        88
-      ],
-      "accounts": [
-        {
-          "name": "admin",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "bond",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  98,
-                  111,
-                  110,
-                  100
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond.admin",
-                "account": "Bond"
-              },
-              {
-                "kind": "arg",
-                "path": "bond_id"
-              }
-            ]
-          }
-        },
-        {
-          "name": "settlement",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  115,
-                  101,
-                  116,
-                  116,
-                  108,
-                  101,
-                  109,
-                  101,
-                  110,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond"
-              }
-            ]
-          }
-        },
-        {
-          "name": "period",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  101,
-                  114,
-                  105,
-                  111,
-                  100
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond"
-              },
-              {
-                "kind": "arg",
-                "path": "period_index"
-              }
-            ]
-          }
-        },
-        {
-          "name": "coupon_pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  117,
-                  112,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "bond"
-              },
-              {
-                "kind": "arg",
-                "path": "period_index"
-              }
-            ]
-          }
-        },
-        {
-          "name": "bond_mint",
-          "docs": [
-            "The bond's Token-2022 mint. Its supply is the unit count."
-          ]
-        },
-        {
-          "name": "payment_mint"
-        },
-        {
-          "name": "admin_payment",
-          "writable": true
-        },
-        {
-          "name": "vault",
-          "writable": true
-        },
-        {
-          "name": "payment_token_program"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "bond_id",
-          "type": "u64"
-        },
-        {
-          "name": "period_index",
-          "type": "u64"
-        }
-      ]
-    },
-    {
       "name": "fund_principal",
       "docs": [
         "Top the vault up to `face_value` for every outstanding unit. Admin only."
@@ -1599,10 +1205,175 @@
       ]
     },
     {
+      "name": "pay_coupon",
+      "docs": [
+        "Pay the coupon of a cranked period, at `Period.rate_after_bps`, to",
+        "every holder at once. Admin only, once per period, periods in order.",
+        "Remaining accounts: pairs of a holder's bond token account and that",
+        "holder's payment account, bond token accounts in ascending address",
+        "order, balances adding up to the mint supply.",
+        "Seeds: `[\"coupon\", bond, period_index_le]`."
+      ],
+      "discriminator": [
+        235,
+        226,
+        45,
+        115,
+        95,
+        34,
+        46,
+        110
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "settlement",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  116,
+                  116,
+                  108,
+                  101,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              }
+            ]
+          }
+        },
+        {
+          "name": "period",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  105,
+                  111,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "coupon",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  117,
+                  112,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint",
+          "docs": [
+            "The bond's Token-2022 mint. Its supply is the unit count the",
+            "holders' balances must add up to."
+          ]
+        },
+        {
+          "name": "payment_mint"
+        },
+        {
+          "name": "admin_payment",
+          "writable": true
+        },
+        {
+          "name": "payment_token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        },
+        {
+          "name": "period_index",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "redeem_principal",
       "docs": [
         "At or after maturity, burn the investor's units and pay their face",
-        "value from the vault. The investor signs."
+        "value from the vault. The investor signs. Refused while a cranked",
+        "period's coupon is unpaid."
       ],
       "discriminator": [
         146,
@@ -1668,6 +1439,36 @@
               {
                 "kind": "account",
                 "path": "bond"
+              }
+            ]
+          }
+        },
+        {
+          "name": "period",
+          "docs": [
+            "The bond's latest period."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  105,
+                  111,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "account",
+                "path": "bond.next_period_index.saturating_sub(1)",
+                "account": "Bond"
               }
             ]
           }
@@ -1947,29 +1748,16 @@
       ]
     },
     {
-      "name": "CouponPool",
+      "name": "CouponPayment",
       "discriminator": [
-        116,
-        233,
-        28,
-        1,
-        186,
-        228,
-        139,
-        237
-      ]
-    },
-    {
-      "name": "CouponReceipt",
-      "discriminator": [
-        167,
-        165,
-        251,
-        131,
-        179,
-        56,
-        0,
-        18
+        72,
+        247,
+        10,
+        68,
+        213,
+        83,
+        146,
+        156
       ]
     },
     {
@@ -2221,8 +2009,8 @@
     },
     {
       "code": 6036,
-      "name": "CouponPoolExhausted",
-      "msg": "coupon pool has less left than this payment"
+      "name": "CouponOutOfOrder",
+      "msg": "an earlier period's coupon is not paid yet"
     },
     {
       "code": 6037,
@@ -2238,6 +2026,31 @@
       "code": 6039,
       "name": "PrincipalNotFunded",
       "msg": "vault principal is less than this redemption"
+    },
+    {
+      "code": 6040,
+      "name": "HolderAccountInvalid",
+      "msg": "holder accounts must be pairs: bond token account, then that owner's payment account"
+    },
+    {
+      "code": 6041,
+      "name": "HoldersUnordered",
+      "msg": "holder bond token accounts must be in strictly ascending address order"
+    },
+    {
+      "code": 6042,
+      "name": "HoldersIncomplete",
+      "msg": "holder balances do not add up to the mint supply"
+    },
+    {
+      "code": 6043,
+      "name": "CouponUnpaid",
+      "msg": "a cranked period's coupon is not paid yet"
+    },
+    {
+      "code": 6044,
+      "name": "PaymentMintHasExtensions",
+      "msg": "payment mint must have no Token-2022 extensions"
     }
   ],
   "types": [
@@ -2305,9 +2118,10 @@
       }
     },
     {
-      "name": "CouponPool",
+      "name": "CouponPayment",
       "docs": [
-        "The coupon of one cranked period. `fund_coupon` creates it once."
+        "The coupon of one cranked period, as paid. `pay_coupon` creates it once,",
+        "and its address is why a second payment for the same period fails."
       ],
       "type": {
         "kind": "struct",
@@ -2323,7 +2137,7 @@
           {
             "name": "rate_bps",
             "docs": [
-              "`Period.rate_after_bps` at funding."
+              "`Period.rate_after_bps` of that period."
             ],
             "type": "u16"
           },
@@ -2337,60 +2151,20 @@
           {
             "name": "units",
             "docs": [
-              "Bond mint supply at funding. `funded` is `per_unit * units`."
-            ],
-            "type": "u64"
-          },
-          {
-            "name": "funded",
-            "type": "u64"
-          },
-          {
-            "name": "paid",
-            "type": "u64"
-          },
-          {
-            "name": "funded_at",
-            "type": "i64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "CouponReceipt",
-      "docs": [
-        "One coupon payment to one investor. Its address is why a second",
-        "`distribute_coupon` for the same period and investor fails."
-      ],
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "bond",
-            "type": "pubkey"
-          },
-          {
-            "name": "period_index",
-            "type": "u64"
-          },
-          {
-            "name": "investor",
-            "type": "pubkey"
-          },
-          {
-            "name": "units",
-            "docs": [
-              "Bond units the investor held when paid."
+              "Bond mint supply when paid. `amount` is `per_unit * units`."
             ],
             "type": "u64"
           },
           {
             "name": "amount",
             "type": "u64"
+          },
+          {
+            "name": "holders",
+            "docs": [
+              "Holder accounts listed in the payment."
+            ],
+            "type": "u16"
           },
           {
             "name": "paid_at",
@@ -2657,9 +2431,8 @@
         "Cash terms of one bond: the payment token, the face value of a unit, and",
         "the maturity. `init_settlement` creates it once.",
         "",
-        "One vault holds coupon and principal cash. Each `CouponPool` counts its",
-        "own coupon cash, and the two principal fields count the rest, so a",
-        "redemption cannot spend a coupon and a coupon cannot spend principal."
+        "The vault holds principal cash only. Coupons go from the admin straight",
+        "to the holders in `pay_coupon`."
       ],
       "type": {
         "kind": "struct",
@@ -2699,6 +2472,14 @@
           },
           {
             "name": "principal_paid",
+            "type": "u64"
+          },
+          {
+            "name": "coupons_paid",
+            "docs": [
+              "Periods whose coupon is paid. `pay_coupon` takes period",
+              "`coupons_paid` next, so coupons are paid in order."
+            ],
             "type": "u64"
           },
           {

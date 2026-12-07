@@ -126,10 +126,9 @@ pub enum SlbBondError {
     #[msg("nothing to pay: the amount is zero")]
     NothingToPay,
 
-    /// Units that moved between holders after an earlier payment would be
-    /// paid twice. The pool never pays more than it was funded.
-    #[msg("coupon pool has less left than this payment")]
-    CouponPoolExhausted,
+    /// `pay_coupon` takes period `Settlement.coupons_paid` next.
+    #[msg("an earlier period's coupon is not paid yet")]
+    CouponOutOfOrder,
 
     #[msg("principal is already funded for every outstanding unit")]
     PrincipalAlreadyFunded,
@@ -139,6 +138,25 @@ pub enum SlbBondError {
 
     #[msg("vault principal is less than this redemption")]
     PrincipalNotFunded,
+
+    /// A `pay_coupon` remaining account is not a bond token account of this
+    /// mint followed by the same owner's payment account.
+    #[msg("holder accounts must be pairs: bond token account, then that owner's payment account")]
+    HolderAccountInvalid,
+
+    /// Ascending order is how a holder listed twice is refused.
+    #[msg("holder bond token accounts must be in strictly ascending address order")]
+    HoldersUnordered,
+
+    #[msg("holder balances do not add up to the mint supply")]
+    HoldersIncomplete,
+
+    #[msg("a cranked period's coupon is not paid yet")]
+    CouponUnpaid,
+
+    /// A transfer fee would leave the receiver short of the amount recorded.
+    #[msg("payment mint must have no Token-2022 extensions")]
+    PaymentMintHasExtensions,
 }
 
 #[cfg(test)]
