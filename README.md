@@ -41,7 +41,7 @@ This section is the pitch's framing. None of it is program behavior, and the fig
 | `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
 | `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), example Busan bunkering supply (`fixtures/bunkering/busan-supply.example.json`), v1 supply files `npm run demo` submits (`fixtures/bunkering/share-met.json` signs `3114000`, `fixtures/bunkering/share-miss-period-1.json` signs `6228000`; `share-miss.json` is the same miss at period 0), a cached THETIS-MRV extract, the external-verifier demo key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document, same bytes as `fixtures/bunkering/share-met.json`) and `fixtures/auditor/tampered.json` (that document with VLSFO tonnes `2001`). |
 | `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, `tests/bond_timeline_view.ts`, and `tests/bunkering_supply_chain.ts`. Share parsing tests are `tests/bunkering_share.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
-| `scripts` | `npm run stage` runs `scripts/stage.sh`: validator, page, and browser for the on-screen demo. `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` rewrites only the `[programs.devnet]` address. The committed address is already the devnet id, so the workflow does not run it. |
+| `scripts` | `npm run stage` runs `scripts/stage.sh`: validator, page, and browser for the on-screen demo. `npm run stage:spc` is the same with a real Private Channels gateway, which `npm run spc -- up|status|down` (`scripts/spc-local.ts`) starts in Docker. `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` rewrites only the `[programs.devnet]` address. The committed address is already the devnet id, so the workflow does not run it. |
 | `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
 | `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. |
 
@@ -49,7 +49,8 @@ This section is the pitch's framing. None of it is program behavior, and the fig
 
 Labeled as fakes.
 
-- The private channel is `services/channel-stub`, an in-memory stand-in for the gateway. It follows the gateway rules read from the Private Channels repository at `d1953d0`. It has no sequencer, no Postgres, and no escrow, and it forgets everything when it stops. The real stack is self-hosted and devnet-only, and it has not been run against this repo.
+- By default the private channel is `services/channel-stub`, an in-memory stand-in for the gateway. It has no sequencer, no Postgres, and no escrow, and it forgets everything when it stops. `npm test`, CI, `npm run demo`, and `npm run stage` use it.
+- `npm run stage:spc` and `npm run spc -- up` use a real Solana Private Channels v1.0.0 gateway in Docker on this machine, with auth on. The disclosure, the audit, `npm run demo -- --channel-url`, and the page were run against it on 7 Dec 2026 (see [Private channel disclosure](docs/ARCHITECTURE.md#private-channel-disclosure)). That stack is the channel alone: no L1 escrow, no deposits, no withdrawals. Nobody hosts a public gateway, so there is none on devnet for this project.
 - The external verifier is a demo keypair in `fixtures/keys/`. It is a stand-in, not a BPA key and not a class-society API.
 - Voyage data is synthetic DCS-shaped JSON and stays on the verifier test path. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01). `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` through `busan-port-bunkering-supply/v1`, with `clean_fuels` stated as the default set (ammonia, biofuel, hydrogen, methanol; LNG excluded).
 - `fixtures/bunkering/busan-supply.example.json` is example data. It is not a Busan Port Authority bunkering statistic and not a legal KPI source.
@@ -141,6 +142,14 @@ npm run stage
 ```
 
 `scripts/stage.sh` builds the program when `target/deploy/slb_bond.so` is missing, starts a fresh `solana-test-validator` on port 8899 with the program at its declared id, starts the page on `http://127.0.0.1:5173`, and opens it. Ctrl-C stops both. The chain is empty on every run. `npm run stage -- --build` rebuilds first, and `--no-open` leaves the browser alone. It stops with a message when either port is already in use. Logs are in `target/stage-logs/`.
+
+With a real Solana Private Channels gateway instead of the in-memory stub (Docker must be running):
+
+```bash
+npm run stage:spc
+```
+
+It runs the same steps and, between the validator and the page, `npm run spc -- up`: the Private Channels v1.0.0 gateway, its two nodes, two Postgres, and the auth service, on `127.0.0.1:38899`, with a fresh operator token in `target/spc-local/operator.token`. The first run pulls about 1 GB. **채널에서 불러오기** on the page then needs that token in the token box; the script prints the command that copies it. Ctrl-C stops the validator and the page and leaves the channel stack running. `npm run spc -- down` stops it and deletes its volumes and secrets.
 
 To start the page by hand instead: the frontend dev server is Vite. In `frontend/`:
 

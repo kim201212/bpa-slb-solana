@@ -1,0 +1,40 @@
+# Layered over solana-private-channels' docker-compose.yml by scripts/spc-local.ts.
+#
+# - The app image is the release the project publishes, so nothing is built here.
+#   It is linux/amd64 only. On Apple silicon Docker runs it under emulation.
+# - Nothing is published beyond this machine. Upstream binds the gateway and
+#   the auth service on every interface.
+# - Host ports are moved off 8899 (solana-test-validator) and 5432 (Postgres).
+#   The containers keep their own ports. The two databases publish none.
+
+x-app-image: &app-image
+  image: ghcr.io/solana-foundation/private-channel-app:${SLB_SPC_TAG}
+  platform: linux/amd64
+
+services:
+  postgres-primary:
+    ports: !reset []
+
+  postgres-replica:
+    ports: !reset []
+
+  write-node:
+    <<: *app-image
+    ports: !reset []
+
+  read-node:
+    <<: *app-image
+    ports: !reset []
+
+  gateway:
+    <<: *app-image
+    ports: !override
+      - "127.0.0.1:${SLB_SPC_GATEWAY_PORT}:${GATEWAY_PORT}"
+
+  auth-migrate:
+    <<: *app-image
+
+  auth:
+    <<: *app-image
+    ports: !override
+      - "127.0.0.1:${SLB_SPC_AUTH_PORT}:${AUTH_PORT}"
