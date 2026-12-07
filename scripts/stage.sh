@@ -4,12 +4,17 @@
 #   npm run stage                 build if needed, validator, page, browser
 #   npm run stage -- --build      rebuild the program first
 #   npm run stage -- --no-open    do not open the browser
+#   npm run stage:spc             the same, with a real Solana Private Channels
+#                                 gateway in Docker instead of the in-memory stub
 #
 # It does what docs/DEMO_RUNBOOK.md sections 2 and 3 do by hand:
 # a fresh validator with the program loaded, then the page, then the browser.
 # It builds first when target/deploy/slb_bond.so is missing, or with --build.
 # Section 1 is the toolchain check. This script does not run it.
 # Ctrl-C stops the validator and the page. The chain starts empty every run.
+# With --spc it first runs `npm run spc -- up` (see scripts/spc-local.ts) and
+# points the page at that gateway. Ctrl-C leaves the channel stack running, so
+# the next run starts in seconds. `npm run spc -- down` stops and deletes it.
 set -euo pipefail
 
 PROGRAM_ID="DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo"
@@ -26,14 +31,19 @@ PAYER="target/stage-payer.json"
 LEDGER="target/stage-ledger"
 LOG_DIR="target/stage-logs"
 
+SPC_GATEWAY_URL="http://127.0.0.1:${SLB_SPC_GATEWAY_PORT:-38899}"
+SPC_TOKEN_FILE="target/spc-local/operator.token"
+
 build=0
 open_browser=1
+spc=0
 for arg in "$@"; do
   case "$arg" in
     --build) build=1 ;;
     --no-open) open_browser=0 ;;
+    --spc) spc=1 ;;
     -h | --help)
-      sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -104,6 +114,11 @@ need curl "Install curl."
 need solana-test-validator "Install Solana CLI 4.1.2 (see docs/TOOLCHAIN.md)."
 need solana-keygen "Install Solana CLI 4.1.2 (see docs/TOOLCHAIN.md)."
 
+if [ "$spc" = 1 ]; then
+  need docker "Install Docker Desktop and start it."
+  docker info >/dev/null 2>&1 || fail "the Docker daemon is not running. Start Docker Desktop, then run this again."
+fi
+
 if port_busy "$RPC_PORT"; then
   fail "port ${RPC_PORT} is in use. Stop the validator that is running there, then run this again."
 fi
@@ -169,6 +184,18 @@ if ! wait_for 60 curl -fsS "${RPC_URL}/health"; then
 fi
 say "validator ready, program ${PROGRAM_ID}"
 
+if [ "$spc" = 1 ]; then
+  say "starting the private channel stack (the first run pulls about 1 GB)"
+  npm run --silent spc -- up >"${LOG_DIR}/spc.log" 2>&1 || {
+    tail -n 20 "${LOG_DIR}/spc.log" >&2 || true
+    fail "the private channel stack did not start. Log: ${LOG_DIR}/spc.log"
+  }
+  [ -s "$SPC_TOKEN_FILE" ] || fail "${SPC_TOKEN_FILE} is missing after the channel stack started."
+  # Vite reads this at start. The page then posts to the gateway, not to /channel.
+  export VITE_CHANNEL_URL="$SPC_GATEWAY_URL"
+  say "private channel gateway ready on ${SPC_GATEWAY_URL}"
+fi
+
 say "starting the page on ${WEB_URL}"
 # --strictPort: fail instead of moving to another port the browser would not open.
 run_detached npm run --prefix frontend dev -- --port "$WEB_PORT" --strictPort \
@@ -196,6 +223,16 @@ fi
 
 say "ready: ${WEB_URL}"
 say "press 로컬 데모 시작 on the page. The first report deadline is 40 seconds after that click."
+if [ "$spc" = 1 ]; then
+  say "the page uses the real gateway ${SPC_GATEWAY_URL}."
+  say "채널에서 불러오기 needs the operator token in the token box. Copy it with:"
+  if command -v pbcopy >/dev/null 2>&1; then
+    say "  pbcopy < ${SPC_TOKEN_FILE}"
+  else
+    say "  cat ${SPC_TOKEN_FILE}"
+  fi
+  say "the token is good for 24 hours. The channel stack keeps running after Ctrl-C; stop it with: npm run spc -- down"
+fi
 say "Ctrl-C here stops the validator and the page."
 
 # Stay up until either process exits or the user stops us.

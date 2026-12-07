@@ -44,7 +44,7 @@ npm run demo -- --period-secs 10 --report-window-secs 5
 | --- | --- | --- |
 | `--period-secs` | `150` | `period_end - period_start`, in seconds. Minimum 1. |
 | `--report-window-secs` | `60` | `report_deadline - period_end`, in seconds. Minimum 0. |
-| `--channel-url` | none | A Private Channels gateway. Without it the runner starts the in-memory stub. |
+| `--channel-url` | none | A Private Channels gateway. Without it the runner starts the in-memory stub. For a real one: `npm run spc -- up`, then `SLB_CHANNEL_TOKEN="$(cat target/spc-local/operator.token)" npm run demo -- --channel-url http://127.0.0.1:38899`. |
 | `--rpc-port` | `8899` | JSON RPC port on `127.0.0.1`. The websocket uses the next port. Faucet, gossip, and the dynamic range sit just above that. |
 
 Each step prints one `demo:` line. A mismatch prints the reason on stderr and exits `1`. The runner then stops the validator it started.

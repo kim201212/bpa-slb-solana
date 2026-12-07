@@ -70,7 +70,10 @@ npm run stage               # install if needed, build if needed, validator, pag
 npm run stage -- --build    # run `anchor build --ignore-keys` first, even when the binary exists
 npm run stage -- --no-open  # start everything, leave the browser alone
 npm run stage -- --help     # print this list
+npm run stage:spc           # the same, with a real Solana Private Channels gateway in Docker
 ```
+
+`npm run stage:spc` needs Docker running. Between the validator and the page it starts the Private Channels v1.0.0 stack on `127.0.0.1:38899` (`npm run spc -- up`; the first run pulls about 1 GB, later runs take under a minute) and points the page at it. The page then needs the operator token for **채널에서 불러오기**: run the `pbcopy < target/spc-local/operator.token` line the script prints and paste into the token box. Without the token the page shows `getTransaction failed (-32001)`, which is the gateway refusing a reader who is not an operator. Ctrl-C leaves the channel stack running. `npm run spc -- down` stops it. Rehearse with the same command you will use on stage.
 
 - It runs `npm ci` in the root and in `frontend/` when `node_modules` is missing.
 - It stops with a message when port 8899 or 5173 is already in use. Stop the old validator or page first.
@@ -202,7 +205,7 @@ Expected:
 
 Do this while period 0 is still the current period, after **달성 제출** and before **다음 기간 열기**. Use the seconds that remain while the clock line says `이전입니다`. If that line has flipped to `지났습니다`, do step 7 first, then come back to this check before **다음 기간 열기**. Crank leaves the on-time commitment in place.
 
-The panel opens with `고정된 데모 문서입니다. 원본은 공개 체인 밖에 있고, 체인에는 해시와 서명, 그리고 원본을 실은 프라이빗 채널 트랜잭션의 서명만 있습니다.` **채널에서 불러오기** fills the KPI box and the salt box from that channel transaction (the dev server's in-memory stub at `/channel`); the token box stays empty for the stub. It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under `공급량` and above the timeline. While period 0 is the only row, the `해시 대조` heading and the fixture buttons are on the first screen of the work area. The navy stage stays put. Scroll the work area if a later period pushes the check down.
+The panel opens with `고정된 데모 문서입니다. 원본은 공개 체인 밖에 있고, 체인에는 해시와 서명, 그리고 원본을 실은 프라이빗 채널 트랜잭션의 서명만 있습니다.` **채널에서 불러오기** fills the KPI box and the salt box from that channel transaction (the dev server's in-memory stub at `/channel`, or the real gateway under `npm run stage:spc`); the token box stays empty for the stub and takes the operator token for the real gateway. It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under `공급량` and above the timeline. While period 0 is the only row, the `해시 대조` heading and the fixture buttons are on the first screen of the work area. The navy stage stays put. Scroll the work area if a later period pushes the check down.
 
 The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **해시 확인**, the navy button. The result is the word, one line on what it means, the number line, then the two hashes.
 

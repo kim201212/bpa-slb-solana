@@ -656,7 +656,7 @@ Salt secrecy only hides a high-entropy payload. Supply totals are low-entropy, s
 
 ### Private channel disclosure
 
-The supply document and its salt are delivered through a [Solana Private Channel](https://github.com/solana-foundation/solana-private-channels), not handed over by some other route. The facts below were read from that repository at commit `d1953d0` (v1.0.0, 2 Dec 2026). They were not checked against a running stack.
+The supply document and its salt are delivered through a [Solana Private Channel](https://github.com/solana-foundation/solana-private-channels), not handed over by some other route. The facts below were read from that repository at commit `d1953d0` (v1.0.0, 2 Dec 2026). The ones the disclosure depends on were then checked against a running v1.0.0 gateway; see [Checked against a real gateway](#checked-against-a-real-gateway).
 
 | Fact | Where it is stated |
 | --- | --- |
@@ -696,9 +696,28 @@ Limits:
 - The gateway token is read from `SLB_CHANNEL_TOKEN`. It is never a flag and is not printed.
 - A channel transaction cannot be withdrawn. `submit` simulates the report on L1 with a placeholder channel signature first, so a report the program would reject writes nothing to the channel. A report that passes the simulation and then fails to land still leaves its memo behind.
 - `KpiReport` grew by 128 bytes and there is no migration. A report account written by a build before this layout cannot be read by this one. Start from a fresh validator, or from a bond with no reports.
-- The page needs a gateway to submit. `vite` and `vite preview` mount the stub at `/channel`. A static build has no such mount and must be built with `VITE_CHANNEL_URL`.
+- The page needs a gateway to submit. `vite` and `vite preview` mount the stub at `/channel`. A static build has no such mount and must be built with `VITE_CHANNEL_URL`. The real gateway answers browsers from any origin, so the page can post to it directly; `npm run stage:spc` sets `VITE_CHANNEL_URL` to it.
 
-`services/channel-stub` is an in-memory fake of the gateway: `getLatestBlockhash`, `sendTransaction` (Memo only, base64, dropped without an error when the signature or blockhash is bad), `getSignatureStatuses`, and `getTransaction` (operator token required when tokens are configured). Tests, `npm run demo`, and the Vite dev server use it. It is not the channel. Pointing `--channel-url` at a self-hosted gateway has not been done in this repo.
+`services/channel-stub` is an in-memory fake of the gateway: `getLatestBlockhash`, `sendTransaction` (Memo only, base64, dropped without an error when the signature or blockhash is bad), `getSignatureStatuses`, and `getTransaction` (operator token required when tokens are configured). Tests, `npm run demo`, and the Vite dev server use it by default. It is not the channel.
+
+### Checked against a real gateway
+
+`npm run spc -- up` (`scripts/spc-local.ts`) starts Solana Private Channels v1.0.0 on this machine from the image the project publishes (`ghcr.io/solana-foundation/private-channel-app:v1.0.0`, linux/amd64): two Postgres, the write node, the read node, the gateway, and the auth service, with auth on. It starts no validator, indexer, operator, or monitoring. The channel runs a memo-only transaction with no L1 behind it. The gateway is published on `127.0.0.1:38899` only. Every secret is random, made on `up`, kept under `target/spc-local` (git-ignored), and deleted by `npm run spc -- down`. The operator token comes from the stack's own auth service: a login registered there and promoted with the project's `auth-admin set-role`.
+
+Run on 7 Dec 2026 against that gateway, with the client and the stub unchanged:
+
+| What | How | Result |
+| --- | --- | --- |
+| A memo from a key the channel has never seen, sent with no token | `tests/private_channel_spc.ts` | Accepted, finalized, read back byte for byte |
+| `getTransaction` with no token, a `user` token, a tampered token, an `operator` token | same | 401 / -32001, 403 / -32003, 401 / -32001, served |
+| A transaction whose signature does not verify | same | Never lands, no error |
+| `verifier submit` then `verifier audit` with the report on a local validator | same | Report names the channel transaction, audit prints `result: match` |
+| `npm run demo -- --channel-url http://127.0.0.1:38899` | whole met-then-miss run | Both periods audited from the channel, 500 then 525 bp |
+| The page, in headless Chrome, started by `npm run stage:spc` | 로컬 데모 시작, 달성 제출, 채널에서 불러오기, 해시 확인 | Refused without a token, loaded with the operator token, 일치 |
+
+`tests/private_channel_spc.ts` is skipped unless `SLB_SPC_URL` names a gateway, so `npm test` and CI stay on the stub. To run it: `npm run spc -- up`, then `SLB_SPC_URL=http://127.0.0.1:38899 NO_DNA=1 anchor test --validator legacy`. Plain `npm test` starts no validator, and the submit-and-audit half needs one.
+
+Not checked: the escrow, deposits and withdrawals (the disclosure uses none), a gateway on another machine, and a stack built from source. The stack is not on devnet; nobody hosts a public gateway.
 
 ### Confidential Balances — follow-on, no-go for 1–15 Dec
 
