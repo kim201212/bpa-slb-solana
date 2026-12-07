@@ -24,6 +24,9 @@ jobs:
   deploy:
     name: devnet
     runs-on: ubuntu-latest
+    # The devnet environment requires a reviewer and only runs from main.
+    # See docs/DEPLOY_DEVNET.md.
+    environment: devnet
     # Each sign attempt waits out one blockhash, about 60 seconds.
     # --max-sign-attempts 20 is about 20 minutes, and three of those fit in
     # the 70-minute Deploy step. 120 minutes leaves install, the build, and
