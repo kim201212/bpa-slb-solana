@@ -339,6 +339,8 @@ export function App() {
           periodIndex={view?.periodIndex ?? null}
           onTimeHex={view?.onTime?.commitmentHex ?? null}
           lateHex={view?.late?.commitmentHex ?? null}
+          onTimeAttained={view?.onTime?.attainedScaled ?? null}
+          lateAttained={view?.late?.attainedScaled ?? null}
         />
 
         <BondTimeline />

@@ -2,19 +2,24 @@ import { useEffect, useState } from "react";
 import matchingFixture from "../../fixtures/auditor/matching.json";
 import tamperedFixture from "../../fixtures/auditor/tampered.json";
 import { canonicalJson } from "../../services/verifier/src/canonical";
-import {
-  DEMO_SALT_HEX,
-  auditCommitment,
-  commitDocument,
-  parseSalt,
-} from "../../services/verifier/src/commitment";
+import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
+import { auditReport, type AuditKind } from "./auditReport";
 import { disclosedDocumentFor } from "./periodCommitment";
+import { scaledToPercent } from "./supplyBreakdown";
 
 const MATCHING_TEXT = canonicalJson(matchingFixture);
 const TAMPERED_TEXT = canonicalJson(tamperedFixture);
 
 type Verdict =
-  | { kind: "match" | "mismatch"; slot: string; recomputed: string; onChain: string }
+  | {
+      kind: AuditKind;
+      slot: string;
+      recomputed: string;
+      onChain: string;
+      computedScaled: number | null;
+      attainedScaled: number;
+      numberChecked: boolean;
+    }
   | { kind: "absent"; recomputed: string }
   | { kind: "error"; message: string };
 
@@ -35,12 +40,20 @@ export function AuditorPanel({
   periodIndex,
   onTimeHex,
   lateHex,
+  onTimeAttained,
+  lateAttained,
 }: {
   periodIndex: number | null;
   onTimeHex: string | null;
   lateHex: string | null;
+  /** `attained_scaled` of the on-time slot, or `null` when that slot is empty. */
+  onTimeAttained: number | null;
+  /** `attained_scaled` of the late slot, or `null` when that slot is empty. */
+  lateAttained: number | null;
 }) {
   const onChainHex = onTimeHex ?? lateHex;
+  // The number comes from the same slot as the commitment.
+  const onChainAttained = onTimeHex !== null ? onTimeAttained : lateAttained;
   const slot = onTimeHex !== null ? "on-time" : lateHex !== null ? "late" : null;
   const [kpiText, setKpiText] = useState(MATCHING_TEXT);
   const [saltHex, setSaltHex] = useState(DEMO_SALT_HEX);
@@ -65,19 +78,14 @@ export function AuditorPanel({
       setVerdict({ kind: "error", message: errorMessage(err) });
       return;
     }
-    if (onChainHex === null || slot === null) {
+    if (onChainHex === null || slot === null || onChainAttained === null) {
       const { commitment } = commitDocument(document, salt);
       setVerdict({ kind: "absent", recomputed: commitment.toString("hex") });
       return;
     }
     try {
-      const audit = auditCommitment(document, salt, Buffer.from(onChainHex, "hex"));
-      setVerdict({
-        kind: audit.match ? "match" : "mismatch",
-        slot,
-        recomputed: audit.recomputed,
-        onChain: audit.onChain,
-      });
+      const audit = auditReport(document, salt, Buffer.from(onChainHex, "hex"), onChainAttained);
+      setVerdict({ ...audit, slot });
     } catch (err) {
       setVerdict({ kind: "error", message: errorMessage(err) });
     }
@@ -116,6 +124,7 @@ export function AuditorPanel({
           <b>Check commitment</b>를 누르면 SHA-256(문서 + salt)를 다시 계산합니다.
         </li>
         <li>체인의 commitment와 같으면 match, 한 글자라도 다르면 mismatch입니다.</li>
+        <li>해시가 같으면 문서에서 비중을 다시 계산해, 서명된 숫자와도 비교합니다.</li>
       </ol>
       <label htmlFor="auditor-kpi">
         KPI JSON
@@ -181,20 +190,50 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
   }
   return (
     <div className={`auditor-verdict auditor-verdict-${verdict.kind}`}>
-      <p className={verdict.kind} role={verdict.kind === "mismatch" ? "alert" : "status"}>
-        {verdict.kind}
+      <p className={verdict.kind} role={verdict.kind === "match" ? "status" : "alert"}>
+        {verdict.kind === "number-mismatch" ? "number mismatch" : verdict.kind}
       </p>
       <div className="auditor-explain" lang="ko">
         {verdict.kind === "match"
           ? "공개된 문서의 해시가 체인의 기록과 같습니다. 문서는 제출된 뒤 바뀌지 않았습니다."
-          : "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 당시와 다릅니다."}
+          : verdict.kind === "mismatch"
+            ? "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 당시와 다릅니다."
+            : "문서는 제출된 것과 같습니다. 그런데 서명된 숫자가 이 문서에서 나온 값이 아닙니다."}
       </div>
+      <NumberLine verdict={verdict} />
       <p>
         {verdict.slot} on-chain <code>{verdict.onChain}</code>
       </p>
       <p>
         recomputed <code>{verdict.recomputed}</code>
       </p>
+    </div>
+  );
+}
+
+/** The second comparison: the share the document gives against the signed number. */
+function NumberLine({
+  verdict,
+}: {
+  verdict: { kind: AuditKind; computedScaled: number | null; attainedScaled: number; numberChecked: boolean };
+}) {
+  if (verdict.kind === "mismatch") {
+    return null;
+  }
+  const attained = `${scaledToPercent(verdict.attainedScaled)}%`;
+  if (!verdict.numberChecked || verdict.computedScaled === null) {
+    return (
+      <div className="auditor-number" lang="ko">
+        숫자 대조: 이 문서는 이 화면에서 비중을 다시 계산할 수 없어 해시만 확인했습니다. 체인의
+        attained는 {attained}입니다.
+      </div>
+    );
+  }
+  const computed = `${scaledToPercent(verdict.computedScaled)}%`;
+  return (
+    <div className="auditor-number" lang="ko">
+      숫자 대조: 문서에서 계산한 비중 <b>{computed}</b> {verdict.kind === "match" ? "=" : "≠"} 체인의
+      attained <b>{attained}</b>
     </div>
   );
 }
