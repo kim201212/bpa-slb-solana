@@ -79,9 +79,17 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
   const target = parsePercent(view?.targetLabel) ?? 5;
   const submitted = onChainKind === kind;
   const slot = onTimeHex !== null ? "on-time" : "late";
-  const holds = submitted
-    ? `기간 ${periodIndex}이 이 문서를 보유합니다 (${slot === "on-time" ? "기한 내" : "지연"}).`
-    : `${kind === "met" ? "달성 제출" : "미달 제출"}을 누르면 이 문서가 전송됩니다.`;
+  // The number stored in the same slot as the commitment.
+  const signedScaled =
+    onTimeHex !== null ? (view?.onTime?.attainedScaled ?? null) : (view?.late?.attainedScaled ?? null);
+  const misreported =
+    submitted && breakdown !== null && signedScaled !== null && signedScaled !== breakdown.attainedScaled;
+  const slotLabel = slot === "on-time" ? "기한 내" : "지연";
+  const holds = misreported
+    ? `기간 ${periodIndex}이 이 문서를 보유합니다 (${slotLabel}) · 수치 불일치.`
+    : submitted
+      ? `기간 ${periodIndex}이 이 문서를 보유합니다 (${slotLabel}).`
+      : `${kind === "met" ? "달성 제출" : "미달 제출"}을 누르면 이 문서가 전송됩니다.`;
 
   return (
     <section className="supply" aria-label="공급량">
@@ -105,7 +113,7 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
             미달
           </button>
         </div>
-        <p className="supply-holds">{holds}</p>
+        <p className={misreported ? "supply-holds supply-bad" : "supply-holds"}>{holds}</p>
       </div>
 
       {breakdown === null ? (
@@ -148,7 +156,17 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
             attainedScaled={breakdown.attainedScaled}
             target={target}
             steppedUp={view?.steppedUp ?? false}
+            documentOnly={misreported}
           />
+
+          {misreported && signedScaled !== null ? (
+            <p className="supply-warning" role="alert">
+              <b>서명된 수치가 이 문서와 다릅니다.</b> 이 문서의 비중은{" "}
+              {scaledToPercent(breakdown.attainedScaled)}%인데, 체인에 서명된 attained는{" "}
+              {scaledToPercent(signedScaled)}%입니다. 체인은 서명된 수치로 판정합니다. 아래 해시 대조에서
+              확인할 수 있습니다.
+            </p>
+          ) : null}
 
           <p className="supply-custody">
             달성 비중과 commitment 해시는 체인에 올라갑니다. 공급 행과 salt는 체인 밖에 남습니다.
@@ -159,7 +177,16 @@ export function SupplyPanel({ view }: { view: DemoView | null }) {
             <dl className="supply-values">
               <dt>attained</dt>
               <dd>
-                <code>{breakdown.attainedScaled}</code> = {scaledToPercent(breakdown.attainedScaled)}%, 온체인
+                {misreported && signedScaled !== null ? (
+                  <>
+                    <code>{signedScaled}</code> = {scaledToPercent(signedScaled)}%, 온체인{" "}
+                    <b className="supply-bad">서명된 값. 이 문서의 비중이 아닙니다</b>
+                  </>
+                ) : (
+                  <>
+                    <code>{breakdown.attainedScaled}</code> = {scaledToPercent(breakdown.attainedScaled)}%, 온체인
+                  </>
+                )}
               </dd>
               <dt>commitment</dt>
               <dd>
@@ -193,6 +220,7 @@ function Verdict({
   attainedScaled,
   target,
   steppedUp,
+  documentOnly,
 }: {
   nonClean: number;
   total: number;
@@ -200,6 +228,11 @@ function Verdict({
   target: number;
   /** The bond already took its one step-up. The coupon never steps down. */
   steppedUp: boolean;
+  /**
+   * The chain holds a different number for this document, so the crank will
+   * not follow this result. Say what the document alone would give.
+   */
+  documentOnly: boolean;
 }) {
   const percent = scaledToPercent(attainedScaled);
   // Compare the scaled integers, the way the program does, not the rounded labels.
@@ -211,7 +244,11 @@ function Verdict({
         <span className="supply-share">{percent}%</span>
       </p>
       <p className="supply-vs">목표 {target.toFixed(3)}%와 비교</p>
-      <p className="supply-effect">{couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS)}</p>
+      <p className="supply-effect">
+        {documentOnly
+          ? `이 문서대로라면 ${met ? "달성" : "미달"}입니다.`
+          : couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS)}
+      </p>
     </div>
   );
 }

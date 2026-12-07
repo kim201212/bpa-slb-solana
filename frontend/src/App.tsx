@@ -4,6 +4,7 @@ import { BondTimeline } from "./BondTimeline";
 import { FlowStrip, SupplyPanel } from "./DemoGuide";
 import { COUNT_UP_MS } from "./rateMotion";
 import { useCouponMotion } from "./useCouponMotion";
+import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../../services/verifier/src/message";
 import {
   DEMO_WINDOW_SECONDS,
   MINT_AMOUNT,
@@ -12,6 +13,7 @@ import {
   crankPeriod,
   demoConnection,
   errorText,
+  formatKpi,
   loadDemo,
   openNextPeriod,
   startDemo,
@@ -23,7 +25,7 @@ import {
 const PERIOD_OPEN = 0;
 const RAIL_SCALE = 8;
 
-type ActionId = "start" | "met" | "miss" | "crank" | "next";
+type ActionId = "start" | "met" | "miss" | "misreport" | "crank" | "next";
 
 export function App() {
   const [view, setView] = useState<DemoView | null>(null);
@@ -282,6 +284,25 @@ export function App() {
               </button>
             </div>
           )}
+          {view !== null ? (
+            <div className="steps-audit" lang="ko">
+              <button
+                type="button"
+                className="misreport"
+                disabled={busy}
+                aria-busy={pending === "misreport"}
+                aria-describedby="misreport-note"
+                onClick={() => void run("misreport", () => submitReport(demoConnection(), "misreport"))}
+              >
+                잘못된 보고 제출
+              </button>
+              <p id="misreport-note">
+                <b>감사 시연용.</b> 미달 문서({formatKpi(MISS_ATTAINED_SCALED)})를 commit하면서 수치는{" "}
+                {formatKpi(MET_ATTAINED_SCALED)}로 서명해 보냅니다. 체인은
+                서명된 수치를 그대로 받고, 해시 대조에서 <code>수치 불일치</code>로 드러납니다.
+              </p>
+            </div>
+          ) : null}
           {showCrankHint ? (
             <p id="crank-hint" className="hint">
               기한이 지나야 Crank를 누를 수 있습니다.

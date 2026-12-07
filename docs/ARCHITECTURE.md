@@ -14,7 +14,7 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
 | LNG | LNG is not counted as clean (decided 2026-12-04, #86). When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. |
 
-`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **Submit met** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **달성 제출** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
 
 Voyage files with no `schema` key still go through `compute_cii`, which is how the DCS fixtures become the two scaled integers above. `npm run demo` reads the same integers from the bunkering share files. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
@@ -358,7 +358,7 @@ Met preimage. This is `fixtures/bunkering/share-met.json`, the same canonical by
 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574
 ```
 
-`npm run demo` submits this file, and **Submit met** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
+`npm run demo` submits this file, and **달성 제출** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
 
 Miss preimage. `fixtures/bunkering/share-miss-period-1.json` is the same shape with `period_index` 1. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` states the default set, so it is inside the hash. `npm run demo` submits this file for period 1.
 

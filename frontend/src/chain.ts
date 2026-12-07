@@ -32,7 +32,7 @@ import {
   MISS_RATING,
   encodeKpiMessage,
 } from "../../services/verifier/src/message";
-import { demoDataCommitment } from "./periodCommitment";
+import { demoDataCommitment, demoReportParts, type DemoReportKind } from "./periodCommitment";
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
@@ -330,13 +330,15 @@ export async function startDemo(connection: Connection): Promise<string> {
   return bond.toBase58();
 }
 
-export async function submitReport(connection: Connection, kind: "met" | "miss"): Promise<string> {
+export async function submitReport(connection: Connection, kind: DemoReportKind): Promise<string> {
   const program = client(connection);
   const admin = demoAdmin();
   const view = await requireDemo(connection);
-  const attained = kind === "met" ? MET_ATTAINED_SCALED : MISS_ATTAINED_SCALED;
-  const rating = kind === "met" ? MET_RATING : MISS_RATING;
-  const commitment = await demoDataCommitment(kind, view.periodIndex);
+  // A misreport signs the met number over the miss document's commitment.
+  const parts = demoReportParts(kind);
+  const attained = parts.number === "met" ? MET_ATTAINED_SCALED : MISS_ATTAINED_SCALED;
+  const rating = parts.number === "met" ? MET_RATING : MISS_RATING;
+  const commitment = await demoDataCommitment(parts.document, view.periodIndex);
   const bond = new PublicKey(view.bond);
   const verifier = demoVerifier();
   // Replacing a filled on-time slot needs the verifier as the `payer` signer
