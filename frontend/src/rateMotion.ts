@@ -51,7 +51,7 @@ export function stepAnnouncement(step: RateStep): string | null {
   if (step.kind !== "step-up") {
     return null;
   }
-  return `Coupon ${step.to} basis points`;
+  return `쿠폰 ${step.to} bp`;
 }
 
 export interface MotionRow {

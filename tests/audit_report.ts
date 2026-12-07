@@ -92,7 +92,7 @@ describe("auditor: hash and number", () => {
     assert.include(chain, "demoReportParts(kind)");
     const app = fs.readFileSync(path.join(ROOT, "frontend/src/App.tsx"), "utf8");
     assert.include(app, 'submitReport(demoConnection(), "misreport")');
-    for (const label of ["Submit met", "Submit miss", "Crank", "Open next period"]) {
+    for (const label of ["달성 제출", "미달 제출", "Crank", "다음 기간 열기"]) {
       assert.include(app, label);
     }
   });
@@ -101,6 +101,6 @@ describe("auditor: hash and number", () => {
     const panel = fs.readFileSync(path.join(ROOT, "frontend/src/AuditorPanel.tsx"), "utf8");
     assert.include(panel, "auditReport(document, salt");
     assert.notInclude(panel, "auditCommitment(");
-    assert.include(panel, "number mismatch");
+    assert.include(panel, "수치 불일치");
   });
 });

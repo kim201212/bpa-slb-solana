@@ -93,10 +93,10 @@ export function App() {
 
   const clockPastDeadline =
     view !== null && view.clock > view.reportDeadline
-      ? `Clock sysvar ${view.clock} is past report_deadline ${view.reportDeadline}.`
+      ? `Clock sysvar ${view.clock}이 report_deadline ${view.reportDeadline}을 지났습니다.`
       : view === null
-        ? "Clock sysvar is unread."
-        : `Clock sysvar ${view.clock} is still at or before report_deadline ${view.reportDeadline}.`;
+        ? "Clock sysvar를 아직 읽지 못했습니다."
+        : `Clock sysvar ${view.clock}은 report_deadline ${view.reportDeadline} 이전입니다.`;
 
   const remaining = useCountdown(view?.clock ?? null, view?.reportDeadline ?? null);
   const next = nextAction(view);
@@ -104,42 +104,37 @@ export function App() {
   const coupon = useCouponMotion(view?.currentRateBps ?? null);
 
   return (
-    <main className="screen" aria-busy={busy}>
-      <section className="stage" aria-label="Bond summary">
-        <p className="context-strip" lang="ko">
-          부산항 → 북극항로 출발항 · 비청정연료 공급 비중 KPI
-        </p>
+    <main className="screen" lang="ko" aria-busy={busy}>
+      <section className="stage" aria-label="채권 요약">
+        <p className="context-strip">부산항, 북극항로 출발항 · 비청정 연료 비중</p>
         <header className="brand">
-          <p className="wordmark">
-            Busan Port Authority <span lang="ko">부산항만공사</span>
-          </p>
-          <p className="demo-tag">Demo, localnet</p>
+          <p className="wordmark">부산항만공사</p>
+          <p className="demo-tag">데모 · 로컬넷</p>
         </header>
 
         <div className="title">
-          <h1 lang="ko">BPA 친환경 북극항로 연계 SLB</h1>
-          <p className="deck">Sustainability-linked bond, Token-2022 on Solana</p>
-          <p className="clause" lang="ko">
-            비청정 연료 비중이 목표(%) 이하면 500bp를 유지합니다. 목표를 넘거나 기한까지 보고가
-            없으면 525bp로 한 번 오르고, 그 뒤에는 내려가지 않습니다.
+          <h1>BPA 북극항로 연계 지속가능연계채권</h1>
+          <p className="deck">Solana Token-2022</p>
+          <p className="clause">
+            비청정 연료 비중이 목표 이하면 쿠폰은 500 bp를 유지합니다. 목표를 넘거나 기한까지 보고가
+            없으면 525 bp로 한 번 오르고, 이후에는 내려가지 않습니다.
           </p>
         </div>
 
         {view === null ? (
           <>
             <p className="side-note">
-              KPI: non-clean-fuel share of Busan port bunkering supply. Lower is better. An external
-              verifier signs the figure.
+              부산항 벙커링 공급의 비청정 연료 비중입니다. 낮을수록 좋습니다. 외부 검증기관이 수치에
+              서명합니다.
             </p>
-            <ExampleDataNote />
-            <p className="empty-lead">No demo bond on this validator yet.</p>
+            <p className="empty-lead">이 검증기에는 아직 데모 채권이 없습니다.</p>
             <p className="mono-caption">{clockPastDeadline}</p>
           </>
         ) : (
           <>
             <div className={view.ratesDiffer ? "coupon rate-error" : "coupon"}>
               <p className="label" id="coupon-label">
-                Coupon
+                쿠폰
               </p>
               <p className="rate-live" aria-live="polite">
                 {coupon.announcement}
@@ -155,22 +150,21 @@ export function App() {
                 <span className="unit">bp</span>
               </p>
               <p className="note">{rateNote(view)}</p>
-              <p className="fine">Display rate only. No coupon is paid in this demo.</p>
+              <p className="fine">화면용 금리입니다. 이 데모는 쿠폰을 지급하지 않습니다.</p>
               <p className="mono-caption">
                 Bond.current_rate_bps {view.currentRateBps} · mint current_rate {view.mintRate}
                 {view.steppedUp ? " · stepped_up" : ""}
               </p>
               {view.ratesDiffer ? (
                 <p className="error" role="alert">
-                  Bond current_rate_bps and the mint current_rate differ.
+                  Bond.current_rate_bps와 mint current_rate가 다릅니다.
                 </p>
               ) : null}
               <details className="disclosure">
-                <summary>Compounding formula</summary>
+                <summary>복리 산식</summary>
                 <p>
-                  The Token-2022 UI amount compounds continuously and is not a cash payment. It scales the
-                  public balance by exp(rate_bps / 10_000 × seconds / 31_556_736). At 500 bp for one year
-                  that is about ×1.0513.
+                  Token-2022 UI 금액은 연속 복리로 불어나며 현금 지급이 아닙니다. 공개 잔액을 exp(rate_bps
+                  / 10_000 × seconds / 31_556_736)로 확대합니다. 500 bp를 1년 두면 약 ×1.0513입니다.
                 </p>
               </details>
             </div>
@@ -179,13 +173,13 @@ export function App() {
               <div>
                 <ShareRail view={view} />
                 <p className="kpi-caption">
-                  Non-clean-fuel share of Busan port bunkering supply. Lower is better. An external
-                  verifier signs the figure. Period {view.periodIndex} · {view.outcomeLabel}.
+                  부산항 벙커링 공급의 비청정 연료 비중입니다. 낮을수록 좋습니다. 외부 검증기관이 수치에
+                  서명합니다.
                 </p>
+                <p className="period-line">{periodStatus(view)}</p>
               </div>
               <ClockRemaining remaining={remaining} />
             </div>
-            <ExampleDataNote />
             <p className="mono-caption">{clockPastDeadline}</p>
           </>
         )}
@@ -194,53 +188,49 @@ export function App() {
           {view !== null ? (
             <>
               <div className="inner">
-                <p>New token accounts start frozen. Only allowlisted wallets are thawed.</p>
+                <p>새 토큰 계정은 동결로 시작합니다. 허용된 지갑만 해제됩니다.</p>
                 <p className="who">
-                  Allowlisted wallet <WalletBadge wallet={view.investor} />
+                  허용 지갑 <WalletBadge wallet={view.investor} />
                 </p>
                 <p className="who">
-                  Second wallet <WalletBadge wallet={view.outsider} />
+                  두 번째 지갑 <WalletBadge wallet={view.outsider} />
                 </p>
               </div>
               <details className="disclosure">
-                <summary>Wallet accounts</summary>
+                <summary>지갑</summary>
                 <WalletLine
-                  title="Allowlisted wallet"
+                  title="허용 지갑"
                   wallet={view.investor}
                   detail={
                     view.investor.exists && !view.investor.frozen
-                      ? `holds ${view.investor.amount} units`
-                      : "no thawed balance"
+                      ? `${view.investor.amount} 단위 보유`
+                      : "해제된 잔액 없음"
                   }
                 />
                 <WalletLine
-                  title="Second wallet"
+                  title="두 번째 지갑"
                   wallet={view.outsider}
                   detail={
                     view.outsider.exists && view.outsider.frozen && view.outsider.amount === "0"
-                      ? "account stays frozen"
-                      : "expected a frozen zero balance"
+                      ? "계정이 동결된 채로 남습니다"
+                      : "동결된 0 잔액을 기대했습니다"
                   }
                 />
                 <p>
-                  The allowlisted wallet is minted {MINT_AMOUNT} units. The second wallet is never
-                  allowlisted, so its token account stays frozen.
+                  허용 지갑에 {MINT_AMOUNT} 단위를 발행합니다. 두 번째 지갑은 허용 목록에 없으므로 토큰
+                  계정이 동결된 채로 남습니다.
                 </p>
               </details>
             </>
           ) : null}
           <p className="disclaimer">
-            Local demonstration only. This screen is not a legal verification. The demo signer is not a
-            legal verification.
+            로컬 시연입니다. 이 화면은 법적 검증이 아니며, 데모 서명자도 법적 검증기관이 아닙니다.
           </p>
         </footer>
       </section>
 
-      <section className="desk" aria-label="Demo controls and records">
-        <FlowStrip view={view} />
-
-        <div>
-          <h2>Demo steps</h2>
+      <section className="desk" aria-label="데모 조작과 기록">
+        <FlowStrip view={view}>
           {view === null ? (
             <div className="steps steps-start">
               <button
@@ -250,7 +240,7 @@ export function App() {
                 aria-busy={pending === "start"}
                 onClick={() => void run("start", () => startDemo(demoConnection()))}
               >
-                Start local demo
+                로컬 데모 시작
               </button>
             </div>
           ) : (
@@ -262,7 +252,7 @@ export function App() {
                 aria-busy={pending === "met"}
                 onClick={() => void run("met", () => submitReport(demoConnection(), "met"))}
               >
-                Submit met
+                달성 제출
               </button>
               <button
                 type="button"
@@ -271,7 +261,7 @@ export function App() {
                 aria-busy={pending === "miss"}
                 onClick={() => void run("miss", () => submitReport(demoConnection(), "miss"))}
               >
-                Submit miss
+                미달 제출
               </button>
               <button
                 type="button"
@@ -290,7 +280,7 @@ export function App() {
                 aria-busy={pending === "next"}
                 onClick={() => void run("next", () => openNextPeriod(demoConnection()))}
               >
-                Open next period
+                다음 기간 열기
               </button>
             </div>
           )}
@@ -307,15 +297,15 @@ export function App() {
                 잘못된 보고 제출
               </button>
               <p id="misreport-note">
-                <b>감사 시연용.</b> Miss 문서({formatKpi(MISS_ATTAINED_SCALED)})를 commit하면서 숫자는{" "}
+                <b>감사 시연용.</b> 미달 문서({formatKpi(MISS_ATTAINED_SCALED)})를 commit하면서 수치는{" "}
                 {formatKpi(MET_ATTAINED_SCALED)}로 서명해 보냅니다. 체인은
-                서명된 숫자를 그대로 받고, 해시 대조에서 <code>number mismatch</code>로 드러납니다.
+                서명된 수치를 그대로 받고, 해시 대조에서 <code>수치 불일치</code>로 드러납니다.
               </p>
             </div>
           ) : null}
           {showCrankHint ? (
             <p id="crank-hint" className="hint">
-              Crank stays off until the deadline passes.
+              기한이 지나야 Crank를 누를 수 있습니다.
             </p>
           ) : null}
           {actionError !== null ? (
@@ -323,7 +313,7 @@ export function App() {
               {actionError}
             </p>
           ) : null}
-        </div>
+        </FlowStrip>
 
         {rpcError !== null ? (
           <p className="error" role="alert">
@@ -335,20 +325,19 @@ export function App() {
           <div>
             <div className="facts facts-compact">
               <p>
-                <span>Deadline</span> {formatUnix(view.reportDeadline)} (unix {view.reportDeadline})
+                <span>기한</span> {formatUnix(view.reportDeadline)} (unix {view.reportDeadline})
               </p>
               <p>
-                <span>Supply ID</span> {view.vesselImo}
+                <span>공급 ID</span> {view.vesselImo}
               </p>
               <p>
-                <span>Bond</span> <code title={view.bond}>{shortenKey(view.bond)}</code>
+                <span>채권</span> <code title={view.bond}>{shortenKey(view.bond)}</code>
               </p>
             </div>
             <details className="disclosure">
-              <summary>Supply ID field</summary>
+              <summary>공급 ID 필드</summary>
               <p className="hint">
-                Supply ID is the account field <code>vessel_imo</code>, a numeric ID. Target and attained
-                are percent.
+                공급 ID는 계정 필드 <code>vessel_imo</code>이며 숫자 ID입니다. 목표와 달성은 퍼센트입니다.
               </p>
             </details>
           </div>
@@ -367,14 +356,14 @@ export function App() {
         <BondTimeline />
 
         {view !== null ? (
-          <section className="reports" aria-label="Reports">
-            <h2>Reports</h2>
+          <section className="reports" aria-label="보고">
+            <h2>보고</h2>
             <p className="report-line">
               <span data-report="on-time">
-                <span className="k">On-time</span> {view.onTime === null ? "None" : <ReportText slot={view.onTime} />}
+                <span className="k">기한 내</span> {view.onTime === null ? "없음" : <ReportText slot={view.onTime} />}
               </span>
               <span data-report="late">
-                <span className="k">Late</span> {view.late === null ? "None" : <ReportText slot={view.late} />}
+                <span className="k">지연</span> {view.late === null ? "없음" : <ReportText slot={view.late} />}
               </span>
             </p>
           </section>
@@ -382,27 +371,16 @@ export function App() {
 
         {lastSignature !== null ? (
           <p className="hint">
-            Last signature <code>{lastSignature}</code>
+            마지막 서명 <code>{lastSignature}</code>
           </p>
         ) : null}
 
         <p className="footer-note">
-          Polls <code>{RPC_URL}</code> every 2 seconds. Each new period stores a report deadline about{" "}
-          {DEMO_WINDOW_SECONDS} seconds ahead. Crank stays off until the Clock sysvar is past that
-          deadline.
+          <code>{RPC_URL}</code>을 2초마다 조회합니다. 새 기간의 보고 기한은 약 {DEMO_WINDOW_SECONDS}초
+          뒤입니다. Clock sysvar가 그 기한을 지나야 Crank를 누를 수 있습니다.
         </p>
       </section>
     </main>
-  );
-}
-
-function ExampleDataNote() {
-  return (
-    <p className="example-note">
-      <span lang="ko">공급량 수치는 데모용 예시 데이터이며 부산항만공사 통계가 아닙니다.</span>
-      {" · "}
-      Supply figures are example data for this demo, not a BPA statistic.
-    </p>
   );
 }
 
@@ -416,8 +394,8 @@ function ShareRail({ view }: { view: DemoView }) {
   const over = attained !== null && attained > target;
   const aria =
     attained === null
-      ? `Target ${view.targetLabel}. No report yet.`
-      : `Target ${view.targetLabel}. Attained ${attainedLabel}${over ? ", above target" : ""}.`;
+      ? `목표 ${view.targetLabel}. 보고 없음.`
+      : `목표 ${view.targetLabel}. 달성 ${attainedLabel}${over ? ", 목표 초과" : ""}.`;
   return (
     <div className="rail" role="img" aria-label={aria}>
       <div className="line" />
@@ -430,16 +408,16 @@ function ShareRail({ view }: { view: DemoView }) {
       ) : null}
       <div className="tag tag-target" style={{ left: targetLeft }}>
         <b>{view.targetLabel}</b>
-        Target
+        목표
       </div>
       {attained === null ? (
         <div className="tag tag-empty">
-          <span>No report yet</span>
+          <span>보고 없음</span>
         </div>
       ) : (
         <div className={over ? "tag tag-att tag-att-over" : "tag tag-att"} style={{ left: attainedLeft }}>
           <b>{attainedLabel}</b>
-          Attained
+          달성
         </div>
       )}
     </div>
@@ -453,15 +431,15 @@ function ClockRemaining({ remaining }: { remaining: number | null }) {
   if (remaining < 0) {
     return (
       <div className="clock" role="status">
-        <p className="k">Report deadline</p>
-        <p className="v v-passed">Deadline passed</p>
+        <p className="k">보고 기한</p>
+        <p className="v v-passed">기한 경과</p>
       </div>
     );
   }
   const fraction = Math.max(0, Math.min(1, remaining / DEMO_WINDOW_SECONDS));
   return (
     <div className="clock" role="status">
-      <p className="k">Time left</p>
+      <p className="k">남은 시간</p>
       <p className="v">{formatRemaining(remaining)}</p>
       <div className="bar" aria-hidden="true">
         <i style={{ transform: `scaleX(${fraction})` }} />
@@ -477,7 +455,7 @@ function ReportText({
 }) {
   return (
     <>
-      {slot.attainedLabel}, external verifier <code title={slot.verifier}>{shortenKey(slot.verifier)}</code>,{" "}
+      {slot.attainedLabel}, 외부 검증기관 <code title={slot.verifier}>{shortenKey(slot.verifier)}</code>,{" "}
       {formatUnix(slot.submittedAt)}
     </>
   );
@@ -485,7 +463,7 @@ function ReportText({
 
 function WalletBadge({ wallet }: { wallet: WalletBeat }) {
   const allowed = wallet.exists && !wallet.frozen;
-  const status = !wallet.exists ? "missing" : wallet.frozen ? "frozen" : "thawed";
+  const status = !wallet.exists ? "없음" : wallet.frozen ? "동결" : "해제";
   return <span className={allowed ? "badge badge-ok" : "badge badge-frozen"}>{status}</span>;
 }
 
@@ -502,21 +480,41 @@ function WalletLine({
     <p>
       <strong>{title}.</strong> <code>{wallet.pubkey}</code>
       {wallet.exists
-        ? ` · balance ${wallet.amount} · ${wallet.frozen ? "frozen" : "thawed"}`
-        : " · token account missing"}
+        ? ` · 잔액 ${wallet.amount} · ${wallet.frozen ? "동결" : "해제"}`
+        : " · 토큰 계정 없음"}
       . {detail}.
     </p>
   );
 }
 
+function periodStatus(view: DemoView): string {
+  const when = view.onTime !== null ? "기한 내" : view.late !== null ? "지연" : "보고 없음";
+  return `기간 ${view.periodIndex} · ${outcomeKo(view.outcomeLabel)} · ${when}`;
+}
+
+function outcomeKo(label: string): string {
+  switch (label) {
+    case "Open":
+      return "진행";
+    case "Met":
+      return "달성";
+    case "MissedAbsent":
+      return "미제출";
+    case "MissedAboveTarget":
+      return "미달";
+    default:
+      return label;
+  }
+}
+
 function rateNote(view: DemoView): string {
   if (!view.steppedUp) {
-    return "Base rate, held while the target is met.";
+    return "기본 금리입니다. 목표를 달성하는 동안 유지됩니다.";
   }
   if (view.outcomeLabel === "MissedAboveTarget") {
-    return "Stepped up from 500 bp after a missed target. It does not step down.";
+    return "목표 미달 뒤 500 bp에서 올랐습니다. 다시 내려가지 않습니다.";
   }
-  return "Stepped up from 500 bp. It does not step down.";
+  return "500 bp에서 올랐습니다. 다시 내려가지 않습니다.";
 }
 
 function nextAction(view: DemoView | null): ActionId | null {

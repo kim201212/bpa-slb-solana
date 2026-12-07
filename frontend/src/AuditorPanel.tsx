@@ -68,7 +68,7 @@ export function AuditorPanel({
     try {
       document = JSON.parse(kpiText) as unknown;
     } catch {
-      setVerdict({ kind: "error", message: "KPI JSON is not valid JSON" });
+      setVerdict({ kind: "error", message: "KPI JSON이 올바른 JSON이 아닙니다." });
       return;
     }
     let salt: Buffer;
@@ -92,39 +92,34 @@ export function AuditorPanel({
   }
 
   return (
-    <section className="panel auditor" id="auditor-check" aria-label="Auditor check">
-      <h2>
-        <span lang="ko">해시 대조</span> <span className="en">Auditor check</span>
-      </h2>
-      <div className={onChainHex === null ? "auditor-target" : "auditor-target auditor-target-on"} lang="ko">
+    <section className="panel auditor" id="auditor-check" aria-label="해시 대조">
+      <h2>해시 대조</h2>
+      <p className="auditor-target">
         {onChainHex === null || slot === null ? (
-          <>
-            <b>비교 대상 없음</b> 이 기간에는 아직 온체인 보고가 없습니다. 보고를 제출하면 그 commitment와
-            대조합니다.
-          </>
+          "아직 체인에 비교할 보고가 없습니다. 보고를 제출하면 그 commitment와 대조합니다."
         ) : (
           <>
-            <b>비교 대상</b> Period {periodIndex ?? 0}의 {slot} commitment{" "}
+            기간 {periodIndex ?? 0} {slot === "on-time" ? "기한 내" : "지연"} commitment{" "}
             <code title={onChainHex}>
               {onChainHex.slice(0, 8)}…{onChainHex.slice(-4)}
             </code>
+            와 대조합니다.
           </>
         )}
-      </div>
-      <p>Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.</p>
-      <p>
-        Raw KPI JSON and the salt stay off-chain. This check recomputes the salted SHA-256 with
-        the external verifier commitment code and compares it to the KpiReport commitment on this
-        period.
-        The on-time slot is used when it is filled. Otherwise the late slot is used.
       </p>
-      <ol className="auditor-how" lang="ko">
-        <li>공개된 문서(JSON)와 salt를 아래에 넣습니다.</li>
+      <p>고정된 데모 문서입니다. 원본은 체인 밖에 있고, 해시와 서명만 체인에 있습니다.</p>
+      <p>
+        KPI JSON과 salt는 체인 밖에 있습니다. 이 확인은 외부 검증기관과 같은 코드로 소금 친 SHA-256을
+        다시 계산해, 이 기간의 KpiReport commitment와 비교합니다. 기한 내 슬롯이 채워져 있으면 그것을
+        쓰고, 아니면 지연 슬롯을 씁니다.
+      </p>
+      <ol className="auditor-how">
+        <li>공개된 문서와 salt를 아래에 넣습니다.</li>
         <li>
-          <b>Check commitment</b>를 누르면 SHA-256(문서 + salt)를 다시 계산합니다.
+          <b>해시 확인</b>을 누르면 문서와 salt의 SHA-256을 다시 계산합니다.
         </li>
-        <li>체인의 commitment와 같으면 match, 한 글자라도 다르면 mismatch입니다.</li>
-        <li>해시가 같으면 문서에서 비중을 다시 계산해, 서명된 숫자와도 비교합니다.</li>
+        <li>같으면 일치, 다르면 불일치입니다.</li>
+        <li>해시가 같으면 문서에서 비중을 다시 계산해 서명된 수치와 비교합니다.</li>
       </ol>
       <label htmlFor="auditor-kpi">
         KPI JSON
@@ -152,7 +147,7 @@ export function AuditorPanel({
             setVerdict(null);
           }}
         >
-          Matching fixture
+          일치 문서
         </button>
         <button
           type="button"
@@ -161,10 +156,10 @@ export function AuditorPanel({
             setVerdict(null);
           }}
         >
-          Tampered fixture
+          변조 문서
         </button>
         <button type="button" className="auditor-primary" onClick={check}>
-          Check commitment
+          해시 확인
         </button>
       </div>
       {verdict === null ? null : <VerdictLine verdict={verdict} />}
@@ -183,7 +178,7 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
   if (verdict.kind === "absent") {
     return (
       <p>
-        This period has no KpiReport commitment to compare. Recomputed{" "}
+        이 기간에는 비교할 KpiReport commitment가 없습니다. 다시 계산한 값{" "}
         <code>{verdict.recomputed}</code>.
       </p>
     );
@@ -191,21 +186,21 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
   return (
     <div className={`auditor-verdict auditor-verdict-${verdict.kind}`}>
       <p className={verdict.kind} role={verdict.kind === "match" ? "status" : "alert"}>
-        {verdict.kind === "number-mismatch" ? "number mismatch" : verdict.kind}
+        {verdict.kind === "number-mismatch" ? "수치 불일치" : verdict.kind === "match" ? "일치" : "불일치"}
       </p>
-      <div className="auditor-explain" lang="ko">
+      <p className="auditor-explain">
         {verdict.kind === "match"
-          ? "공개된 문서의 해시가 체인의 기록과 같습니다. 문서는 제출된 뒤 바뀌지 않았습니다."
+          ? "공개된 문서의 해시가 체인의 기록과 같습니다. 제출된 뒤 바뀌지 않았습니다."
           : verdict.kind === "mismatch"
-            ? "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 당시와 다릅니다."
-            : "문서는 제출된 것과 같습니다. 그런데 서명된 숫자가 이 문서에서 나온 값이 아닙니다."}
-      </div>
+            ? "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 때와 다릅니다."
+            : "문서는 제출된 것과 같습니다. 서명된 수치가 이 문서의 비중이 아닙니다."}
+      </p>
       <NumberLine verdict={verdict} />
       <p>
-        {verdict.slot} on-chain <code>{verdict.onChain}</code>
+        {verdict.slot === "on-time" ? "기한 내" : "지연"} 체인 <code>{verdict.onChain}</code>
       </p>
       <p>
-        recomputed <code>{verdict.recomputed}</code>
+        재계산 <code>{verdict.recomputed}</code>
       </p>
     </div>
   );
@@ -223,18 +218,17 @@ function NumberLine({
   const attained = `${scaledToPercent(verdict.attainedScaled)}%`;
   if (!verdict.numberChecked || verdict.computedScaled === null) {
     return (
-      <div className="auditor-number" lang="ko">
-        숫자 대조: 이 문서는 이 화면에서 비중을 다시 계산할 수 없어 해시만 확인했습니다. 체인의
-        attained는 {attained}입니다.
-      </div>
+      <p className="auditor-number">
+        이 문서는 여기서 비중을 다시 계산할 수 없어 해시만 확인했습니다. 체인의 attained는 {attained}입니다.
+      </p>
     );
   }
   const computed = `${scaledToPercent(verdict.computedScaled)}%`;
+  const relation = verdict.kind === "match" ? "=" : "≠";
   return (
-    <div className="auditor-number" lang="ko">
-      숫자 대조: 문서에서 계산한 비중 <b>{computed}</b> {verdict.kind === "match" ? "=" : "≠"} 체인의
-      attained <b>{attained}</b>
-    </div>
+    <p className="auditor-number">
+      문서에서 계산한 비중 <b>{computed}</b> {relation} 체인의 attained <b>{attained}</b>.
+    </p>
   );
 }
 

@@ -66,6 +66,7 @@ body {
   font-size: var(--text-md);
   font-weight: 400;
   line-height: 1.55;
+  word-break: keep-all;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "tnum" 1;
 }
@@ -107,6 +108,7 @@ code {
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 400;
+  word-break: break-all;
 }
 
 ::selection {
@@ -483,9 +485,11 @@ code {
   font-synthesis: none;
 }
 
-.clock .v-passed {
-  font-size: 28px;
-  line-height: 1.15;
+.clock .v.v-passed {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
   text-wrap: balance;
 }
 
@@ -509,6 +513,13 @@ code {
   margin-top: var(--space-s);
   color: var(--color-on-navy-2);
   font-size: var(--text-sm);
+}
+
+.period-line {
+  margin-top: 6px;
+  color: var(--color-on-navy-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .example-note {

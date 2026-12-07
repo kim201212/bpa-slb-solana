@@ -172,7 +172,7 @@ async function lastSignature(send) {
   const signature = await evaluate(
     send,
     `(() => {
-      const line = [...document.querySelectorAll("p")].find((node) => node.textContent.startsWith("Last signature"));
+      const line = [...document.querySelectorAll("p")].find((node) => node.textContent.startsWith("마지막 서명"));
       const code = line?.querySelector("code");
       return code ? code.textContent.trim() : "";
     })()`,
@@ -263,18 +263,18 @@ try {
   const send = cdp(ws);
   await send("Runtime.enable");
   await send("Page.enable");
-  await waitFor(send, "start button", `Boolean([...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "Start local demo"))`, 20_000);
+  await waitFor(send, "start button", `Boolean([...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "로컬 데모 시작"))`, 20_000);
 
-  await clickButton(send, "Start local demo");
+  await clickButton(send, "로컬 데모 시작");
   await waitFor(
     send,
     "demo bond",
-    `document.body.textContent.includes("balance 1000") && document.body.textContent.includes("thawed") && document.body.textContent.includes("balance 0") && document.body.textContent.includes("frozen") && document.body.textContent.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
+    `document.body.textContent.includes("잔액 1000") && document.body.textContent.includes("해제") && document.body.textContent.includes("잔액 0") && document.body.textContent.includes("동결") && document.body.textContent.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
     60_000,
   );
   console.log("start: rate 500, allowlisted 1000 thawed, second wallet frozen at 0");
 
-  await clickButton(send, "Submit met");
+  await clickButton(send, "달성 제출");
   await waitFor(
     send,
     "on-time met report",
@@ -286,23 +286,23 @@ try {
   );
   console.log("submit met: on-time 3.114%");
   await assertSignedCommitment(send, 0, "fixtures/auditor/matching.json");
-  await clickButton(send, "Check commitment");
+  await clickButton(send, "해시 확인");
   await waitFor(
     send,
     "auditor match",
-    `document.querySelector("p.match")?.textContent.trim() === "match"`,
+    `document.querySelector("p.match")?.textContent.trim() === "일치"`,
     10_000,
   );
   console.log("auditor: matching fixture matches the on-time commitment");
-  await clickButton(send, "Tampered fixture");
-  await clickButton(send, "Check commitment");
+  await clickButton(send, "변조 문서");
+  await clickButton(send, "해시 확인");
   const mismatchStarted = Date.now();
   let mismatchText = "";
   while (Date.now() - mismatchStarted < 10_000) {
     mismatchText = await bodyText(send);
     const mismatch = await evaluate(
       send,
-      `document.querySelector("p.mismatch")?.textContent.trim() === "mismatch"`,
+      `document.querySelector("p.mismatch")?.textContent.trim() === "불일치"`,
     );
     if (mismatch && mismatchText.includes("678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec")) {
       break;
@@ -313,12 +313,12 @@ try {
     throw new Error(`auditor mismatch did not show the tampered hash\n${mismatchText}`);
   }
   console.log("auditor: tampered fixture mismatches");
-  await clickButton(send, "Matching fixture");
-  await clickButton(send, "Check commitment");
+  await clickButton(send, "일치 문서");
+  await clickButton(send, "해시 확인");
   await waitFor(
     send,
     "auditor match restored",
-    `document.querySelector("p.match")?.textContent.trim() === "match"`,
+    `document.querySelector("p.match")?.textContent.trim() === "일치"`,
     10_000,
   );
   await shot(send, "submit_met");
@@ -338,18 +338,18 @@ try {
     "met crank at 500",
     `(() => {
       const text = document.body.innerText;
-      return text.includes("0 · Met") && text.includes("Bond.current_rate_bps 500 · mint current_rate 500") && !text.includes("stepped_up");
+      return text.includes("0 · 달성") && text.includes("Bond.current_rate_bps 500 · mint current_rate 500") && !text.includes("stepped_up");
     })()`,
     30_000,
   );
   console.log("met crank: both rates stay 500");
   await shot(send, "met_crank_500");
 
-  await clickButton(send, "Open next period");
-  await waitFor(send, "period 1", `document.body.innerText.includes("1 · Open")`, 30_000);
+  await clickButton(send, "다음 기간 열기");
+  await waitFor(send, "period 1", `document.body.innerText.includes("1 · 진행")`, 30_000);
   console.log("opened period 1");
 
-  await clickButton(send, "Submit miss");
+  await clickButton(send, "미달 제출");
   await waitFor(
     send,
     "on-time miss report",
@@ -377,7 +377,7 @@ try {
     "miss crank at 525",
     `(() => {
       const text = document.body.textContent;
-      return text.includes("1 · MissedAboveTarget") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up") && text.includes("balance 1000") && text.includes("thawed") && text.includes("balance 0") && text.includes("frozen");
+      return text.includes("1 · 미달") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up") && text.includes("잔액 1000") && text.includes("해제") && text.includes("잔액 0") && text.includes("동결");
     })()`,
     30_000,
   );

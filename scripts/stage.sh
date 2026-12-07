@@ -195,7 +195,7 @@ if [ "$open_browser" = 1 ]; then
 fi
 
 say "ready: ${WEB_URL}"
-say "press Start local demo on the page. The first report deadline is 40 seconds after that click."
+say "press 로컬 데모 시작 on the page. The first report deadline is 40 seconds after that click."
 say "Ctrl-C here stops the validator and the page."
 
 # Stay up until either process exits or the user stops us.
