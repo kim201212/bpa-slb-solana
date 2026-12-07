@@ -7,8 +7,12 @@ import {
 } from "@anchor-lang/core";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
+  MINT_SIZE,
   TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountInstruction,
+  createInitializeMint2Instruction,
+  createMintToInstruction,
   getAccount,
   getAssociatedTokenAddressSync,
   getInterestBearingMintConfigState,
@@ -64,6 +68,13 @@ export const STEP_UP_BPS = 25;
 export const MINT_AMOUNT = 1_000;
 /** Short enough that both paths run in one sitting. The page reads the stored deadline. */
 export const DEMO_WINDOW_SECONDS = 40;
+/** Payment-token base units repaid per bond unit. The demo payment mint has 0 decimals. */
+export const FACE_VALUE = 1_000_000;
+/** Two demo periods and a little room. The page reads the stored maturity. */
+export const DEMO_MATURITY_SECONDS = 2 * DEMO_WINDOW_SECONDS + 10;
+/** Cash the issuer starts with: several coupons and the principal. */
+const ISSUER_CASH = 2_000_000_000n;
+const BPS_DENOMINATOR = 10_000;
 
 const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
 const OUTCOME_OPEN = 0;
@@ -90,6 +101,41 @@ export interface WalletBeat {
   frozen: boolean;
 }
 
+/** One period's coupon, once `fund_coupon` created its pool. */
+export interface CouponBeat {
+  periodIndex: number;
+  rateBps: number;
+  perUnit: number;
+  funded: number;
+  paid: number;
+  /** The demo investor's receipt exists. */
+  investorPaid: boolean;
+}
+
+/** The cash leg: payment token, face value, maturity, and what was paid. */
+export interface SettlementView {
+  paymentMint: string;
+  faceValue: number;
+  maturity: number;
+  matured: boolean;
+  /** The demo investor's payment-token balance. */
+  investorCash: number;
+  vaultCash: number;
+  principalFunded: number;
+  principalPaid: number;
+  coupons: CouponBeat[];
+  /** Lowest cranked period whose coupon has not reached the investor. */
+  couponDue: number | null;
+  /** What `couponDue` will pay the investor, at that period's rate. */
+  couponDueAmount: number | null;
+  /** The current period's coupon reached the investor. */
+  currentCouponPaid: boolean;
+  /** Matured, every cranked coupon paid, current period closed, units still held. */
+  redeemable: boolean;
+  /** The investor's units were burned for the principal. */
+  redeemed: boolean;
+}
+
 export interface DemoView {
   bond: string;
   mint: string;
@@ -109,10 +155,13 @@ export interface DemoView {
   late: ReportSlot | null;
   investor: WalletBeat;
   outsider: WalletBeat;
+  /** `null` on a bond that has no settlement account. */
+  settlement: SettlementView | null;
 }
 
 interface Builder {
   accounts(accounts: Record<string, PublicKey>): Builder;
+  signers(signers: Keypair[]): Builder;
   rpc(): Promise<string>;
   instruction(): Promise<TransactionInstruction>;
 }
@@ -130,6 +179,23 @@ interface PeriodAccount {
   reportDeadline: BN;
   targetScaled: BN;
   outcome: number;
+  rateAfterBps: number;
+}
+
+interface SettlementAccount {
+  paymentMint: PublicKey;
+  vault: PublicKey;
+  faceValue: BN;
+  maturityTs: BN;
+  principalFunded: BN;
+  principalPaid: BN;
+}
+
+interface CouponPoolAccount {
+  rateBps: number;
+  perUnit: BN;
+  funded: BN;
+  paid: BN;
 }
 
 interface KpiAccount {
@@ -181,6 +247,11 @@ interface SlbMethods {
     reportDeadline: BN,
     targetScaled: BN,
   ): Builder;
+  initSettlement(bondId: BN, faceValue: BN, maturityTs: BN): Builder;
+  fundCoupon(bondId: BN, periodIndex: BN): Builder;
+  distributeCoupon(bondId: BN, periodIndex: BN): Builder;
+  fundPrincipal(bondId: BN): Builder;
+  redeemPrincipal(bondId: BN): Builder;
 }
 
 interface SlbProgram {
@@ -190,6 +261,8 @@ interface SlbProgram {
     bond: { fetch: (address: PublicKey) => Promise<BondAccount> };
     period: { fetch: (address: PublicKey) => Promise<PeriodAccount> };
     kpiReport: { fetch: (address: PublicKey) => Promise<KpiAccount> };
+    settlement: { fetch: (address: PublicKey) => Promise<SettlementAccount> };
+    couponPool: { fetch: (address: PublicKey) => Promise<CouponPoolAccount> };
   };
 }
 
@@ -218,6 +291,16 @@ export function formatScaled(scaled: number): string {
 /** Non-clean-fuel share of bunkering supply. Scale stays 10^6. */
 export function formatKpi(scaled: number): string {
   return `${formatScaled(scaled)}%`;
+}
+
+/** Demo payment token, shown as won. It is a mint the demo creates. */
+export function formatCash(amount: number): string {
+  return `${amount.toLocaleString("ko-KR")}원`;
+}
+
+/** `face_value * rate_bps / 10_000`, rounded down, as the program computes it. */
+export function couponPerUnit(faceValue: number, rateBps: number): number {
+  return Math.floor((faceValue * rateBps) / BPS_DENOMINATOR);
 }
 
 export function crankAllowed(clock: number, reportDeadline: number, outcome: number): boolean {
@@ -252,6 +335,15 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
   const target = periodAccount.targetScaled.toNumber();
   const deadline = periodAccount.reportDeadline.toNumber();
   const outcome = periodAccount.outcome;
+  const investorWallet = await readWallet(connection, bondAccount.mint, investor);
+  const settlement = await readSettlement(connection, program, bond, {
+    periodIndex,
+    outcome,
+    rateAfterBps: periodAccount.rateAfterBps,
+    clock,
+    investor,
+    investorUnits: Number(investorWallet.amount),
+  });
   return {
     bond: bond.toBase58(),
     mint: bondAccount.mint.toBase58(),
@@ -269,8 +361,9 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     crankEnabled: crankAllowed(clock, deadline, outcome),
     onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
     late: kpi?.latePresent ? slotFrom(kpi, "late") : null,
-    investor: await readWallet(connection, bondAccount.mint, investor),
+    investor: investorWallet,
     outsider: await readWallet(connection, bondAccount.mint, outsider),
+    settlement,
   };
 }
 
@@ -350,6 +443,48 @@ export async function startDemo(connection: Connection): Promise<string> {
     ASSOCIATED_TOKEN_PROGRAM_ID,
   );
   await send(connection, admin, [createOutsider]);
+
+  // The cash leg. The payment mint is made here: a stand-in for a KRW stablecoin.
+  await airdrop(connection, investor);
+  const paymentMint = Keypair.generate();
+  const issuerCash = cashAccount(paymentMint.publicKey, admin.publicKey);
+  await send(
+    connection,
+    admin,
+    [
+      SystemProgram.createAccount({
+        fromPubkey: admin.publicKey,
+        newAccountPubkey: paymentMint.publicKey,
+        lamports: await connection.getMinimumBalanceForRentExemption(MINT_SIZE),
+        space: MINT_SIZE,
+        programId: TOKEN_PROGRAM_ID,
+      }),
+      createInitializeMint2Instruction(paymentMint.publicKey, 0, admin.publicKey, null, TOKEN_PROGRAM_ID),
+      createAssociatedTokenAccountInstruction(
+        admin.publicKey,
+        issuerCash,
+        admin.publicKey,
+        paymentMint.publicKey,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      ),
+      createMintToInstruction(paymentMint.publicKey, issuerCash, admin.publicKey, ISSUER_CASH, [], TOKEN_PROGRAM_ID),
+    ],
+    [paymentMint],
+  );
+  await program.methods
+    .initSettlement(new BN(BOND_ID), new BN(FACE_VALUE), new BN(clock + DEMO_MATURITY_SECONDS))
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      settlement: settlementPda(program.programId, bond),
+      paymentMint: paymentMint.publicKey,
+      vault: cashAccount(paymentMint.publicKey, bond),
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
   return bond.toBase58();
 }
 
@@ -469,6 +604,129 @@ export async function openNextPeriod(connection: Connection): Promise<string> {
     .rpc();
 }
 
+/**
+ * Pay the lowest unpaid cranked period: the admin funds its coupon at the rate
+ * that crank wrote (when no pool exists yet), then the payment goes to the
+ * investor. One transaction. The investor does not sign.
+ */
+export async function payCoupon(connection: Connection): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const view = await requireDemo(connection);
+  const settlement = requireSettlement(view);
+  const index = settlement.couponDue;
+  if (index === null) {
+    throw new Error("no cranked period is waiting for a coupon");
+  }
+  const bond = new PublicKey(view.bond);
+  const bondMint = new PublicKey(view.mint);
+  const paymentMint = new PublicKey(settlement.paymentMint);
+  const investor = demoInvestor().publicKey;
+  const pool = couponPda(program.programId, bond, index);
+  const vault = cashAccount(paymentMint, bond);
+  const instructions: TransactionInstruction[] = [];
+  if (!settlement.coupons.some((coupon) => coupon.periodIndex === index)) {
+    instructions.push(
+      await program.methods
+        .fundCoupon(new BN(BOND_ID), new BN(index))
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          settlement: settlementPda(program.programId, bond),
+          period: periodPda(program.programId, bond, index),
+          couponPool: pool,
+          bondMint,
+          paymentMint,
+          adminPayment: cashAccount(paymentMint, admin.publicKey),
+          vault,
+          paymentTokenProgram: TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .instruction(),
+    );
+  }
+  instructions.push(
+    await program.methods
+      .distributeCoupon(new BN(BOND_ID), new BN(index))
+      .accounts({
+        payer: admin.publicKey,
+        bond,
+        settlement: settlementPda(program.programId, bond),
+        couponPool: pool,
+        investor,
+        investorBondToken: tokenAccount(bondMint, investor),
+        receipt: receiptPda(program.programId, bond, index, investor),
+        paymentMint,
+        investorPayment: cashAccount(paymentMint, investor),
+        vault,
+        paymentTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+  );
+  return send(connection, admin, instructions);
+}
+
+/**
+ * At maturity: the admin funds the principal (when the vault is short), and
+ * the investor burns every unit for its face value. One transaction, signed
+ * by both demo keys.
+ */
+export async function redeemPrincipal(connection: Connection): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const investor = demoInvestor();
+  const view = await requireDemo(connection);
+  const settlement = requireSettlement(view);
+  if (!settlement.matured) {
+    throw new Error(`redeem refused: clock ${view.clock} is before maturity ${settlement.maturity}`);
+  }
+  const bond = new PublicKey(view.bond);
+  const bondMint = new PublicKey(view.mint);
+  const paymentMint = new PublicKey(settlement.paymentMint);
+  const vault = cashAccount(paymentMint, bond);
+  const owed = settlement.faceValue * Number(view.investor.amount);
+  const instructions: TransactionInstruction[] = [];
+  if (settlement.principalFunded - settlement.principalPaid < owed) {
+    instructions.push(
+      await program.methods
+        .fundPrincipal(new BN(BOND_ID))
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          settlement: settlementPda(program.programId, bond),
+          bondMint,
+          paymentMint,
+          adminPayment: cashAccount(paymentMint, admin.publicKey),
+          vault,
+          paymentTokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .instruction(),
+    );
+  }
+  instructions.push(
+    await program.methods
+      .redeemPrincipal(new BN(BOND_ID))
+      .accounts({
+        investor: investor.publicKey,
+        bond,
+        settlement: settlementPda(program.programId, bond),
+        bondMint,
+        investorBondToken: tokenAccount(bondMint, investor.publicKey),
+        paymentMint,
+        investorPayment: cashAccount(paymentMint, investor.publicKey),
+        vault,
+        bondTokenProgram: TOKEN_2022_PROGRAM_ID,
+        paymentTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction(),
+  );
+  return send(connection, admin, instructions, [investor]);
+}
+
 export function errorText(err: unknown): string {
   if (err instanceof Error) {
     const logs = (err as Error & { logs?: string[] }).logs ?? [];
@@ -510,6 +768,101 @@ async function requireDemo(connection: Connection): Promise<DemoView> {
     throw new Error("demo bond is not on this validator yet");
   }
   return view;
+}
+
+function requireSettlement(view: DemoView): SettlementView {
+  if (view.settlement === null) {
+    throw new Error("this bond has no settlement account");
+  }
+  return view.settlement;
+}
+
+interface SettlementContext {
+  periodIndex: number;
+  outcome: number;
+  rateAfterBps: number;
+  clock: number;
+  investor: PublicKey;
+  investorUnits: number;
+}
+
+async function readSettlement(
+  connection: Connection,
+  program: SlbProgram,
+  bond: PublicKey,
+  context: SettlementContext,
+): Promise<SettlementView | null> {
+  const address = settlementPda(program.programId, bond);
+  if ((await connection.getAccountInfo(address)) === null) {
+    return null;
+  }
+  const account = await program.account.settlement.fetch(address);
+  const faceValue = account.faceValue.toNumber();
+  const maturity = account.maturityTs.toNumber();
+  const currentCranked = context.outcome !== OUTCOME_OPEN;
+  const lastCranked = currentCranked ? context.periodIndex : context.periodIndex - 1;
+
+  const coupons: CouponBeat[] = [];
+  let couponDue: number | null = null;
+  for (let index = 0; index <= lastCranked; index += 1) {
+    const receipt = receiptPda(program.programId, bond, index, context.investor);
+    const investorPaid = (await connection.getAccountInfo(receipt)) !== null;
+    const pool = couponPda(program.programId, bond, index);
+    if ((await connection.getAccountInfo(pool)) !== null) {
+      const stored = await program.account.couponPool.fetch(pool);
+      coupons.push({
+        periodIndex: index,
+        rateBps: stored.rateBps,
+        perUnit: stored.perUnit.toNumber(),
+        funded: stored.funded.toNumber(),
+        paid: stored.paid.toNumber(),
+        investorPaid,
+      });
+    }
+    if (!investorPaid && couponDue === null) {
+      couponDue = index;
+    }
+  }
+
+  let couponDueAmount: number | null = null;
+  if (couponDue !== null) {
+    const funded = coupons.find((coupon) => coupon.periodIndex === couponDue);
+    const rate =
+      funded?.rateBps ??
+      (couponDue === context.periodIndex
+        ? context.rateAfterBps
+        : (await program.account.period.fetch(periodPda(program.programId, bond, couponDue))).rateAfterBps);
+    couponDueAmount = couponPerUnit(faceValue, rate) * context.investorUnits;
+  }
+
+  const principalFunded = account.principalFunded.toNumber();
+  const principalPaid = account.principalPaid.toNumber();
+  const matured = context.clock >= maturity;
+  const redeemed = principalPaid > 0 && context.investorUnits === 0;
+  return {
+    paymentMint: account.paymentMint.toBase58(),
+    faceValue,
+    maturity,
+    matured,
+    investorCash: await readCash(connection, cashAccount(account.paymentMint, context.investor)),
+    vaultCash: await readCash(connection, account.vault),
+    principalFunded,
+    principalPaid,
+    coupons,
+    couponDue,
+    couponDueAmount,
+    currentCouponPaid:
+      currentCranked && coupons.some((coupon) => coupon.periodIndex === context.periodIndex && coupon.investorPaid),
+    redeemable: matured && currentCranked && couponDue === null && context.investorUnits > 0,
+    redeemed,
+  };
+}
+
+async function readCash(connection: Connection, address: PublicKey): Promise<number> {
+  if ((await connection.getAccountInfo(address)) === null) {
+    return 0;
+  }
+  return Number((await getAccount(connection, address, "confirmed", TOKEN_PROGRAM_ID)).amount);
 }
 
 function windowFrom(clock: number): { start: number; end: number; deadline: number } {
@@ -642,6 +995,34 @@ function kycPda(programId: PublicKey, bond: PublicKey, investor: PublicKey): Pub
     [Buffer.from("kyc"), bond.toBuffer(), investor.toBuffer()],
     programId,
   )[0];
+}
+
+function settlementPda(programId: PublicKey, bond: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("settlement"), bond.toBuffer()], programId)[0];
+}
+
+function couponPda(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("coupon"), bond.toBuffer(), new BN(index).toArrayLike(Buffer, "le", 8)],
+    programId,
+  )[0];
+}
+
+function receiptPda(programId: PublicKey, bond: PublicKey, index: number, investor: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [
+      Buffer.from("receipt"),
+      bond.toBuffer(),
+      new BN(index).toArrayLike(Buffer, "le", 8),
+      investor.toBuffer(),
+    ],
+    programId,
+  )[0];
+}
+
+/** Payment-token account. The owner may be the bond PDA, which is off-curve. */
+function cashAccount(mint: PublicKey, owner: PublicKey): PublicKey {
+  return getAssociatedTokenAddressSync(mint, owner, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
 }
 
 function tokenAccount(mint: PublicKey, owner: PublicKey): PublicKey {

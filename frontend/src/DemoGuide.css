@@ -82,7 +82,8 @@
   line-height: 1.45;
 }
 
-@media (max-width: 1100px) {
+/* Six names need about 625px on one line. The desk column is narrower than that up to here. */
+@media (max-width: 1700px) {
   .flow-steps {
     flex-wrap: wrap;
     row-gap: 8px;

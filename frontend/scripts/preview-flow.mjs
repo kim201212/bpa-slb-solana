@@ -1,6 +1,8 @@
-// Drives the production preview (vite preview) through the met-then-miss demo.
+// Drives the production preview (vite preview) through the met-then-miss demo,
+// with the coupon after each crank and the principal at maturity.
 // Requires a local validator on :8899 and `vite preview` on :4173.
 // Uses the system Chrome so the built bundle, not the dev server, sends the transactions.
+// CHROME_BIN names the browser binary (default google-chrome). PREVIEW_HEADLESS=1 runs it headless.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,14 +15,17 @@ const previewUrl = process.env.PREVIEW_URL ?? "http://127.0.0.1:4173";
 const rpcUrl = process.env.PREVIEW_RPC ?? "http://127.0.0.1:8899";
 const debugPort = 9222;
 const shotsDir = process.env.PREVIEW_SHOTS ?? "/tmp/preview-shots";
+const profileDir = process.env.PREVIEW_PROFILE ?? "/tmp/chrome-preview-demo";
+const chromeBin = process.env.CHROME_BIN ?? "google-chrome";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ED25519_PROGRAM = "Ed25519SigVerify111111111111111111111111111";
 
 function launchChrome() {
-  fs.rmSync("/tmp/chrome-preview-demo", { recursive: true, force: true });
+  fs.rmSync(profileDir, { recursive: true, force: true });
   return spawn(
-    "google-chrome",
+    chromeBin,
     [
+      ...(process.env.PREVIEW_HEADLESS === "1" ? ["--headless=new"] : []),
       "--no-sandbox",
       "--disable-gpu",
       "--disable-dev-shm-usage",
@@ -29,7 +34,7 @@ function launchChrome() {
       `--remote-debugging-port=${debugPort}`,
       "--window-size=1280,1000",
       "--window-position=0,0",
-      "--user-data-dir=/tmp/chrome-preview-demo",
+      `--user-data-dir=${profileDir}`,
       previewUrl,
     ],
     {
@@ -244,6 +249,23 @@ async function assertSignedCommitment(send, period, fixture) {
   console.log(`signed message period ${period} matches ${fixture}`);
 }
 
+/** Presses 이자 지급 and waits until the investor's received cash reads `received`. */
+async function payCoupon(send, period, received) {
+  await clickButton(send, "이자 지급");
+  await waitFor(
+    send,
+    `coupon for period ${period}`,
+    `(() => {
+      const cash = document.querySelector(".cash-received b");
+      const rows = [...document.querySelectorAll(".cash-table tbody tr")].map((row) => row.textContent);
+      const row = rows.find((text) => text.startsWith(${JSON.stringify(`기간 ${period} 이자`)}));
+      return Boolean(cash && cash.textContent.trim() === ${JSON.stringify(received)} && row && row.includes("지급 완료"));
+    })()`,
+    30_000,
+  );
+  console.log(`coupon ${period}: investor has received ${received}`);
+}
+
 async function shot(send, name) {
   fs.mkdirSync(shotsDir, { recursive: true });
   const image = await send("Page.captureScreenshot", { format: "png" });
@@ -345,6 +367,9 @@ try {
   console.log("met crank: both rates stay 500");
   await shot(send, "met_crank_500");
 
+  // 1,000 units x face 1,000,000 x 500 bp.
+  await payCoupon(send, 0, "50,000,000원");
+
   await clickButton(send, "다음 기간 열기");
   await waitFor(send, "period 1", `document.body.innerText.includes("1 · 진행")`, 30_000);
   console.log("opened period 1");
@@ -383,6 +408,33 @@ try {
   );
   console.log("miss crank: both rates 525, allowlisted 1000 thawed, second wallet frozen at 0");
   await shot(send, "miss_crank_525");
+
+  // The stepped rate pays this period: 1,000 units x face 1,000,000 x 525 bp.
+  await payCoupon(send, 1, "102,500,000원");
+  await shot(send, "coupons_paid");
+
+  await waitFor(
+    send,
+    "maturity",
+    `(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "만기 상환");
+      return Boolean(button && !button.disabled);
+    })()`,
+    120_000,
+  );
+  await clickButton(send, "만기 상환");
+  await waitFor(
+    send,
+    "principal redeemed",
+    `(() => {
+      const cash = document.querySelector(".cash-received b");
+      const text = document.body.textContent;
+      return Boolean(cash && cash.textContent.trim() === "1,102,500,000원" && text.includes("상환 완료 · 채권 소각") && !text.includes("잔액 1000"));
+    })()`,
+    30_000,
+  );
+  console.log("redeemed: investor has received 1,102,500,000원 and holds no units");
+  await shot(send, "principal_redeemed");
   ws.close();
 } finally {
   chrome.kill();

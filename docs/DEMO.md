@@ -8,6 +8,8 @@ The runner starts `services/channel-stub`, an in-memory fake of a Solana Private
 
 The runner adds no instruction and no account. It calls `initialize_bond`, `add_kyc`, `mint_to_investor`, and `open_next_period` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
 
+The runner also pays the cash leg. It creates a payment mint (0 decimals, a stand-in for a KRW stablecoin), gives the issuer `2000000000`, and calls `init_settlement` with face value `1000000` per unit. After each crank it calls `fund_coupon` and `distribute_coupon`. At maturity it calls `fund_principal` and `redeem_principal`. The maturity is two periods and two report windows after the settlement, plus 20 seconds, so both coupons land first.
+
 ## Prerequisites
 
 Versions are the pins in [README.md](../README.md#toolchain) and [TOOLCHAIN.md](TOOLCHAIN.md):
@@ -63,6 +65,13 @@ It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on e
 7. The external verifier CLI submits `fixtures/bunkering/share-miss-period-1.json` (rating `E`, attained scaled `6228000`, shown as **6.228%**). The commitment is `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
    The runner audits period 1 from the channel the same way.
 8. Wait, then the keeper cranks period 1. Outcome is MissedAboveTarget (`3`). Both rates are `525`. `stepped_up` is true.
+
+The cash leg, between those steps:
+
+- After step 3: `init_settlement`. A `redeem_principal` sent right away fails with `NotMatured`.
+- After step 5: the period 0 coupon at 500 bp. `50000` per unit times `1000` units is `50000000`, and the investor's cash is `50000000`.
+- After step 8: the period 1 coupon at 525 bp. `52500` per unit is `52500000`, and the investor's cash is `102500000`.
+- Then the runner waits for the maturity second, funds the principal, and the investor redeems: `1000000000` paid, cash `1102500000`, bond units `0`, mint supply `0`.
 
 `target/demo-ledger`, `target/demo-payer.json`, and `target/demo-validator.log` are gitignored with the rest of `target/`.
 

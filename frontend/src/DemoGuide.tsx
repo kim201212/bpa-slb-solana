@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
-import { BASE_RATE_BPS, STEP_UP_BPS, type DemoView } from "./chain";
+import { BASE_RATE_BPS, STEP_UP_BPS, formatCash, type DemoView } from "./chain";
 import { couponEffect, demoFlow } from "./demoFlow";
 import { demoDocument, disclosedDocumentFor } from "./periodCommitment";
 import { DEFAULT_CLEAN_FUELS, scaledToPercent, supplyBreakdown } from "./supplyBreakdown";
@@ -29,6 +29,18 @@ export function FlowStrip({ view, children }: { view: DemoView | null; children?
           reportDeadline: view.reportDeadline,
           hasOnTimeReport: view.onTime !== null,
           currentRateBps: view.currentRateBps,
+          cash:
+            view.settlement === null
+              ? null
+              : {
+                  couponPaid: view.settlement.currentCouponPaid,
+                  couponDueLabel:
+                    view.settlement.couponDueAmount === null
+                      ? null
+                      : formatCash(view.settlement.couponDueAmount),
+                  matured: view.settlement.matured,
+                  redeemed: view.settlement.redeemed,
+                },
         },
   );
   return (

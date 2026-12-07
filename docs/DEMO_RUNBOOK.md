@@ -9,7 +9,7 @@ Do the build before the slot. The clock below starts at the toolchain check, wit
 Three lines for the talk and for questions. They match [the README section](../README.md#proceeds-the-arctic-route-and-the-kpi-scope). None of them is on the page.
 
 - **KPI.** Say `부산항 벙커링 공급량 중 비청정 연료 비중, 낮을수록 좋습니다`. Do not say `부산항 출항 선박의 청정 연료 비중`: the figure counts tonnes supplied at the port, not ships, and it does not split out Arctic sailings.
-- **Money.** `조달 자금은 부산신항 친환경 복합에너지 터미널의 저·무탄소 연료 공급 인프라에 우선 배정합니다. 인프라가 늘면 비청정 비중이 내려갑니다.` It is an intended allocation. The demo has no cash leg, and the coupon depends on the KPI only.
+- **Money.** `조달 자금은 부산신항 친환경 복합에너지 터미널의 저·무탄소 연료 공급 인프라에 우선 배정합니다. 인프라가 늘면 비청정 비중이 내려갑니다.` It is an intended allocation. The demo takes no payment for the bond units, and the coupon depends on the KPI only. The coupon and the principal it does pay are in a demo token, a stand-in for a KRW stablecoin.
 - **Route.** `북극항로 선박이 부산에서 청정 연료를 급유할 수 있게 만드는 채권입니다. 항로 자체를 지원하거나 항로의 배출을 재지는 않습니다.` The Arctic-departure figure is a roadmap item.
 
 ## Addresses that stay put
@@ -52,10 +52,10 @@ anchor build --ignore-keys
 | 4. 로컬 데모 시작 | **500 bp**, `남은 시간` counting, clock line still `이전입니다` | 0:10 |
 | 5. 달성 제출, the next click | On-time 3.114, no rating letter, coupon still 500 | 0:05 |
 | 6. Auditor hash-verify | `일치`, then `불일치`, while period 0 is current | 0:45 |
-| 7. Crank the met period | Outcome Met, timeline 500 → 500, then the reading | 1:30 |
+| 7. Crank the met period, then 이자 지급 | Outcome Met, timeline 500 → 500, coupon 50,000,000원, then the reading | 1:30 |
 | 8. 다음 기간 열기 | Period 1, Open, a new 40-second deadline | 0:10 |
 | 9. 미달 제출, the next click | On-time 6.228, no rating letter, coupon still 500 | 0:10 |
-| 10. Crank the miss period | **525 bp**, `stepped_up`, timeline 500 → 525 | 1:40 |
+| 10. Crank the miss period, then 이자 지급 and 만기 상환 | **525 bp**, `stepped_up`, timeline 500 → 525, coupon at 525 bp, principal back | 1:40 |
 | 11. Late report (optional) | Late 3.114, coupon stays 525, second crank refused | 0:40 |
 | | | **8:00** |
 
@@ -170,7 +170,8 @@ The figure, the target bar, and `남은 시간` are on the navy stage. Under `No
 Expected, within a few seconds:
 
 - The big figure is `500 bp`. Under it, `기본 금리입니다. 목표를 달성하는 동안 유지됩니다.`
-- `화면용 금리입니다. 이 데모는 쿠폰을 지급하지 않습니다.` The compounding formula sits behind `복리 산식`.
+- `기간이 확정되면 이 금리로 그 기간의 이자를 지급합니다. 지급 토큰은 데모용 원화 대역 토큰입니다.` The compounding formula sits behind `복리 산식`.
+- `이자 · 원금`, in the work area above `공급량`: `투자자 수령액` `0원`, `액면 1,000,000원 / 단위`, a maturity about 90 seconds ahead, and one row, `원금` `1,000,000,000원` `만기 전`. **이자 지급** and **만기 상환** are disabled.
 - A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
 - The target bar marks `5.000%` below the track and, with no report, `보고 없음` above it. The attained figure, when there is one, sits clear of the track. A line under the caption reads `기간 0 · 진행 · 보고 없음`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `공급 ID 필드` for `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `남은 시간` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now>은 report_deadline <deadline> 이전입니다.`
@@ -257,7 +258,12 @@ Expected:
 - The stage line reads `기간 0 · 달성 · 기한 내`.
 - Bond timeline, period 0: outcome `달성`, attained `3.114%`, coupon written `500 bp`.
 - Open `쿠폰 기록`: `달성 3.114% (3114000)`, `이전 500 bp → 이후 500 bp`, `rate_after_bps 500`, `on_time_attained_scaled 3114000`, `on_time_commitment` `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
-- **Crank** is disabled again. **다음 기간 열기** has the navy fill and brass ring.
+- **Crank** is disabled again. **이자 지급** has the navy fill and brass ring, and `이자 · 원금` shows a `기간 0 이자` row, `50,000,000원`, `지급 대기`.
+
+Click **이자 지급**. One transaction funds the period 0 coupon and pays the investor.
+
+- `투자자 수령액` reads `50,000,000원`. The `기간 0 이자` row reads `500 bp`, `50,000원`, `50,000,000원`, `지급 완료`.
+- **다음 기간 열기** has the navy fill and brass ring. It also works before **이자 지급**; the coupon button then pays the current period only, so pay first.
 
 ## 8. Open the next period (0:10)
 
@@ -301,7 +307,18 @@ Expected:
 - Bond timeline coupon line: `기준 500 bp · 가산 25 bp · 현재 525 bp · stepped_up`.
 - Period 0 is unchanged: Met, 500 → 500.
 - Period 1 fades in: outcome `미달`, attained `6.228%`, coupon written `525 bp`. Open `쿠폰 기록`: `달성 6.228% (6228000)`, `이전 500 bp → 이후 525 bp`, `rate_after_bps 525`, `on_time_attained_scaled 6228000`, and `on_time_commitment` `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
-- **Crank** is disabled again. No button has the brass ring. The miss crank is the last scripted click.
+- **Crank** is disabled again. **이자 지급** has the brass ring.
+
+Click **이자 지급**. The missed period pays the stepped rate.
+
+- The `기간 1 이자` row reads `525 bp`, `52,500원`, `52,500,000원`, `지급 완료`. `투자자 수령액` reads `102,500,000원`.
+- **만기 상환** enables when the Clock sysvar reaches the maturity, 90 seconds after step 4. By this point it usually has. Before that, a hint under the buttons says the button waits for the maturity.
+
+Click **만기 상환**. One transaction funds the principal and redeems it; the demo admin and the demo investor both sign.
+
+- `투자자 수령액` reads `1,102,500,000원`. The `원금` row reads `상환 완료 · 채권 소각`.
+- The allowlisted wallet's balance is `0`: the units were burned.
+- No button has the brass ring. The redemption is the last scripted click. Step 11 still works after it.
 
 ## 11. Late report (optional, 0:40)
 
@@ -363,13 +380,19 @@ demo: initialized bond <bond> target_scaled=5000000 rate=500 period_secs=150 rep
 demo: allowlisted investor <investor>
 demo: minted 1000 units to <investor>; amount=1000 thawed
 demo: outsider <outsider> cannot receive (AccountNotInitialized); frozen=true amount=0
+demo: settlement payment_mint=<mint> (demo stand-in for a KRW stablecoin) face_value=1000000 maturity=<unix> issuer_cash=2000000000
+demo: redeem before maturity refused (NotMatured)
 demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A
 demo: clock <unix> passed period 0 deadline <unix>
 demo: cranked period 0 outcome=Met current_rate_bps=500 mint_current_rate=500
+demo: paid period 0 coupon at 500 bp: 50000 per unit x 1000 units = 50000000; investor cash=50000000
 demo: opened period 1 deadline=<unix> target_scaled=5000000
 demo: submitted fixtures/bunkering/share-miss-period-1.json attained=6228000 rating=E
 demo: clock <unix> passed period 1 deadline <unix>
 demo: cranked period 1 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
+demo: paid period 1 coupon at 525 bp: 52500 per unit x 1000 units = 52500000; investor cash=102500000
+demo: clock <unix> reached maturity <unix>
+demo: redeemed 1000 units at maturity: principal 1000000000 paid; investor cash=1102500000 bond units=0 supply=0
 demo: ok
 demo: validator stopped
 ```
@@ -384,10 +407,10 @@ The fallback laptop is already past step 5: validator up, program deployed, page
 
 | Step | Budget |
 | --- | --- |
-| Click **Crank**. The figure stayed 500 and the outcome is Met. | 0:20 |
+| Click **Crank**, then **이자 지급**. The figure stayed 500, the outcome is Met, and the investor has 50,000,000원. | 0:20 |
 | Optional: **일치 문서**, **해시 확인**, read `일치`. Skip the tampered file. Period 0 is still current. | 0:20 |
 | **다음 기간 열기**, then **미달 제출** as the next click, while the new clock line says `이전입니다`. The sentence on 6.228% against 5.000% waits until that report is on the page. | 0:20 |
-| Wait out the new deadline, click **Crank**, read 525 and the timeline arrow 500 → 525. | 1:20 |
+| Wait out the new deadline, click **Crank**, read 525 and the timeline arrow 500 → 525. Then **이자 지급** and **만기 상환**. | 1:20 |
 | | **2:20** |
 
 Skip step 11. The late report is the beat you drop first.
