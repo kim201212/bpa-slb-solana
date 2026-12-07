@@ -4,13 +4,23 @@ Busan Blockchain Hackathon 2026, Track 01 Busan RWA.
 
 A tokenized sustainability-linked bond issued by **Busan Port Authority (부산항만공사, BPA)**. The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An external verifier signs the attained share. After the report deadline, anyone can crank the period: if the signed figure is above that period's target, or if no on-time report arrived, the Token-2022 coupon rate steps from **500 bp to 525 bp** and stays there.
 
-The pitch sets this bond next to Busan's Arctic-route plans: Busan port is a candidate hub for the route, and the route's fuel rules are weaker than its traffic growth. The bond does not label the route green. It puts a fuel target on the port the ships leave from, and the issuer pays a higher coupon when the target is missed. The KPI is port-level: the non-clean share of all bunkering supplied at Busan. It is a proxy for the fuel of ships leaving Busan, and it does not single out Arctic sailings. Nothing in the program or the supply file names a route. The screen title is `BPA 북극항로 연계 지속가능연계채권`.
+The pitch sets this bond next to Busan's Arctic-route plans: Busan port is a candidate hub for the route, and the route's fuel rules are weaker than its traffic growth. The bond does not label the route green. It puts a fuel target on the port the ships leave from, and the issuer pays a higher coupon when the target is missed. What the money is for, how the bond relates to the route, and what the KPI covers are under [Proceeds, the Arctic route, and the KPI scope](#proceeds-the-arctic-route-and-the-kpi-scope). The screen title is `BPA 북극항로 연계 지속가능연계채권`.
 
 The screen shows the demo integers as percent: target **5.000%**, met **3.114%** (coupon stays 500 bp), miss **6.228%** (coupon steps to 525 bp). The program still compares `attained <= target` on a scaled integer. Field names are unchanged. `vessel_imo` holds a numeric supply-series ID (`1234567` in the demo). `capacity_dwt` stays `100000` and is not the share's denominator. The mapping is in [fixtures/bunkering/README.md](fixtures/bunkering/README.md).
 
 `KpiReport` stores the 64-byte ed25519 signature, the attained figure, and a salted SHA-256 commitment. The supply rows stay off-chain. KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets. The pitch presents admin succession as a BPA multisig. The frozen program stores one admin pubkey.
 
 This repository is a hackathon prototype. The external-verifier key, the example bunkering files, and the coupon "payment" are demo stand-ins. LNG is not counted as clean (decided 2026-12-04, #86).
+
+## Proceeds, the Arctic route, and the KPI scope
+
+This section is the pitch's framing. None of it is program behavior, and the figures behind it are not BPA statistics.
+
+**Use of proceeds.** The pitch allocates the proceeds first to the low- and zero-carbon fuel supply infrastructure at Busan New Port (부산신항 친환경 복합에너지 터미널). The chain is: proceeds → fuel-supply infrastructure → more clean fuel in Busan's bunkering supply → a lower non-clean share, which is the KPI. A sustainability-linked bond is a general-purpose instrument, so this is an intended allocation that the issuer would disclose. It is not a ring-fenced green-bond use of proceeds, and the coupon depends on the KPI only. The repo has no cash leg: `mint_to_investor` mints units to a KYC'd wallet and takes no payment, and no account records where money goes.
+
+**Link to the Arctic route.** The link is indirect. A ship that sails the route from Busan can only bunker clean fuel there if the port supplies it. The bond pays for that supply and penalizes the issuer when the port's fuel mix does not move. It does not fund Arctic sailings, set a rule for ships on the route, or measure their emissions. Nothing in the program or the supply file names a route.
+
+**KPI scope.** The measured KPI is the non-clean-fuel share of all bunkering supplied at Busan port, in percent. Lower is better. That is the wording to use on stage. "Clean-fuel share of ships departing Busan" is not what the code measures: the figure counts tonnes supplied, not ships, it misses a ship that leaves Busan without bunkering there, and it does not single out Arctic sailings. The supply schema has no vessel, destination, or route field. Narrowing the scope to Arctic departures is on the [roadmap](docs/PLAN.md#roadmap-not-in-the-121215-build) and is not built.
 
 ## Docs
 
@@ -42,6 +52,7 @@ Labeled as fakes.
 - Voyage data is synthetic DCS-shaped JSON and stays on the verifier test path. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01). `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` through `busan-port-bunkering-supply/v1`, with `clean_fuels` stated as the default set (ammonia, biofuel, hydrogen, methanol; LNG excluded).
 - `fixtures/bunkering/busan-supply.example.json` is example data. It is not a Busan Port Authority bunkering statistic and not a legal KPI source.
 - KYC is the admin writing an allowlist account. There is no identity provider. The pitch admin is a multisig; the program still has one admin pubkey.
+- Proceeds are a story. No instruction takes a payment for the bond units, and nothing on chain records an allocation to the fuel-supply terminal.
 - Coupon cash is a label. `InterestBearingConfig` changes the Token-2022 UI amount over time. It does not mint tokens and it does not pay a bank. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
 - MarinaNet is a committed mock. AIS is a deferred tool name.

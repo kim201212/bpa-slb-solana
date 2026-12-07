@@ -4,6 +4,14 @@ Timed stage script for the judges. The issuer is Busan Port Authority (부산항
 
 Do the build before the slot. The clock below starts at the toolchain check, with `anchor build` already finished. **로컬 데모 시작** stores the report deadline as the Clock sysvar plus 40 seconds, and it does that before the page paints 500 bp. **달성 제출** is the next click after that figure appears. The same rule applies to **미달 제출** after **다음 기간 열기**. Talking that can wait sits after the on-time click, or after crank. A short slot is the last section before the fallback.
 
+## What to say about the money, the route, and the KPI
+
+Three lines for the talk and for questions. They match [the README section](../README.md#proceeds-the-arctic-route-and-the-kpi-scope). None of them is on the page.
+
+- **KPI.** Say `부산항 벙커링 공급량 중 비청정 연료 비중, 낮을수록 좋습니다`. Do not say `부산항 출항 선박의 청정 연료 비중`: the figure counts tonnes supplied at the port, not ships, and it does not split out Arctic sailings.
+- **Money.** `조달 자금은 부산신항 친환경 복합에너지 터미널의 저·무탄소 연료 공급 인프라에 우선 배정합니다. 인프라가 늘면 비청정 비중이 내려갑니다.` It is an intended allocation. The demo has no cash leg, and the coupon depends on the KPI only.
+- **Route.** `북극항로 선박이 부산에서 청정 연료를 급유할 수 있게 만드는 채권입니다. 항로 자체를 지원하거나 항로의 배출을 재지는 않습니다.` The Arctic-departure figure is a roadmap item.
+
 ## Addresses that stay put
 
 The UI admin, the investor, and the outsider are fixed seeds. These addresses are the same on every clean validator.
