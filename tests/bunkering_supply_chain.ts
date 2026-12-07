@@ -9,6 +9,7 @@ import { PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram } from "@solana/web3.js";
 import { commitDocument, parseSalt } from "../services/verifier/src/commitment";
 import { loadKeypair } from "../services/verifier/src/keypair";
 import { SlbBond } from "../target/types/slb_bond";
+import { spawnChannelStub } from "./support/channel_stub";
 
 const ROOT = path.join(__dirname, "..");
 const EXAMPLE = "fixtures/bunkering/busan-supply.example.json";
@@ -85,6 +86,7 @@ describe("bunkering supply report on localnet", () => {
       })
       .rpc();
 
+    const channel = await spawnChannelStub();
     const result = spawnSync(
       path.join(ROOT, "node_modules/.bin/ts-node"),
       [
@@ -102,8 +104,9 @@ describe("bunkering supply report on localnet", () => {
         "--bond",
         bond.toBase58(),
       ],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf8", env: { ...process.env, SLB_CHANNEL_URL: channel.url } },
     );
+    channel.stop();
     assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
     assert.match(result.stdout, new RegExp(`on_time_attained_scaled: ${EXAMPLE_ATTAINED}`));
 

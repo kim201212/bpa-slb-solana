@@ -943,7 +943,7 @@
         "Write the on-time slot, or the late slot after the deadline.",
         "",
         "The previous instruction must be the ed25519 precompile over the",
-        "97-byte message for these arguments. The verifier does not sign this",
+        "161-byte message for these arguments. The verifier does not sign this",
         "instruction; the precompile carries the signature.",
         "",
         "Replacing a filled on-time slot is the exception: the `payer` signer",
@@ -1080,6 +1080,15 @@
             "array": [
               "u8",
               32
+            ]
+          }
+        },
+        {
+          "name": "channel_signature",
+          "type": {
+            "array": [
+              "u8",
+              64
             ]
           }
         }
@@ -1227,7 +1236,7 @@
     {
       "code": 6014,
       "name": "Ed25519PayloadLength",
-      "msg": "ed25519 message must be 97 bytes and the signature 64"
+      "msg": "ed25519 message must be 161 bytes and the signature 64"
     },
     {
       "code": 6015,
@@ -1293,6 +1302,11 @@
       "code": 6027,
       "name": "OnTimeReplaceNotVerifier",
       "msg": "only the verifier that holds the on-time slot can replace it, as the payer"
+    },
+    {
+      "code": 6028,
+      "name": "ChannelSignatureMissing",
+      "msg": "channel_signature is all zeros"
     }
   ],
   "types": [
@@ -1470,6 +1484,28 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "on_time_channel_signature",
+            "docs": [
+              "Signature of the private-channel transaction whose memo discloses the",
+              "document behind `on_time_commitment`. The verifier signed it."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          },
+          {
+            "name": "late_channel_signature",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
           }
         ]
       }

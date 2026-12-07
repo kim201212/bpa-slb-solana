@@ -14,6 +14,7 @@ import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram } from "@solana/
 import { loadKeypair } from "../services/verifier/src/keypair";
 import { MISS_ATTAINED_SCALED, MET_ATTAINED_SCALED } from "../services/verifier/src/message";
 import { SlbBond } from "../target/types/slb_bond";
+import { StubProcess, spawnChannelStub } from "./support/channel_stub";
 
 const ROOT = path.join(__dirname, "..");
 const DEMO_SALT = "a5".repeat(32);
@@ -33,6 +34,14 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
   const program = anchor.workspace.slbBond as Program<SlbBond>;
   const admin = provider.wallet;
   const verifier = loadKeypair(path.join(ROOT, "fixtures/keys/verifier.json"));
+
+  before(async () => {
+    channel = await spawnChannelStub();
+  });
+
+  after(() => {
+    channel?.stop();
+  });
 
   const bondPda = (bondId: number): PublicKey =>
     PublicKey.findProgramAddressSync(
@@ -86,6 +95,8 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
     assert.notEqual(result.status, 0, result.stdout);
     assert.notMatch(result.stdout, /transaction:/);
     assert.match(result.stderr, /AccountNotInitialized|ConstraintSeeds/i, result.stderr);
+    // The L1 preflight fails before the document goes into the channel.
+    assert.match(result.stderr, /nothing was written to the channel/, result.stderr);
     const kpi = await provider.connection.getAccountInfo(opened.kpi);
     assert.equal(kpi, null);
   });
@@ -197,8 +208,8 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
       bond.toBase58(),
     ];
 
-    // Same report on time, then again after the deadline. ed25519 is
-    // deterministic, so both slots end up with the same signature.
+    // Same report on time, then again after the deadline. Each submit writes
+    // its own channel transaction, so the two signed messages differ.
     const opened = await openBond(123, "soon");
     const onTime = runVerifier(args(opened.bond));
     assert.equal(onTime.status, 0, `${onTime.stderr}\n${onTime.stdout}`);
@@ -220,7 +231,15 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
     assert.ok(after.lateAttainedScaled.eq(new anchor.BN(MET_ATTAINED_SCALED)));
     assert.equal(after.onTimeRevision, before.onTimeRevision);
     assert.deepEqual(Buffer.from(after.onTimeSignature), Buffer.from(before.onTimeSignature));
-    assert.deepEqual(Buffer.from(after.lateSignature), Buffer.from(after.onTimeSignature));
+    assert.notDeepEqual(Buffer.from(after.lateSignature), Buffer.from(after.onTimeSignature));
+    assert.deepEqual(
+      Buffer.from(after.onTimeChannelSignature),
+      Buffer.from(before.onTimeChannelSignature),
+    );
+    assert.notDeepEqual(
+      Buffer.from(after.lateChannelSignature),
+      Buffer.from(after.onTimeChannelSignature),
+    );
 
     // No on-time report at all: the late write still succeeds and is named.
     const empty = await openBond(124, "soon");
@@ -309,11 +328,18 @@ describe("verifier CLI on-chain failures and the period-1 miss", () => {
   }
 });
 
+/** The gateway stub every `submit` in this file writes its disclosure to. */
+let channel: StubProcess | undefined;
+
 function runVerifier(args: string[]) {
   return spawnSync(
     path.join(ROOT, "node_modules/.bin/ts-node"),
     ["-P", "tsconfig.json", "--transpile-only", "services/verifier/src/cli.ts", ...args],
-    { cwd: ROOT, encoding: "utf8" },
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, SLB_CHANNEL_URL: channel?.url ?? "" },
+    },
   );
 }
 

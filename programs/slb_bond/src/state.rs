@@ -94,6 +94,10 @@ pub struct KpiReport {
     pub late_submitted_at: i64,
     pub late_revision: u32,
     pub bump: u8,
+    /// Signature of the private-channel transaction whose memo discloses the
+    /// document behind `on_time_commitment`. The verifier signed it.
+    pub on_time_channel_signature: [u8; 64],
+    pub late_channel_signature: [u8; 64],
 }
 
 /// An external verifier key allowed to sign KPI reports for this bond.

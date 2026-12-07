@@ -148,7 +148,7 @@ pub mod slb_bond {
     /// Write the on-time slot, or the late slot after the deadline.
     ///
     /// The previous instruction must be the ed25519 precompile over the
-    /// 97-byte message for these arguments. The verifier does not sign this
+    /// 161-byte message for these arguments. The verifier does not sign this
     /// instruction; the precompile carries the signature.
     ///
     /// Replacing a filled on-time slot is the exception: the `payer` signer
@@ -161,6 +161,7 @@ pub mod slb_bond {
         attained_scaled: u64,
         rating: u8,
         data_commitment: [u8; 32],
+        channel_signature: [u8; 64],
     ) -> Result<()> {
         instructions::submit_kpi_report::handler(
             ctx,
@@ -169,6 +170,7 @@ pub mod slb_bond {
             attained_scaled,
             rating,
             data_commitment,
+            channel_signature,
         )
     }
 

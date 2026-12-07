@@ -219,12 +219,12 @@ function signedMessage(tx) {
   }
   const messageOffset = data.readUInt16LE(10);
   const messageSize = data.readUInt16LE(12);
-  if (messageSize !== 97 || data.length < messageOffset + messageSize) {
-    throw new Error(`ed25519 message is ${messageSize} bytes, expected 97`);
+  if (messageSize !== 161 || data.length < messageOffset + messageSize) {
+    throw new Error(`ed25519 message is ${messageSize} bytes, expected 161`);
   }
   const signed = data.subarray(messageOffset, messageOffset + messageSize);
-  if (signed.subarray(0, 8).toString("ascii") !== "SLBKPI_1") {
-    throw new Error("signed message is not the SLBKPI_1 layout");
+  if (signed.subarray(0, 8).toString("ascii") !== "SLBKPI_2") {
+    throw new Error("signed message is not the SLBKPI_2 layout");
   }
   return signed;
 }

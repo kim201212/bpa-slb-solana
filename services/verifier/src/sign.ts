@@ -27,6 +27,7 @@ export function signReport(fields: {
   attainedScaled: number;
   rating: number;
   dataCommitment: Uint8Array;
+  channelSignature: Uint8Array;
 }): { message: Buffer; signature: Buffer } {
   const message = encodeKpiMessage({
     bond: fields.bond,
@@ -35,11 +36,12 @@ export function signReport(fields: {
     attainedScaled: fields.attainedScaled,
     rating: fields.rating,
     dataCommitment: fields.dataCommitment,
+    channelSignature: fields.channelSignature,
   });
   return { message, signature: signMessage(fields.secretKey, message) };
 }
 
-/** 64-byte ed25519 signature over the 97-byte message. */
+/** 64-byte ed25519 signature over the 161-byte message. */
 export function signMessage(secretKey: Uint8Array, message: Buffer): Buffer {
   const instruction = Ed25519Program.createInstructionWithPrivateKey({
     privateKey: secretKey,

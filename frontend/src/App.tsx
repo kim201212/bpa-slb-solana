@@ -346,11 +346,14 @@ export function App() {
         <SupplyPanel view={view} />
 
         <AuditorPanel
+          bond={view?.bond ?? null}
           periodIndex={view?.periodIndex ?? null}
           onTimeHex={view?.onTime?.commitmentHex ?? null}
           lateHex={view?.late?.commitmentHex ?? null}
           onTimeAttained={view?.onTime?.attainedScaled ?? null}
           lateAttained={view?.late?.attainedScaled ?? null}
+          channelSignatureHex={(view?.onTime ?? view?.late)?.channelSignatureHex ?? null}
+          slotVerifier={(view?.onTime ?? view?.late)?.verifier ?? null}
         />
 
         <BondTimeline />

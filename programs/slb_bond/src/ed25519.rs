@@ -26,7 +26,7 @@ pub struct Ed25519Parts {
     pub message: [u8; MESSAGE_LEN],
 }
 
-/// Reject anything other than one current-instruction signature over 97 bytes.
+/// Reject anything other than one current-instruction signature over 161 bytes.
 pub fn parse_ed25519_data(data: &[u8]) -> Result<Ed25519Parts> {
     if data.len() < OFFSETS_START {
         return err!(SlbBondError::Ed25519DataTruncated);
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_one_current_instruction_signature_over_97_bytes() {
+    fn accepts_one_current_instruction_signature_over_161_bytes() {
         let data = sample(MESSAGE_LEN, u16::MAX, 1);
         let parts = parse_ed25519_data(&data).expect("parse");
         assert_eq!(parts.pubkey, [0xABu8; 32]);
@@ -138,8 +138,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_message_that_is_not_97_bytes() {
-        let data = sample(96, u16::MAX, 1);
+    fn rejects_a_message_that_is_not_161_bytes() {
+        let data = sample(160, u16::MAX, 1);
+        assert!(code(parse_ed25519_data(&data)).contains("Ed25519PayloadLength"));
+        // The 97-byte `SLBKPI_1` layout is no longer accepted.
+        let data = sample(97, u16::MAX, 1);
         assert!(code(parse_ed25519_data(&data)).contains("Ed25519PayloadLength"));
     }
 

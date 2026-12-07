@@ -23,6 +23,7 @@ import {
   MISS_ATTAINED_SCALED,
   MISS_COMMITMENT,
   MISS_RATING,
+  VECTOR_CHANNEL_SIGNATURE,
 } from "../services/verifier/src/message";
 import { SlbBond } from "../target/types/slb_bond";
 
@@ -198,6 +199,7 @@ describe("missed and late report edge cases", () => {
       attainedScaled: MET_ATTAINED_SCALED,
       rating: MET_RATING,
       dataCommitment: MET_COMMITMENT,
+      channelSignature: VECTOR_CHANNEL_SIGNATURE,
     });
     const signature = Buffer.from(signed.signature);
     signature[0] ^= 0xff;
@@ -213,6 +215,7 @@ describe("missed and late report edge cases", () => {
         new anchor.BN(MET_ATTAINED_SCALED),
         MET_RATING,
         Array.from(MET_COMMITMENT),
+        Array.from(VECTOR_CHANNEL_SIGNATURE),
       )
       .accounts({
         payer: admin.publicKey,
@@ -311,6 +314,7 @@ describe("missed and late report edge cases", () => {
       attainedScaled: attained,
       rating,
       dataCommitment: commitment,
+      channelSignature: VECTOR_CHANNEL_SIGNATURE,
     });
     const ed25519 = Ed25519Program.createInstructionWithPublicKey({
       publicKey: verifier.publicKey.toBytes(),
@@ -324,6 +328,7 @@ describe("missed and late report edge cases", () => {
         new anchor.BN(attained),
         rating,
         Array.from(commitment),
+        Array.from(VECTOR_CHANNEL_SIGNATURE),
       )
       .accounts({
         payer: admin.publicKey,
