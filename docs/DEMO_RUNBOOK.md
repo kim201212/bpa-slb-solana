@@ -221,7 +221,20 @@ npm run verifier -- commit --fixture fixtures/auditor/tampered.json --salt a5a5a
 
 After npm's script header, each command prints the canonical JSON, then the hex above.
 
-A third result exists and the page buttons do not produce it: `number mismatch`. It appears when the document hashes to the commitment and its share is not the signed number, for example a report sent with `npm run verifier -- submit ... --attained-scaled <other> --allow-mismatch`. The banner is red and reads `문서에서 계산한 비중 6.228% ≠ 체인의 attained 3.114%`. It is the auditor's off-chain finding. The program does not act on it.
+### Optional: a report whose number is not its document's (0:30)
+
+A third result exists: `number mismatch`. Under the four step buttons, the red dashed box holds **잘못된 보고 제출**. It sends a report for the current period with the miss document's commitment and the met number, `3114000`. Click it while the clock line says `still at or before`, in place of **Submit met**, or after it: the verifier may replace its own on-time report.
+
+Expected:
+
+- The target bar on the stage reads `3.114%`, under the target. The chain has the signed number.
+- `제출 데이터` switches to `Miss 문서`, with the chip `Period 0에 제출됨 · 숫자 불일치`, the line `이 문서대로라면 Missed입니다`, and the red note `서명된 숫자가 이 문서와 다릅니다.`
+- **Matching fixture**, then **Check commitment**: the red banner `number mismatch`, the line `숫자 대조: 문서에서 계산한 비중 6.228% ≠ 체인의 attained 3.114%`, and two equal hashes.
+- **Crank**, after the deadline: outcome `Met`, coupon `500 bp`. The program uses the signed number.
+
+Say it plainly: the auditor finds this off chain, and the program does not act on it. A penalty for a disproven report is not built.
+
+Doing this on period 0 leaves period 0 as Met on a false number. The rest of the script still works. For a clean run, reset the validator afterwards.
 
 ## 7. Met path, crank (1:30)
 

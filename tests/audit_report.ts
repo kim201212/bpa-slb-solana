@@ -2,7 +2,7 @@ import { assert } from "chai";
 import * as fs from "fs";
 import * as path from "path";
 import { auditReport } from "../frontend/src/auditReport";
-import { demoDocument } from "../frontend/src/periodCommitment";
+import { demoDocument, demoReportParts } from "../frontend/src/periodCommitment";
 import { commitDocument, parseSalt } from "../services/verifier/src/commitment";
 import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../services/verifier/src/message";
 
@@ -70,6 +70,31 @@ describe("auditor: hash and number", () => {
     const list = auditReport([1, 2], SALT, commitmentOf([1, 2]), 0);
     assert.equal(list.kind, "match");
     assert.equal(list.numberChecked, false);
+  });
+
+  it("sends each button's own document and number, and the misreport is the one the audit catches", () => {
+    assert.deepEqual(demoReportParts("met"), { document: "met", number: "met" });
+    assert.deepEqual(demoReportParts("miss"), { document: "miss", number: "miss" });
+    assert.deepEqual(demoReportParts("misreport"), { document: "miss", number: "met" });
+
+    const numbers = { met: MET_ATTAINED_SCALED, miss: MISS_ATTAINED_SCALED };
+    for (const period of [0, 1, 3]) {
+      for (const kind of ["met", "miss", "misreport"] as const) {
+        const parts = demoReportParts(kind);
+        const document = demoDocument(parts.document, period);
+        const audit = auditReport(document, SALT, commitmentOf(document), numbers[parts.number]);
+        assert.equal(audit.kind, kind === "misreport" ? "number-mismatch" : "match", `${kind} on period ${period}`);
+      }
+    }
+
+    // The page sends the misreport through the same path as the other two.
+    const chain = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
+    assert.include(chain, "demoReportParts(kind)");
+    const app = fs.readFileSync(path.join(ROOT, "frontend/src/App.tsx"), "utf8");
+    assert.include(app, 'submitReport(demoConnection(), "misreport")');
+    for (const label of ["Submit met", "Submit miss", "Crank", "Open next period"]) {
+      assert.include(app, label);
+    }
   });
 
   it("wires both comparisons into the panel", () => {

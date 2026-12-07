@@ -76,7 +76,7 @@ describe("demo miss commitment", () => {
 
   it("signs the miss button with the current on-chain period", () => {
     const source = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
-    assert.match(source, /demoDataCommitment\(kind, view\.periodIndex\)/);
+    assert.match(source, /demoDataCommitment\(parts\.document, view\.periodIndex\)/);
     assert.notInclude(source, "MISS_COMMITMENT");
   });
 });
