@@ -146,6 +146,16 @@ describe("demo guide: flow", () => {
 
     const redeemed = demoFlow({ ...second, cash: { ...paid, matured: true, redeemed: true } });
     assert.include(redeemed.now, "원금을 상환했고 채권 단위는 소각되었습니다");
+
+    // A period opened after the redemption has no units to pay, so the page asks for no coupon.
+    const after = demoFlow({
+      ...second,
+      periodIndex: 2,
+      cash: { couponPaid: false, couponDueLabel: null, matured: true, redeemed: true },
+    });
+    assert.include(after.now, "이 기간에는 지급할 이자가 없습니다");
+    assert.notInclude(after.now, "이자 지급을 누르면");
+    assert.equal(after.steps[5].state, "skipped");
     assert.deepEqual(
       redeemed.steps.map((step) => step.state),
       ["done", "done", "done", "done", "done", "done"],

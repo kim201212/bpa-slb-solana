@@ -819,7 +819,8 @@ async function readSettlement(
         investorPaid,
       });
     }
-    if (!investorPaid && couponDue === null) {
+    // An investor with no units is owed nothing: `fund_coupon` refuses a zero amount.
+    if (!investorPaid && couponDue === null && context.investorUnits > 0) {
       couponDue = index;
     }
   }

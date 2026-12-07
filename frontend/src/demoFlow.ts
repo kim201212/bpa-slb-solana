@@ -73,6 +73,13 @@ export function demoFlow(input: FlowInput | null): FlowView {
         now: `${closedSentence(input)} 다음 기간 열기로 다음 기간을 엽니다.`,
       };
     }
+    if (!input.cash.couponPaid && input.cash.redeemed) {
+      // A period opened after the redemption: no units are left to earn a coupon.
+      return {
+        steps: build({ ...closed, pay: "skipped" }),
+        now: `${closedSentence(input)} 원금을 상환해 남은 채권 단위가 없으므로 이 기간에는 지급할 이자가 없습니다.`,
+      };
+    }
     if (!input.cash.couponPaid) {
       const amount = input.cash.couponDueLabel === null ? "를" : ` ${input.cash.couponDueLabel}을`;
       return {
