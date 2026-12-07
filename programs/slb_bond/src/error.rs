@@ -101,6 +101,44 @@ pub enum SlbBondError {
     /// document. Zeros would be a report with no disclosure.
     #[msg("channel_signature is all zeros")]
     ChannelSignatureMissing,
+
+    // Settlement. Appended so every code above keeps its number.
+    #[msg("face_value must be greater than zero")]
+    FaceValueZero,
+
+    #[msg("maturity_ts must be after the current clock")]
+    MaturityNotInFuture,
+
+    /// The bond's own mint cannot be the payment token.
+    #[msg("payment mint is not the settlement's payment mint")]
+    PaymentMintMismatch,
+
+    #[msg("vault is not the settlement vault")]
+    VaultMismatch,
+
+    /// The coupon rate is `Period.rate_after_bps`, which the crank writes.
+    #[msg("period has not been cranked")]
+    PeriodNotCranked,
+
+    #[msg("settlement amount does not fit in u64")]
+    AmountOverflow,
+
+    #[msg("nothing to pay: the amount is zero")]
+    NothingToPay,
+
+    /// Units that moved between holders after an earlier payment would be
+    /// paid twice. The pool never pays more than it was funded.
+    #[msg("coupon pool has less left than this payment")]
+    CouponPoolExhausted,
+
+    #[msg("principal is already funded for every outstanding unit")]
+    PrincipalAlreadyFunded,
+
+    #[msg("clock is before maturity_ts")]
+    NotMatured,
+
+    #[msg("vault principal is less than this redemption")]
+    PrincipalNotFunded,
 }
 
 #[cfg(test)]
@@ -123,6 +161,15 @@ mod tests {
         assert_eq!(
             ERROR_CODE_OFFSET + (SlbBondError::OnTimeReplaceNotVerifier as u32),
             6027
+        );
+        // The settlement variants come after every earlier code.
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::ChannelSignatureMissing as u32),
+            6028
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::FaceValueZero as u32),
+            6029
         );
     }
 }
