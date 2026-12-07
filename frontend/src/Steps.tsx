@@ -243,8 +243,14 @@ export function ReportStep({
   next,
   txs,
   nav,
+  row,
   onSubmit,
-}: StepProps & { view: DemoView; onSubmit: (kind: DemoReportKind) => void }) {
+}: StepProps & {
+  view: DemoView;
+  /** This period's row from the period accounts. It has the coupon carried in. */
+  row: PeriodRow | null;
+  onSubmit: (kind: DemoReportKind) => void;
+}) {
   const periodIndex = view.periodIndex;
   const slot: ReportSlot | null = view.onTime ?? view.late;
   const slotLabel = view.onTime !== null ? "기한 내" : "지연";
@@ -263,6 +269,11 @@ export function ReportStep({
     held && breakdown !== null && slot !== null && slot.attainedScaled !== breakdown.attainedScaled;
   const fixture = fixturePath(kind, periodIndex);
   const status = slot === null ? "미제출" : misreported ? `${slotLabel} · 수치 불일치` : `${slotLabel} 제출`;
+  // What the report does to the coupon depends on the bond before this period's
+  // crank. After the crank, `stepped_up` may be this report's own doing.
+  const carried = row?.rateBeforeBps ?? null;
+  const steppedBefore =
+    view.outcome === PERIOD_OPEN ? view.steppedUp : carried === null ? null : carried > BASE_RATE_BPS;
 
   return (
     <section className="step">
@@ -358,7 +369,7 @@ export function ReportStep({
             total={breakdown.totalTonnes}
             attainedScaled={breakdown.attainedScaled}
             targetScaled={view.targetScaled}
-            steppedUp={view.steppedUp}
+            steppedUp={steppedBefore}
             documentOnly={misreported}
           />
           {misreported && slot !== null ? (
@@ -413,14 +424,14 @@ function ShareLine({
   total: number;
   attainedScaled: number;
   targetScaled: number;
-  /** The bond already took its one step-up. The coupon never steps down. */
-  steppedUp: boolean;
+  /** The bond took its one step-up before this period. `null` when the page cannot tell. */
+  steppedUp: boolean | null;
   /** The chain holds a different number for this document, so crank will not follow this result. */
   documentOnly: boolean;
 }) {
   // Compare the scaled integers, the way the program does, not the rounded labels.
   const met = attainedScaled <= targetScaled;
-  const effect = couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS);
+  const effect = steppedUp === null ? null : couponEffect(met, steppedUp, BASE_RATE_BPS, STEP_UP_BPS);
   return (
     <p className="share-line">
       <span>
@@ -432,7 +443,13 @@ function ShareLine({
       </span>
       <span className={met ? "share-effect share-met" : "share-effect share-miss"}>
         <Icon name={met ? "check" : "cross"} />
-        {documentOnly ? `문서 기준 ${met ? "달성" : "미달"}` : couponEffectLabel(effect)}
+        {documentOnly
+          ? `문서 기준 ${met ? "달성" : "미달"}`
+          : effect === null
+            ? met
+              ? "달성"
+              : "미달"
+            : couponEffectLabel(effect)}
       </span>
     </p>
   );
@@ -532,7 +549,7 @@ export function CrankStep({
             <b>
               {before === null || after === null ? `${view.currentRateBps} bp` : `${before} → ${after} bp`}
             </b>
-            {stepped && before !== null && after !== null ? (
+            {before === null || after === null ? null : stepped ? (
               <span className="result-delta">
                 <Icon name="up" />+{after - before} bp
               </span>
@@ -653,11 +670,18 @@ export function CouponStep({
   );
 }
 
+/** Everything the investor has been paid so far: every coupon, and the principal once redeemed. */
 function Received({ settlement }: { settlement: SettlementView }) {
+  const interest = settlement.coupons.reduce((sum, coupon) => sum + coupon.amount, 0);
   return (
     <p className="result" aria-live="polite">
-      <span className="result-k">투자자 수령액</span>
+      <span className="result-k">투자자 누적 수령액</span>
       <b className="cash-total">{formatCash(settlement.investorCash)}</b>
+      {settlement.redeemed ? (
+        <span className="result-delta">
+          원금 {formatCash(settlement.principalPaid)} + 이자 {formatCash(interest)}
+        </span>
+      ) : null}
     </p>
   );
 }

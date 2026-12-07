@@ -110,7 +110,7 @@ export function PeriodLedger({
         <h2>기간별 기록</h2>
         {settlement === null ? null : (
           <p className="cash-received" aria-live="polite">
-            <span className="k">투자자 수령액</span>
+            <span className="k">투자자 누적 수령액</span>
             <b>{formatCash(settlement.investorCash)}</b>
           </p>
         )}

@@ -67,8 +67,8 @@ export function AuditorPanel({
   slotVerifier: string | null;
   /** The presenter touched this panel. The page then stays on it when the clock moves the flow on. */
   onInteract: () => void;
-  /** A document was compared with this period's on-chain commitment. */
-  onAudited: (periodIndex: number) => void;
+  /** A document was compared with the on-chain commitment of the report on screen. */
+  onAudited: () => void;
   /** The button that leads to the flow's current step, when this is not it. */
   nav: ReactNode;
 }) {
@@ -165,9 +165,7 @@ export function AuditorPanel({
     try {
       const audit = auditReport(document, salt, Buffer.from(onChainHex, "hex"), onChainAttained);
       setVerdict({ ...audit, slot });
-      if (periodIndex !== null) {
-        onAudited(periodIndex);
-      }
+      onAudited();
     } catch (err) {
       setVerdict({ kind: "error", message: errorMessage(err) });
     }
@@ -284,7 +282,10 @@ export function AuditorPanel({
             autoComplete="off"
             value={channelToken}
             spellCheck={false}
-            onChange={(event) => setChannelToken(event.target.value)}
+            onChange={(event) => {
+              onInteract();
+              setChannelToken(event.target.value);
+            }}
           />
         </label>
       </div>

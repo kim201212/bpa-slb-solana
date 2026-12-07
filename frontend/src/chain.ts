@@ -697,7 +697,7 @@ export async function payCoupon(connection: Connection): Promise<string> {
  * the investor burns every unit for its face value. One transaction, signed
  * by both demo keys.
  */
-export async function redeemPrincipal(connection: Connection): Promise<string> {
+export async function redeemPrincipal(connection: Connection, report?: TxReport): Promise<string> {
   const program = client(connection);
   const admin = demoAdmin();
   const investor = demoInvestor();
@@ -712,7 +712,8 @@ export async function redeemPrincipal(connection: Connection): Promise<string> {
   const vault = cashAccount(paymentMint, bond);
   const owed = settlement.faceValue * Number(view.investor.amount);
   const instructions: TransactionInstruction[] = [];
-  if (settlement.principalFunded - settlement.principalPaid < owed) {
+  const funds = settlement.principalFunded - settlement.principalPaid < owed;
+  if (funds) {
     instructions.push(
       await program.methods
         .fundPrincipal(new BN(BOND_ID))
@@ -750,7 +751,9 @@ export async function redeemPrincipal(connection: Connection): Promise<string> {
       })
       .instruction(),
   );
-  return send(connection, admin, instructions, [investor]);
+  const signature = await send(connection, admin, instructions, [investor]);
+  report?.({ label: funds ? "fund_principal + redeem_principal" : "redeem_principal", signature, layer: "l1" });
+  return signature;
 }
 
 export function errorText(err: unknown): string {

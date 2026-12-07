@@ -170,7 +170,7 @@ Expected, within a few seconds:
 
 - Stage: `쿠폰`, the figure `500 bp`, and the mono caption `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line. The brass mark on the stair sits on the `500 bp` tread.
 - Stage: `비청정 연료 비중` `기간 0`, with `보고 기한` counting down one second at a time, from about `0:37`, over a brass bar that drains. The bar snaps instead of sliding when the window asks for reduced motion. `제출` `—`, verdict `보고 없음` under `기한 전`.
-- Stage: `기간별 기록` with `투자자 수령액` `0원`, the row `0` `—` `진행` `—` `—`, and the `원금` row: `만기까지 1:2x`, `1,000,000,000원`.
+- Stage: `기간별 기록` with `투자자 누적 수령액` `0원`, the row `0` `—` `진행` `—` `—`, and the `원금` row: `만기까지 1:2x`, `1,000,000,000원`.
 - The `시작` step: `발행 완료`. Rows: `채권` `GtomheLy…BiApQxGX`, `채권 mint`, `지급 토큰` (`데모용 원화 대역`), `허용 지갑` `4f4Zqmmh…c9WZLpH3` `잔액 1000` with a green `해제` badge, `두 번째 지갑` `JB6L2Cyg…AnWYsPe2` `잔액 0` with a grey `동결` badge, `공급 ID` `1234567`, and `액면 · 만기` `1,000,000원` with a UTC time about 90 seconds ahead. A new token account starts frozen; only the allowlisted wallet is thawed.
 - Under the rows, the six transactions the click sent, each tagged `L1` with its signature and a copy button: `initialize_bond`, `add_kyc`, `mint_to_investor`, `create second wallet account`, `create payment mint`, `init_settlement`. The bar at the foot reads `TX 로그 6` and shows the last one.
 - The rail: `시작` has its check, `보고` has the brass ring. The heading button `다음: 보고` has the navy fill.
@@ -190,7 +190,7 @@ Expected:
 - The step heading: `기한 내 제출`. The document line reads `기한 내 보유 · share-met.json · …`.
 - `attained` `3.114%` `3114000` `· 기한 내`. `commitment` `13bf0474…68789574`. `채널 TX`: the signature of the private-channel transaction that carries the document. `검증기관` `CvW3jokv…UQqqCBJA` and the submit time. There is no rating letter.
 - Two transactions: `채널` `memo (disclosure)`, with the same signature as the `채널 TX` row, and `L1` `submit_kpi_report`. The bar reads `TX 로그 8`.
-- The heading button reads `다음: 감사 · 0:3x`. The time on it is what is left until Crank is allowed.
+- The heading button reads `다음: 감사`. It carries no time: the check can run now. The time left until Crank is on the stage, under `보고 기한`.
 
 ## 6. Auditor hash-verify (0:45)
 
@@ -255,7 +255,7 @@ Expected:
 
 Click `다음: 이자 지급`. The row `기간 0 이자` reads `—` `—` `50,000,000원` `지급 대기`. Click **이자 지급**. One instruction pays the period 0 coupon to every holder; the demo has one.
 
-- `투자자 수령액` reads `50,000,000원`, on the step and on the stage. The `기간 0 이자` row reads `500 bp`, `50,000원`, `50,000,000원`, `지급 완료`. One transaction, `pay_coupon`.
+- `투자자 누적 수령액` reads `50,000,000원`, on the step and on the stage. The `기간 0 이자` row reads `500 bp`, `50,000원`, `50,000,000원`, `지급 완료`. One transaction, `pay_coupon`.
 - The stage row for period 0 ends in `50,000,000원`.
 - The heading button reads `다음: 다음 기간`.
 
@@ -285,7 +285,7 @@ Expected:
 - The big figure stays `500 bp`.
 - Stage: `제출` `6.228%` in coral, `>`, `목표 · 이하` `5.000%`, and the verdict `미달` with a cross under `Crank 전`. The dot on the track sits right of the target tick. The period row reads `1` `6.228%` `진행`.
 - The step: `기한 내 제출`. Rows VLSFO `4,000`, LNG `2,228`, methanol `93,772`, then `비청정 6,228 t ÷ 100,000 t = 6.228%`, `> 목표 5.000%`, and `미달 · 500 → 525 bp`. `attained` `6.228%` `6228000` `· 기한 내`, `commitment` `db9bc977…b69daa3d`. No rating letter. Two more transactions: `memo (disclosure)` and `submit_kpi_report`.
-- The heading button reads `다음: 감사 · 0:3x`. To skip the check on this period, click `Crank` on the rail instead.
+- The heading button reads `다음: 감사`. To skip the check on this period, click `Crank` on the rail instead.
 
 ## 10. Miss path, crank (1:40)
 
@@ -302,14 +302,14 @@ Expected:
 
 Click `다음: 이자 지급`, then **이자 지급**. The missed period pays the stepped rate.
 
-- The `기간 1 이자` row reads `525 bp`, `52,500원`, `52,500,000원`, `지급 완료`. `투자자 수령액` reads `102,500,000원`.
+- The `기간 1 이자` row reads `525 bp`, `52,500원`, `52,500,000원`, `지급 완료`. `투자자 누적 수령액` reads `102,500,000원`.
 - The heading button reads `다음: 만기 상환`, with the time left while the maturity is still ahead.
 
 Click it. Before the maturity the step reads `만기 대기`, with a `만기까지` countdown and **만기 상환** disabled. The maturity is 90 seconds after step 4. By this point it has usually passed: the heading reads `만기 경과` and the button has the navy fill. Rows: `원금` `1,000,000,000원 · 액면 1,000,000원 × 1,000 단위`, `이자 합계` `102,500,000원 · 2회`, `보유 단위` `1,000`, and `만기`.
 
 Click **만기 상환**. One transaction funds the principal and redeems it; the demo admin and the demo investor both sign.
 
-- The heading reads `상환 완료 · 채권 소각`. `투자자 수령액` reads `1,102,500,000원`. `원금` reads `1,000,000,000원 · 상환 완료`, and `보유 단위` reads `0 · 소각`. One transaction, `fund_principal + redeem_principal`.
+- The heading reads `상환 완료 · 채권 소각`. `투자자 누적 수령액` reads `1,102,500,000원`, with `원금 1,000,000,000원 + 이자 102,500,000원` beside it: the two coupons and the principal. `원금` reads `1,000,000,000원 · 상환 완료`, and `보유 단위` reads `0 · 소각`. One transaction, `fund_principal + redeem_principal`.
 - Stage: the `원금` row reads `상환 완료 · 채권 소각`. On the `시작` step, the allowlisted wallet's balance is `0`: the units were burned.
 - No button has the navy fill. The redemption is the last scripted click. The bar reads `TX 로그 16`; click it for the whole list, newest first. Step 11 still works after it.
 

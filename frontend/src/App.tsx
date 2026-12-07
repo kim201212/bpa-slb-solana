@@ -33,8 +33,10 @@ export function App() {
   const [txs, setTxs] = useState<TxEntry[]>([]);
   /** The step the presenter chose to look at. `null` follows the flow. */
   const [pinned, setPinned] = useState<FlowStepId | null>(null);
-  /** The period whose report went through the hash check in this tab. */
-  const [auditedPeriod, setAuditedPeriod] = useState<number | null>(null);
+  /** The report that went through the hash check in this tab. A replaced report is a new one. */
+  const [auditedReport, setAuditedReport] = useState<string | null>(null);
+  /** The run the log and the two marks above belong to. */
+  const [logRun, setLogRun] = useState<string | null>(null);
   /** Bumped after each action, so the period rows reload with the click. */
   const [pulse, setPulse] = useState(0);
 
@@ -83,27 +85,31 @@ export function App() {
   // The payment mint is new on every start, so it names one run of the demo.
   // The log survives a reload of that run and is dropped on a fresh validator.
   const runId = view?.settlement?.paymentMint ?? null;
-  useEffect(() => {
-    if (runId !== null) {
+  // Reset while rendering, so no effect ever sees one run's log under another run's id.
+  if (view === null && logRun !== null) {
+    setLogRun(null);
+    setTxs([]);
+    setPinned(null);
+    setAuditedReport(null);
+  } else if (runId !== null && runId !== logRun) {
+    setLogRun(runId);
+    if (logRun === null) {
+      // The start click logged its transactions before the mint was on screen. They are this run's.
       setTxs((current) => (current.length > 0 ? current : storedLog(runId)));
-    }
-  }, [runId]);
-  useEffect(() => {
-    if (runId !== null && txs.length > 0) {
-      window.sessionStorage.setItem(TX_LOG_KEY, JSON.stringify({ run: runId, entries: txs }));
-    }
-  }, [runId, txs]);
-
-  const bondGone = view === null;
-  useEffect(() => {
-    if (bondGone) {
-      setTxs([]);
+    } else {
+      // Another run replaced this one between two polls. Nothing of the old one carries over.
+      setTxs(storedLog(runId));
       setPinned(null);
-      setAuditedPeriod(null);
+      setAuditedReport(null);
     }
-  }, [bondGone]);
+  }
+  useEffect(() => {
+    if (logRun !== null && txs.length > 0) {
+      window.sessionStorage.setItem(TX_LOG_KEY, JSON.stringify({ run: logRun, entries: txs }));
+    }
+  }, [logRun, txs]);
 
-  const flow = demoFlow(flowInput(view, auditedPeriod));
+  const flow = demoFlow(flowInput(view, auditedReport));
   const shown = pinned ?? flow.current;
   const timelines = useBondTimelines(pulse);
   const now = useChainNow(view?.clock ?? null);
@@ -113,8 +119,10 @@ export function App() {
     step: FlowStepId,
     label: string | null,
     action: (report: TxReport) => Promise<string>,
+    /** The period the transaction acts on, when that is not the one on screen. */
+    actsOn?: number | null,
   ) {
-    const period = step === "start" ? null : (view?.periodIndex ?? null);
+    const period = step === "start" ? null : (actsOn ?? view?.periodIndex ?? null);
     // The last step is named for what it does this period. The click knows which it was.
     const stepTitle =
       id === "next" ? "다음 기간" : id === "redeem" ? "만기 상환" : (flow.steps.find((item) => item.id === step)?.title ?? step);
@@ -144,8 +152,16 @@ export function App() {
 
   const next = busy ? pending : nextAction(view, flow);
   const titles = Object.fromEntries(flow.steps.map((step) => [step.id, step.title])) as Record<FlowStepId, string>;
+  // A coupon can be paid for an earlier period. It still shows on the step that paid it.
   const stepTxs = (step: FlowStepId) =>
-    txs.filter((entry) => entry.step === step && (step === "start" || entry.period === (view?.periodIndex ?? null)));
+    txs.filter(
+      (entry) =>
+        entry.step === step &&
+        (step === "start" ||
+          (step === "coupon" && entry.period !== null && view !== null
+            ? entry.period <= view.periodIndex
+            : entry.period === (view?.periodIndex ?? null))),
+    );
   // Behind the flow, the way forward is the filled button. At the end there is no forward.
   const behind = !flow.finished && STEP_ORDER.indexOf(shown) < STEP_ORDER.indexOf(flow.current);
   const nav =
@@ -166,6 +182,12 @@ export function App() {
   // One filled button per view: the step's own action, or the way forward.
   const common = { busy, pending, next: behind ? null : next, nav };
   const slot = view?.onTime ?? view?.late ?? null;
+  const row =
+    view === null
+      ? null
+      : (timelines.bonds
+          ?.find((bond) => bond.address === view.bond)
+          ?.periods.find((period) => period.index === view.periodIndex) ?? null);
 
   return (
     <main className="screen" lang="ko" aria-busy={busy}>
@@ -199,6 +221,7 @@ export function App() {
             <ReportStep
               {...common}
               view={view}
+              row={row}
               txs={stepTxs("report")}
               onSubmit={(kind) =>
                 void run(kind, "report", "submit_kpi_report", (report) =>
@@ -218,7 +241,7 @@ export function App() {
               channelSignatureHex={slot?.channelSignatureHex ?? null}
               slotVerifier={slot?.verifier ?? null}
               onInteract={() => setPinned("audit")}
-              onAudited={setAuditedPeriod}
+              onAudited={() => setAuditedReport(reportKey(view))}
               nav={nav}
             />
           </div>
@@ -227,11 +250,7 @@ export function App() {
               {...common}
               view={view}
               now={now}
-              row={
-                timelines.bonds
-                  ?.find((bond) => bond.address === view.bond)
-                  ?.periods.find((period) => period.index === view.periodIndex) ?? null
-              }
+              row={row}
               txs={stepTxs("crank")}
               onCrank={() => void run("crank", "crank", "crank_period", () => crankPeriod(demoConnection()))}
             />
@@ -241,7 +260,15 @@ export function App() {
               {...common}
               view={view}
               txs={stepTxs("coupon")}
-              onPay={() => void run("coupon", "coupon", "pay_coupon", () => payCoupon(demoConnection()))}
+              onPay={() =>
+                void run(
+                  "coupon",
+                  "coupon",
+                  "pay_coupon",
+                  () => payCoupon(demoConnection()),
+                  view.settlement?.couponDue,
+                )
+              }
             />
           ) : null}
           {view !== null && shown === "close" ? (
@@ -253,9 +280,8 @@ export function App() {
               txs={stepTxs("close")}
               onNext={() => void run("next", "close", "open_next_period", () => openNextPeriod(demoConnection()))}
               onRedeem={() =>
-                void run("redeem", "close", "fund_principal + redeem_principal", () =>
-                  redeemPrincipal(demoConnection()),
-                )
+                // It funds the vault only when the vault is short, so it names its own transaction.
+                void run("redeem", "close", null, (report) => redeemPrincipal(demoConnection(), report))
               }
             />
           ) : null}
@@ -273,7 +299,19 @@ export function App() {
   );
 }
 
-function flowInput(view: DemoView | null | undefined, auditedPeriod: number | null): FlowInput | null {
+/**
+ * Names one report: the period, the slot's commitment, its channel transaction
+ * and the signed number. A report sent over an earlier one gets a new name.
+ */
+function reportKey(view: DemoView | null): string | null {
+  const slot = view?.onTime ?? view?.late ?? null;
+  if (view === null || slot === null) {
+    return null;
+  }
+  return [view.bond, view.periodIndex, slot.commitmentHex, slot.channelSignatureHex, slot.attainedScaled].join(":");
+}
+
+function flowInput(view: DemoView | null | undefined, auditedReport: string | null): FlowInput | null {
   if (view === null || view === undefined) {
     return null;
   }
@@ -283,7 +321,7 @@ function flowInput(view: DemoView | null | undefined, auditedPeriod: number | nu
     clock: view.clock,
     reportDeadline: view.reportDeadline,
     hasOnTimeReport: view.onTime !== null,
-    audited: auditedPeriod === view.periodIndex,
+    audited: auditedReport !== null && auditedReport === reportKey(view),
     cash:
       view.settlement === null
         ? null
@@ -313,15 +351,19 @@ function nextAction(view: DemoView | null, flow: FlowView): ActionId | null {
     case "coupon":
       return "coupon";
     case "close":
-      return flow.closeAction;
+      // Before maturity the redeem button is disabled. Nothing is the next thing to press.
+      return flow.wait === null ? flow.closeAction : null;
     default:
       return null;
   }
 }
 
-/** ` · 0:21` while the current step waits on the clock. */
+/** ` · 0:21` while the current step's own button waits on the clock. The audit has no such button. */
 function waitText(view: DemoView | null, flow: FlowView, now: number | null): string {
   if (view === null || now === null || flow.wait === null) {
+    return "";
+  }
+  if (flow.current !== "crank" && flow.current !== "close") {
     return "";
   }
   const until = flow.wait === "deadline" ? view.reportDeadline + 1 : (view.settlement?.maturity ?? now);

@@ -708,12 +708,20 @@ button.supply-tab[aria-pressed="true"] {
   padding: 6px var(--space-xs);
 }
 
+/* The box grows to the document, so the whole JSON is on screen without scrolling it. */
 .auditor textarea {
   min-height: 4.5rem;
-  height: 4.5rem;
+  max-height: 60vh;
+  field-sizing: content;
   resize: vertical;
   line-height: 1.4;
   word-break: break-all;
+}
+
+@supports not (field-sizing: content) {
+  .auditor textarea {
+    height: 12rem;
+  }
 }
 
 .auditor input {
@@ -837,7 +845,6 @@ button.supply-tab[aria-pressed="true"] {
 
   .auditor textarea {
     min-height: 3.4rem;
-    height: 3.4rem;
   }
 
   .auditor input {
