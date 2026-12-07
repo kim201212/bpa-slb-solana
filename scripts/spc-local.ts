@@ -17,7 +17,7 @@
 // Needs Docker with compose 2.24 or later. The app image is linux/amd64.
 
 import { spawnSync } from "child_process";
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { Keypair } from "@solana/web3.js";
@@ -29,6 +29,14 @@ const REPO = path.join(HOME, "repo");
 const ENV_FILE = path.join(HOME, "stack.env");
 const USERS_FILE = path.join(HOME, "users.json");
 const OVERRIDE = path.join(ROOT, "scripts", "spc-local", "compose.override.yml");
+/**
+ * One compose project per checkout. The secrets live in this checkout, so a
+ * project shared by two checkouts would have one of them delete the other's
+ * volumes on its first `up`.
+ */
+const PROJECT = `slb-spc-${createHash("sha256").update(fs.realpathSync(ROOT)).digest("hex").slice(0, 8)}`;
+/** Upstream fixes the container names, so only one checkout's stack runs at a time. */
+const CONTAINER_PREFIX = "private-channel-";
 
 const UPSTREAM = "https://github.com/solana-foundation/solana-private-channels";
 const TAG = "v1.0.0";
@@ -86,7 +94,7 @@ function compose(args: string[]): string[] {
   return [
     "compose",
     "-p",
-    "slb-spc",
+    PROJECT,
     "-f",
     path.join(REPO, "docker-compose.yml"),
     "-f",
@@ -112,15 +120,46 @@ function secret(): string {
   return randomBytes(24).toString("hex");
 }
 
-function checkout(): void {
-  if (!fs.existsSync(path.join(REPO, "docker-compose.yml"))) {
-    fs.mkdirSync(HOME, { recursive: true });
-    log(`cloning ${UPSTREAM} at ${TAG}`);
-    must("git", ["clone", "--quiet", "--depth", "1", "--branch", TAG, UPSTREAM, REPO]);
+function atPinnedCommit(): boolean {
+  // Without its own .git, `git -C` would answer for the repository around it.
+  if (!fs.existsSync(path.join(REPO, ".git")) || !fs.existsSync(path.join(REPO, "docker-compose.yml"))) {
+    return false;
   }
-  const head = must("git", ["-C", REPO, "rev-parse", "HEAD"], { quiet: true }).trim();
-  if (!head.startsWith(COMMIT)) {
-    throw new SpcFailure(`${REPO} is at ${head.slice(0, 7)}, not ${TAG} (${COMMIT}). Run \`npm run spc -- down\` and try again.`);
+  const head = run("git", ["-C", REPO, "rev-parse", "HEAD"], { quiet: true });
+  return head.status === 0 && head.stdout.trim().startsWith(COMMIT);
+}
+
+function checkout(): void {
+  if (atPinnedCommit()) {
+    return;
+  }
+  // Missing, an interrupted clone, or another commit. The directory is this
+  // script's own clone, so replace it.
+  fs.rmSync(REPO, { recursive: true, force: true });
+  fs.mkdirSync(HOME, { recursive: true });
+  log(`cloning ${UPSTREAM} at ${TAG}`);
+  must("git", ["clone", "--quiet", "--depth", "1", "--branch", TAG, UPSTREAM, REPO]);
+  if (!atPinnedCommit()) {
+    throw new SpcFailure(`${UPSTREAM} ${TAG} is not at ${COMMIT}. Check the tag before changing COMMIT in scripts/spc-local.ts.`);
+  }
+}
+
+/** Refuse to start while another checkout's stack holds the container names and the ports. */
+function refuseForeignStack(): void {
+  const listed = must(
+    "docker",
+    ["ps", "-a", "--filter", `name=^${CONTAINER_PREFIX}`, "--format", '{{.Label "com.docker.compose.project"}}'],
+    { quiet: true },
+  );
+  const foreign = [...new Set(listed.split("\n").map((line) => line.trim()))].filter(
+    (project) => project !== "" && project !== PROJECT,
+  );
+  if (foreign.length > 0) {
+    const name = foreign[0];
+    throw new SpcFailure(
+      `another checkout's channel stack is here (compose project ${name}). ` +
+        `Stop it there with \`npm run spc -- down\`, or from anywhere with \`docker compose -p ${name} down -v\`, then try again.`,
+    );
   }
 }
 
@@ -232,7 +271,6 @@ async function ensureTokens(): Promise<void> {
       }
       who.id = answer.json.id;
     }
-    writeSecret(USERS_FILE, JSON.stringify(users));
     log(`promoting ${users.operator.username} to operator`);
     must(
       "docker",
@@ -253,6 +291,9 @@ async function ensureTokens(): Promise<void> {
       ]),
       { quiet: true },
     );
+    // Kept only once the promotion is in. A later `up` trusts this file and
+    // does not promote again, so a failed promotion must leave none behind.
+    writeSecret(USERS_FILE, JSON.stringify(users));
   }
   // The role is read at login, so the operator logs in after the promotion.
   writeSecret(OPERATOR_TOKEN_FILE, await login(users.operator));
@@ -262,9 +303,10 @@ async function ensureTokens(): Promise<void> {
 async function up(): Promise<void> {
   must("docker", ["info", "--format", "{{.ServerVersion}}"], { quiet: true });
   checkout();
+  refuseForeignStack();
   if (ensureEnv()) {
-    // New passwords cannot open volumes an earlier run made, here or in another
-    // checkout of this repository. Start from none.
+    // New passwords cannot open volumes an earlier run of this checkout made.
+    // Start from none.
     fs.rmSync(USERS_FILE, { force: true });
     must("docker", compose(["down", "-v", "--remove-orphans"]), { quiet: true });
   }

@@ -1,8 +1,9 @@
 // The disclosure against a real Solana Private Channels gateway.
 //
 // Skipped unless SLB_SPC_URL is set, so `npm test` and CI stay on the stub.
-// To run it: `npm run spc -- up`, then
-//   SLB_SPC_URL=http://127.0.0.1:38899 npm test
+// To run it: `npm run spc -- up`, then the suite the way CI runs it, which
+// starts the validator the second half needs:
+//   SLB_SPC_URL=http://127.0.0.1:38899 NO_DNA=1 anchor test --validator legacy
 // The tokens are read from target/spc-local/*.token, or from the files
 // SLB_SPC_OPERATOR_TOKEN_FILE and SLB_SPC_USER_TOKEN_FILE name.
 import * as anchor from "@anchor-lang/core";
@@ -122,11 +123,18 @@ describe("private-channel disclosure on a real gateway", function () {
     // Byte 0 is the signature count. The signature is the next 64 bytes.
     wire[1] ^= 0xff;
     const answer = await rejectionOrValue(client.call("sendTransaction", [wire.toString("base64"), { encoding: "base64" }]));
-    // Either the gateway refuses it outright, or it answers and never lands it.
-    if (!(answer instanceof Error)) {
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-      const status = await client.signatureStatus(base58Encode(wire.subarray(1, 65)));
-      assert.isNull(status);
+    // The gateway may refuse it outright. Only its own JSON-RPC error counts:
+    // a gateway that is down or a wrong URL is not a refusal.
+    if (answer instanceof Error) {
+      assert.instanceOf(answer, ChannelRpcError, answer.message);
+      assert.notEqual((answer as ChannelRpcError).code, 0, answer.message);
+    }
+    // Refused or accepted, it must never land. A good one gets 30 s in postDisclosure.
+    const signature = base58Encode(wire.subarray(1, 65));
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      assert.isNull(await client.signatureStatus(signature));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   });
 });

@@ -715,7 +715,7 @@ Run on 7 Dec 2026 against that gateway, with the client and the stub unchanged:
 | `npm run demo -- --channel-url http://127.0.0.1:38899` | whole met-then-miss run | Both periods audited from the channel, 500 then 525 bp |
 | The page, in headless Chrome, started by `npm run stage:spc` | 로컬 데모 시작, 달성 제출, 채널에서 불러오기, 해시 확인 | Refused without a token, loaded with the operator token, 일치 |
 
-`tests/private_channel_spc.ts` is skipped unless `SLB_SPC_URL` names a gateway, so `npm test` and CI stay on the stub. To run it: `npm run spc -- up`, then `SLB_SPC_URL=http://127.0.0.1:38899 npm test`.
+`tests/private_channel_spc.ts` is skipped unless `SLB_SPC_URL` names a gateway, so `npm test` and CI stay on the stub. To run it: `npm run spc -- up`, then `SLB_SPC_URL=http://127.0.0.1:38899 NO_DNA=1 anchor test --validator legacy`. Plain `npm test` starts no validator, and the submit-and-audit half needs one.
 
 Not checked: the escrow, deposits and withdrawals (the disclosure uses none), a gateway on another machine, and a stack built from source. The stack is not on devnet; nobody hosts a public gateway.
 
