@@ -72,7 +72,7 @@ export function demoFlow(input: FlowInput | null): FlowView {
   if (input.hasOnTimeReport) {
     return {
       steps: build({ open: "done", submit: "done", record: "done", crank: "current" }),
-      now: "보고가 온체인에 기록됐습니다. 쿠폰은 아직 그대로입니다. 기한이 지나면 Crank를 누를 수 있습니다.",
+      now: "보고가 온체인에 기록됐습니다. 쿠폰은 아직 그대로입니다. 기다리는 동안 해시 대조(Auditor check)를 보여 줄 수 있고, 기한이 지나면 Crank를 누를 수 있습니다.",
     };
   }
   return {

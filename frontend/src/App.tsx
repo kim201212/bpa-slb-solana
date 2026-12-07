@@ -335,6 +335,12 @@ export function App() {
 
         <SupplyPanel view={view} />
 
+        <AuditorPanel
+          periodIndex={view?.periodIndex ?? null}
+          onTimeHex={view?.onTime?.commitmentHex ?? null}
+          lateHex={view?.late?.commitmentHex ?? null}
+        />
+
         <BondTimeline />
 
         {view !== null ? (
@@ -350,12 +356,6 @@ export function App() {
             </p>
           </section>
         ) : null}
-
-        <AuditorPanel
-          periodIndex={view?.periodIndex ?? null}
-          onTimeHex={view?.onTime?.commitmentHex ?? null}
-          lateHex={view?.late?.commitmentHex ?? null}
-        />
 
         {lastSignature !== null ? (
           <p className="hint">

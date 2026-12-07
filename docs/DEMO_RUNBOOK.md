@@ -130,7 +130,7 @@ The page shows:
 - `Clock sysvar is unread.` in a small mono caption.
 - `No demo bond on this validator yet.` The disclaimer sits at the bottom of the navy stage.
 - In the work area, under `Demo steps`, the button **Start local demo**. That button has the navy fill and brass ring. It is the next click. There is no countdown until a period exists.
-- The auditor panel is already on this empty page, under the timeline. It opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
+- The auditor panel is already on this empty page. It is the card with the brass top edge, directly under `제출 데이터` and above the timeline, headed `해시 대조` `Auditor check`. Its first bar says `비교 대상 없음` until a report is on chain, then `비교 대상` with the period, the slot, and the commitment. `해시 대조로 이동 ↓` in the `제출 데이터` panel scrolls to it. Under the bar it reads `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` The KPI box is `fixtures/auditor/matching.json` (`busan-port-bunkering-supply/v1`, `example_data` true, the same lines as `fixtures/bunkering/share-met.json`) and the salt box is 32 bytes of `0xA5`. Leave both. **Check commitment** before a report has no on-chain hash to compare. The check in step 6 is the one that reads a report.
 - Bond timeline: `No bond accounts on this validator.` The long fixture note sits behind `Demo fixture files`.
 - At the foot of the work area: `Polls http://127.0.0.1:8899 every 2 seconds. Each new period stores a report deadline about 40 seconds ahead.`
 
@@ -149,11 +149,11 @@ Expected, within a few seconds:
 - A small mono caption reads `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line.
 - The target bar marks `5.000%` below the track and, with no report, `No report yet` above it. The attained figure, when there is one, sits clear of the track. The caption includes `Period 0 · Open`. Supply ID `1234567` and the bond line `Gtom...QxGX` are in the one facts row. The full address is the title tooltip. Open `Supply ID field` for `vessel_imo`.
 - The deadline is a UTC time about 40 seconds ahead, in that same facts row. On the stage, the label `Time left` sits over a figure that counts down one second at a time from the last clock sample, for example `0:32`. A brass bar under that figure shrinks as the seconds fall. It snaps instead of sliding when the window asks for reduced motion. The mono caption under the bar reads `Clock sysvar <now> is still at or before report_deadline <deadline>.`
-- One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` heading and its buttons are on that first screen while only period 0 is open.
+- One `Reports` row: `On-time` `None`, and `Late` `None`. It sits under the timeline. The `Auditor check` card is above the timeline, under `제출 데이터`.
 - Wallets, along the bottom of the stage: `New token accounts start frozen. Only allowlisted wallets are thawed.`, then `Allowlisted wallet` with a green `Thawed` badge, and `Second wallet` with a grey `Frozen` badge.
 - Open `Wallet accounts` for the full lines: `Allowlisted wallet. 4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3 · balance 1000 · thawed. holds 1000 units.` and `Second wallet. JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2 · balance 0 · frozen. account stays frozen.`
 - **Submit met** has the navy fill and brass ring. **Crank** is disabled, with `Crank stays off until the deadline passes.` **Submit miss** and **Open next period** are enabled. Leave **Open next period** alone until step 8. **Submit met** is the next click.
-- Below the auditor panel, `Last signature` is the bond address `GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX`. Later clicks replace that line with a transaction signature.
+- Near the bottom of the right column, under the `Reports` row, `Last signature` is the bond address `GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX`. Later clicks replace that line with a transaction signature.
 - Bond timeline table, period 0: outcome `Open`, attained `no report yet`, coupon written `not written`. Above the table: `base 500 bp · step 25 bp · current 500 bp`.
 - Open `Coupon record` on that row. It holds `TARGET 5.000% (5000000)`, `ATTAINED no report yet`, `BEFORE 500 bp → AFTER not written`, and the unset placeholder: `rate_after_bps 0 (open, not a coupon)`, `cranked_at 0`, `on_time_attained_scaled 0`, and `on_time_commitment` `not used in demo`. `AFTER not written` is that placeholder. The record stays this way until crank.
 
@@ -176,9 +176,9 @@ Expected:
 
 Do this while period 0 is still the current period, after **Submit met** and before **Open next period**. Use the seconds that remain while the clock line says `still at or before`. If that line has flipped to `past`, do step 7 first, then come back to this check before **Open next period**. Crank leaves the on-time commitment in place.
 
-The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel sits in the work area, under the `Reports` row, and above the `Last signature` line. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put. Scroll the work area if a later period pushes the check down.
+The panel opens with `Fixed demo document. Raw data stays off-chain; only its hash and signature are on-chain.` It compares the KPI box to that period's on-time commitment. The salt box is already 32 bytes of `0xA5` (`a5` sixty-four times). Leave it. The panel is the card directly under `제출 데이터` and above the timeline. `해시 대조로 이동 ↓` in the supply-data panel scrolls to it. While period 0 is the only row, the `Auditor check` heading and the fixture buttons are on the first screen. The navy stage stays put.
 
-The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**.
+The KPI box starts as `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **Check commitment**, the navy button. The result is a banner: the word in large type, one Korean line on what it means, then the two hashes.
 
 Expected:
 
