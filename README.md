@@ -20,7 +20,7 @@ This section is the pitch's framing. None of it is program behavior, and the fig
 
 **Link to the Arctic route.** The link is indirect. A ship that sails the route from Busan can only bunker clean fuel there if the port supplies it. The bond pays for that supply and penalizes the issuer when the port's fuel mix does not move. It does not fund Arctic sailings, set a rule for ships on the route, or measure their emissions. Nothing in the program or the supply file names a route.
 
-**KPI scope.** The measured KPI is the non-clean-fuel share of all bunkering supplied at Busan port, in percent. Lower is better. That is the wording to use on stage. "Clean-fuel share of ships departing Busan" is not what the code measures: the figure counts tonnes supplied, not ships, it misses a ship that leaves Busan without bunkering there, and it does not single out Arctic sailings. The supply schema has no vessel, destination, or route field. Narrowing the scope to Arctic departures is on the [roadmap](docs/PLAN.md#roadmap-not-in-the-121215-build) and is not built.
+**KPI scope.** The measured KPI is the non-clean-fuel share of all bunkering supplied at Busan port, in percent. Lower is better. That is the wording to use on stage. "Clean-fuel share of ships departing Busan" is not what the code measures: the figure counts tonnes supplied, not ships, it misses a ship that leaves Busan without bunkering there, and it does not single out Arctic sailings. The supply schema has no per-ship, destination, or route field: `imo` and `vessel_name` label the supply series, not a ship. Narrowing the scope to Arctic departures is on the [roadmap](docs/PLAN.md#roadmap-not-in-the-1211215-build) and is not built.
 
 ## Docs
 
