@@ -318,7 +318,7 @@ After the redemption, **새 채권으로 다시 시작** moves the page to the n
 
 - The first bond stays on chain as it was. The page no longer shows it.
 - The new bond has a new address, a new bond mint, and a new payment token. The `Bond` row in [Addresses that stay put](#addresses-that-stay-put) is the first bond only. The wallets and the verifier are the same.
-- The tab keeps the bond number, so a reload stays on the new bond. A new tab, or a tab opened in another window, starts on the first bond again.
+- The tab keeps the bond number, so a reload stays on the new bond. A new tab, or a tab opened in another window, starts on the first bond again. After `scripts/stage.sh` is run again, a tab left open goes back to the first bond by itself: the bond before its number is not on the new chain.
 
 A scripted run on one stage did this twice in one tab: a met run that ended at `1,250,000,000원`, the button, then a miss run that ended at `1,255,000,000원`, with no console errors. Each run has its own 60-second maturity from its own **로컬 데모 시작** click.
 

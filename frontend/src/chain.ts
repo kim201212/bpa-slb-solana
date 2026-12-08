@@ -80,8 +80,11 @@ function storedBondId(): number {
   return Number.isSafeInteger(raw) && raw >= FIRST_BOND_ID ? raw : FIRST_BOND_ID;
 }
 
-export function currentBondId(): number {
-  return activeBondId;
+function selectBond(id: number): void {
+  activeBondId = id;
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(BOND_ID_KEY, String(id));
+  }
 }
 export const VESSEL_IMO = 1_234_567;
 export const TARGET_SCALED = 5_000_000;
@@ -383,8 +386,18 @@ export async function readClock(connection: Connection): Promise<number> {
 export async function loadDemo(connection: Connection): Promise<DemoView | null> {
   const program = client(connection);
   const admin = demoAdmin();
-  const bond = bondPda(program.programId, admin.publicKey, activeBondId);
-  const bondInfo = await connection.getAccountInfo(bond);
+  let bond = bondPda(program.programId, admin.publicKey, activeBondId);
+  let bondInfo = await connection.getAccountInfo(bond);
+  if (bondInfo === null && activeBondId > FIRST_BOND_ID) {
+    // A later number is reached one bond at a time, so the bond before it is on chain.
+    // When it is not, the validator is a new one: start from the first bond again.
+    const before = bondPda(program.programId, admin.publicKey, activeBondId - 1);
+    if ((await connection.getAccountInfo(before)) === null) {
+      selectBond(FIRST_BOND_ID);
+      bond = bondPda(program.programId, admin.publicKey, activeBondId);
+      bondInfo = await connection.getAccountInfo(bond);
+    }
+  }
   if (bondInfo === null) {
     return null;
   }
@@ -475,10 +488,7 @@ export async function moveToNextBond(connection: Connection): Promise<number> {
   while ((await connection.getAccountInfo(bondPda(program.programId, admin, next))) !== null) {
     next += 1;
   }
-  activeBondId = next;
-  if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(BOND_ID_KEY, String(next));
-  }
+  selectBond(next);
   return next;
 }
 

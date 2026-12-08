@@ -346,6 +346,9 @@ describe("demo guide: flow", () => {
     const body = chain.slice(chain.indexOf("export async function moveToNextBond"), chain.indexOf("export async function startDemo"));
     assert.include(body, "let next = activeBondId + 1;");
     assert.include(body, "!== null) {\n    next += 1;");
+    assert.include(body, "selectBond(next);");
+    // A tab that remembers a later number on a new validator goes back to the first bond.
+    assert.include(chain, "if ((await connection.getAccountInfo(before)) === null) {\n      selectBond(FIRST_BOND_ID);");
     assert.notInclude(body, ".rpc(");
     assert.notInclude(body, "sendTransaction");
     // No instruction is built with a fixed bond number any more.
