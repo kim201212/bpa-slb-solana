@@ -683,6 +683,30 @@ describe("settlement", () => {
       assert.isTrue(after.bond.steppedUp);
     });
 
+    it("refuses the report's own verifier as auditor or as resolver", async () => {
+      // The verifier that signed the report is named auditor: it cannot audit its own report.
+      const verifier = Keypair.generate();
+      const selfAudited = await openBond(216, verifier.publicKey, "future");
+      await submitMet(selfAudited, verifier);
+      await setPolicy(selfAudited, verifier.publicKey, Keypair.generate().publicKey, 3_600, 3_600);
+      await provider.sendAndConfirm(
+        new Transaction().add(
+          SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: verifier.publicKey, lamports: 10_000_000 }),
+        ),
+      );
+      await expectCode(submitAudit(selfAudited, verifier, AUDIT_MATCH), "AuditNotIndependent");
+
+      // Nor can it rule on the audit of its own report.
+      const judge = Keypair.generate();
+      const selfRuled = await openBond(217, judge.publicKey, "soon");
+      await submitMet(selfRuled, judge);
+      const auditor = Keypair.generate();
+      await setPolicy(selfRuled, auditor.publicKey, judge.publicKey, 3_600, 3_600);
+      await submitAudit(selfRuled, auditor, AUDIT_MISMATCH);
+      await waitUntilClockAfter(selfRuled.deadline);
+      await expectCode(resolveAudit(selfRuled, judge, false), "AuditNotIndependent");
+    });
+
     it("needs no audit when there is no on-time report", async () => {
       const opened = await openBond(215, Keypair.generate().publicKey, "soon");
       await setPolicy(opened, Keypair.generate().publicKey, Keypair.generate().publicKey, 3_600, 3_600);

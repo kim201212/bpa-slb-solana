@@ -212,6 +212,10 @@ pub enum SlbBondError {
 
     #[msg("audit account data is not an Audit")]
     AuditAccountInvalid,
+
+    /// A verifier cannot audit, or rule on the audit of, a report it signed.
+    #[msg("the auditor and the resolver must not be the verifier that signed the report")]
+    AuditNotIndependent,
 }
 
 #[cfg(test)]

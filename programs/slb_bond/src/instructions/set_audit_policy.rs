@@ -14,7 +14,9 @@
 //! runs from the end of the audit window.
 //!
 //! The issuer gains from an overturned mismatch, so neither key may be the
-//! admin, and one key cannot hold both roles.
+//! admin, and one key cannot hold both roles. Neither may be the verifier
+//! that signed the report in question either: `submit_audit` and
+//! `resolve_audit` check that against the report itself.
 
 use anchor_lang::prelude::*;
 

@@ -2681,6 +2681,11 @@
       "code": 6061,
       "name": "AuditAccountInvalid",
       "msg": "audit account data is not an Audit"
+    },
+    {
+      "code": 6062,
+      "name": "AuditNotIndependent",
+      "msg": "the auditor and the resolver must not be the verifier that signed the report"
     }
   ],
   "types": [

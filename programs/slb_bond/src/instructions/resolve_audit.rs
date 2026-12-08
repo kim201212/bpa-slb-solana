@@ -40,6 +40,10 @@ pub fn handler(
     if !report.on_time_present || report.on_time_revision != audit.report_revision {
         return err!(SlbBondError::AuditStale);
     }
+    // A verifier does not rule on the audit of its own report.
+    if report.on_time_verifier == ctx.accounts.resolver.key() {
+        return err!(SlbBondError::AuditNotIndependent);
+    }
 
     let audit = &mut ctx.accounts.audit;
     audit.resolution = if uphold {

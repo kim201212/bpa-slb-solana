@@ -300,6 +300,7 @@ Three keys, three roles:
 `set_audit_policy(bond_id, auditor, resolver, audit_window_secs, resolve_window_secs)`. Accounts: admin (signer), bond, period `0`.
 
 - The auditor and the resolver are two different keys, and neither is the admin. The issuer gains from an overturned mismatch. Both windows are positive (`AuditPolicyInvalid`, 6050).
+- Neither is the verifier that signed the report in question. `submit_audit` and `resolve_audit` compare the signer with the report's `on_time_verifier` and fail with `AuditNotIndependent` (6062): a verifier does not audit its own report, or rule on that audit.
 - The bond has no policy yet (`AuditPolicyAlreadySet`, 6051).
 - `bond.next_period_index == 1` and period `0` is still Open (`AuditPolicyTooLate`, 6052).
 - A signer other than `bond.admin` fails with `Unauthorized`.
@@ -352,7 +353,7 @@ The mismatch, uphold, overturn, and timeout paths are covered by the on-chain te
 
 ### Coupon and principal
 
-The four settlement instructions were added after the first nine. Their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029). `set_schedule` came after them, and its five errors run from `ScheduleInvalid` (6045) to `NotObservationPeriod` (6049). The three audit instructions came after that, with twelve errors from `AuditPolicyInvalid` (6050) to `AuditAccountInvalid` (6061). No earlier error number changed. `Bond` and `Period` each grew at the end, and `crank_period` takes one more account, `audit`.
+The four settlement instructions were added after the first nine. Their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029). `set_schedule` came after them, and its five errors run from `ScheduleInvalid` (6045) to `NotObservationPeriod` (6049). The three audit instructions came after that, with thirteen errors from `AuditPolicyInvalid` (6050) to `AuditNotIndependent` (6062). No earlier error number changed. `Bond` and `Period` each grew at the end, and `crank_period` takes one more account, `audit`.
 
 - **Payment token.** An SPL Token mint, or a Token-2022 mint with no extensions, other than the bond mint. `init_settlement` checks that the mint account is 82 bytes and fails with `PaymentMintHasExtensions` otherwise. That keeps out a transfer fee, which would leave a receiver short of the recorded amount, and a transfer hook or permanent delegate, which could move the vault's cash. The demo creates its own mint with 0 decimals as a stand-in for a KRW stablecoin. It is not a stablecoin.
 - **Coupon.** The stated rate is annual, and one period pays an equal share of it: `per_unit = face_value * coupon_rate_bps / (10_000 * coupons_per_year)`, rounded down (`coupon_per_unit` in `programs/slb_bond/src/settlement.rs`). `coupons_per_year` is `1` on a bond with no schedule, so such a bond pays the full stated rate per period. There is no day-count fraction. Period N pays `Period.coupon_rate_bps`, the bond's rate before that period's crank. A period that misses pays its own coupon at the old rate, and the next period pays the stepped one. `pay_coupon` refuses an open period with `PeriodNotCranked`, a period other than `coupons_paid` with `CouponOutOfOrder`, and a second payment for the same period at `init`.

@@ -10,6 +10,8 @@
 //! reads a stale verdict as no audit. The auditor may sign again while the
 //! period is open and the resolver has not ruled.
 //!
+//! The auditor is never the verifier that signed the report it audits.
+//!
 //! Seeds: audit `["audit", bond, period_index_le]`.
 
 use anchor_lang::prelude::*;
@@ -36,6 +38,10 @@ pub fn handler(
     let report = &ctx.accounts.kpi_report;
     if !report.on_time_present {
         return err!(SlbBondError::AuditReportMissing);
+    }
+    // A verifier does not audit its own report.
+    if report.on_time_verifier == ctx.accounts.auditor.key() {
+        return err!(SlbBondError::AuditNotIndependent);
     }
     if ctx.accounts.audit.resolution != AUDIT_UNRESOLVED {
         return err!(SlbBondError::AuditAlreadyResolved);
