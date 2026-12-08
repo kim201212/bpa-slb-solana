@@ -116,7 +116,7 @@ pub enum SlbBondError {
     #[msg("vault is not the settlement vault")]
     VaultMismatch,
 
-    /// The coupon rate is `Period.rate_after_bps`, which the crank writes.
+    /// The coupon rate is `Period.coupon_rate_bps`, which the crank writes.
     #[msg("period has not been cranked")]
     PeriodNotCranked,
 
@@ -157,6 +157,23 @@ pub enum SlbBondError {
     /// A transfer fee would leave the receiver short of the amount recorded.
     #[msg("payment mint must have no Token-2022 extensions")]
     PaymentMintHasExtensions,
+
+    // Schedule. Appended so every code above keeps its number.
+    #[msg("schedule needs at least one period and one coupon a year, and an observation period inside it")]
+    ScheduleInvalid,
+
+    #[msg("the bond already has a schedule")]
+    ScheduleAlreadySet,
+
+    /// The schedule decides how period 0 is cranked.
+    #[msg("a schedule can only be set while period 0 is the only period and is open")]
+    ScheduleTooLate,
+
+    #[msg("the schedule has no period after its last one")]
+    ScheduleComplete,
+
+    #[msg("this period is not the bond's observation period and takes no report")]
+    NotObservationPeriod,
 }
 
 #[cfg(test)]

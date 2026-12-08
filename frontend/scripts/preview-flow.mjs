@@ -1,8 +1,9 @@
-// Drives the production preview (vite preview) through the met-then-miss demo,
-// one step panel at a time, with the coupon after each crank and the principal
-// at maturity. After a click the page stays on that step; the "다음: …" button
-// in the step heading leads to the next one.
-// Requires a local validator on :8899 and `vite preview` on :4173.
+// Drives the production preview (vite preview) through the 20-quarter demo, one step panel at a time:
+// issue, quarters 1 to 11 in one click, the missed KPI report of quarter 12, the hash check, the crank
+// that steps the coupon from quarter 13, quarters 12 to 20 in one click, and the principal at maturity.
+// After a click the page stays on that step; the "다음: …" button in the step heading leads to the next
+// one. The first coupon run is the exception: it ends on the report step, with the 20-second window open.
+// Requires a fresh local validator on :8899 and `vite preview` on :4173.
 // Uses the system Chrome so the built bundle, not the dev server, sends the transactions.
 // CHROME_BIN names the browser binary (default google-chrome). PREVIEW_HEADLESS=1 runs it headless.
 
@@ -193,8 +194,16 @@ async function waitFor(send, label, expression, timeoutMs) {
   throw new Error(`timed out waiting for ${label}\n${last}`);
 }
 
-function commitmentOf(relativeFile) {
-  const canonical = fs.readFileSync(path.join(repoRoot, relativeFile), "utf8").trim();
+/**
+ * Commitment of a canonical fixture with the demo salt, as the page hashes it for `period`:
+ * the same bytes with `period_index` set to that period.
+ */
+function commitmentOf(relativeFile, period) {
+  const file = fs.readFileSync(path.join(repoRoot, relativeFile), "utf8").trim();
+  const canonical = file.replace(/"period_index":\d+/, `"period_index":${period}`);
+  if (!canonical.includes(`"period_index":${period},`)) {
+    throw new Error(`${relativeFile} has no period_index to set`);
+  }
   const salt = Buffer.alloc(32, 0xa5);
   return createHash("sha256")
     .update(Buffer.concat([Buffer.from(canonical, "utf8"), salt]))
@@ -290,31 +299,31 @@ async function assertSignedCommitment(send, period, fixture) {
   const message = signedMessage(tx);
   const gotPeriod = Number(message.readBigUInt64LE(48));
   const got = message.subarray(65, 97);
-  const expected = commitmentOf(fixture);
+  const expected = commitmentOf(fixture, period);
   if (gotPeriod !== period || !got.equals(expected)) {
     throw new Error(
       `signed period ${gotPeriod} commitment ${got.toString("hex")} does not match ${fixture} period ${period} ${expected.toString("hex")}`,
     );
   }
-  console.log(`signed message period ${period} matches ${fixture}`);
+  console.log(`signed message period ${period} matches ${fixture} with period_index ${period}`);
 }
 
-/** Goes to the coupon step, presses 이자 지급, and waits until the investor's received cash reads `received`. */
-async function payCoupon(send, period, received) {
-  await forward(send, "이자 지급");
-  await clickButton(send, "이자 지급");
+/** The investor's received cash on the stage. */
+function receivedIs(amount) {
+  return `document.querySelector(".cash-received b")?.textContent.trim() === ${JSON.stringify(amount)}`;
+}
+
+/** Waits until the button with this label on the step on screen can be pressed. */
+async function waitEnabled(send, label, timeoutMs) {
   await waitFor(
     send,
-    `coupon for period ${period}`,
+    `${label} enabled`,
     `(() => {
-      const cash = document.querySelector(".cash-received b");
-      const rows = [...document.querySelectorAll(".cash-table tbody tr")].map((row) => row.textContent);
-      const row = rows.find((text) => text.startsWith(${JSON.stringify(`기간 ${period} 이자`)}));
-      return Boolean(cash && cash.textContent.trim() === ${JSON.stringify(received)} && row && row.includes("지급 완료"));
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === ${JSON.stringify(label)});
+      return Boolean(button && !button.disabled);
     })()`,
-    30_000,
+    timeoutMs,
   );
-  console.log(`coupon ${period}: investor has received ${received}`);
 }
 
 async function shot(send, name) {
@@ -324,6 +333,9 @@ async function shot(send, name) {
   fs.writeFileSync(file, Buffer.from(image.data, "base64"));
   console.log(`screenshot ${file}`);
 }
+
+/** Zero-based index of the quarter that tests the KPI: quarter 12. */
+const OBSERVATION_PERIOD = 11;
 
 const chrome = launchChrome();
 try {
@@ -338,32 +350,46 @@ try {
   await send("Page.enable");
   await waitFor(send, "start button", `Boolean([...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "로컬 데모 시작"))`, 20_000);
 
+  // 1. 발행. The page stays on the step: the wallets and the seven transactions are on it.
   await clickButton(send, "로컬 데모 시작");
-  // The page stays on the start step: the wallets and the six transactions are on it.
   await waitFor(
     send,
     "demo bond",
-    `document.body.textContent.includes("잔액 1000") && document.body.textContent.includes("해제") && document.body.textContent.includes("잔액 0") && document.body.textContent.includes("동결") && document.body.textContent.includes("init_settlement") && document.body.textContent.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
+    `(() => {
+      const text = document.body.textContent;
+      return text.includes("잔액 1000") && text.includes("해제") && text.includes("잔액 0") && text.includes("동결") && text.includes("set_schedule") && text.includes("init_settlement") && text.includes("분기 1.25% · 500 bp") && text.includes("0/20회");
+    })()`,
     60_000,
   );
-  console.log("start: rate 500, allowlisted 1000 thawed, second wallet frozen at 0");
+  console.log("start: 연 5.00% (500 bp), 20 quarters, allowlisted 1000 thawed, second wallet frozen at 0");
 
-  await forward(send, "보고", "보고 제출");
-  await clickButton(send, "달성 제출");
+  // 2. 1~11분기 이자. One click, eleven transactions. The page then moves to the report step by itself.
+  await forward(send, "1~11분기 이자");
+  await clickButton(send, "1~11분기 이자 지급");
   await waitFor(
     send,
-    "on-time met report",
+    "eleven coupons and the report step",
+    `${receivedIs("137,500,000원")} && Boolean(${VISIBLE_STEP}?.querySelector("h2")?.textContent.includes("KPI 보고")) && document.body.textContent.includes("11/20회")`,
+    60_000,
+  );
+  console.log("quarters 1 to 11: investor has received 137,500,000원; the page is on KPI 보고");
+
+  // 3. KPI 보고, inside the 20-second window of quarter 12.
+  await clickButton(send, "미달 제출");
+  await waitFor(
+    send,
+    "on-time miss report",
     `(() => {
       const row = document.querySelector("[data-report='on-chain']");
-      return Boolean(row && row.textContent.includes("3.114%") && row.textContent.includes("기한 내") && !row.textContent.includes("rating")) && ${stepStatusIs("기한 내 제출")};
+      return Boolean(row && row.textContent.includes("6.228%") && row.textContent.includes("기한 내") && !row.textContent.includes("rating")) && ${stepStatusIs("기한 내 제출")} && document.body.textContent.includes("미달 · 다음 분기부터 연 5.25%");
     })()`,
     30_000,
   );
-  console.log("submit met: on-time 3.114%");
-  await assertSignedCommitment(send, 0, "fixtures/auditor/matching.json");
+  console.log("submit miss: on-time 6.228% on quarter 12");
+  await assertSignedCommitment(send, OBSERVATION_PERIOD, "fixtures/bunkering/share-miss.json");
 
+  // 4. 감사. The boxes start empty. The document and the salt come from the channel transaction.
   await forward(send, "감사", "해시 대조");
-  // The boxes start empty. The document and the salt come from the channel transaction.
   await clickButton(send, "채널에서 불러오기");
   await waitFor(
     send,
@@ -406,84 +432,23 @@ try {
     `document.querySelector("p.match")?.textContent.trim() === "일치"`,
     10_000,
   );
-  await shot(send, "submit_met");
+  await shot(send, "submit_miss_audited");
 
-  await forward(send, "Crank");
+  // 5. KPI 확정, after the deadline. The coupon steps once; quarter 12 itself still pays the base rate.
+  await forward(send, "KPI 확정");
+  await waitEnabled(send, "KPI 확정", 75_000);
+  await clickButton(send, "KPI 확정");
   await waitFor(
     send,
-    "crank after met",
-    `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "Crank");
-      return Boolean(button && !button.disabled);
-    })()`,
-    75_000,
-  );
-  await clickButton(send, "Crank");
-  await waitFor(
-    send,
-    "met crank at 500",
-    `(() => {
-      const text = document.body.innerText;
-      return ${stepStatusIs("Met · 달성")} && text.includes("crank_period") && text.includes("Bond.current_rate_bps 500 · mint current_rate 500") && !text.includes("stepped_up");
-    })()`,
-    30_000,
-  );
-  console.log("met crank: both rates stay 500");
-  await shot(send, "met_crank_500");
-
-  // 1,000 units x face 1,000,000 x 500 bp.
-  await payCoupon(send, 0, "50,000,000원");
-
-  await forward(send, "다음 기간");
-  await clickButton(send, "다음 기간 열기");
-  // A new period opens on its report step.
-  await waitFor(
-    send,
-    "period 1",
-    `(() => {
-      const head = ${VISIBLE_STEP}?.querySelector("h2")?.textContent ?? "";
-      return head.includes("보고 제출") && head.includes("기간 1");
-    })()`,
-    30_000,
-  );
-  console.log("opened period 1");
-
-  await clickButton(send, "미달 제출");
-  await waitFor(
-    send,
-    "on-time miss report",
-    `(() => {
-      const row = document.querySelector("[data-report='on-chain']");
-      return Boolean(row && row.textContent.includes("6.228%") && row.textContent.includes("기한 내") && !row.textContent.includes("rating"));
-    })()`,
-    30_000,
-  );
-  console.log("submit miss: on-time 6.228%");
-  await assertSignedCommitment(send, 1, "fixtures/bunkering/share-miss-period-1.json");
-
-  // No hash check this period: straight to Crank on the rail.
-  await railStep(send, "Crank");
-  await waitFor(
-    send,
-    "crank after miss",
-    `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "Crank");
-      return Boolean(button && !button.disabled);
-    })()`,
-    75_000,
-  );
-  await clickButton(send, "Crank");
-  await waitFor(
-    send,
-    "miss crank at 525",
+    "miss crank at 5.25%",
     `(() => {
       const text = document.body.textContent;
-      return ${stepStatusIs("MissedAboveTarget · 미달")} && text.includes("500 → 525 bp") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up");
+      return ${stepStatusIs("미달")} && text.includes("crank_period") && text.includes("연 5.00% → 연 5.25%") && text.includes("13분기부터") && text.includes("연 5.25% (분기 1.3125%) · 13,125,000원") && text.includes("연 5.00% (분기 1.25%) · 12,500,000원") && text.includes("분기 1.3125% · 525 bp") && text.includes("12분기 KPI 미달");
     })()`,
     30_000,
   );
-  // The wallets are on the start step. The step-up leaves them as they were.
-  await railStep(send, "시작");
+  // The wallets are on the first step. The step-up leaves them as they were.
+  await railStep(send, "발행");
   await waitFor(
     send,
     "wallets after the step-up",
@@ -493,35 +458,40 @@ try {
     })()`,
     10_000,
   );
-  console.log("miss crank: both rates 525, allowlisted 1000 thawed, second wallet frozen at 0");
+  console.log("miss crank: 연 5.25% (525 bp) from quarter 13, allowlisted 1000 thawed, second wallet frozen at 0");
   await shot(send, "miss_crank_525");
 
-  // The stepped rate pays this period: 1,000 units x face 1,000,000 x 525 bp.
-  await payCoupon(send, 1, "102,500,000원");
-  await shot(send, "coupons_paid");
-
-  await forward(send, "만기 상환");
+  // 6. 12~20분기 이자. Quarter 12 at the base rate, quarters 13 to 20 at the stepped rate.
+  await forward(send, "12~20분기 이자");
+  await clickButton(send, "12~20분기 이자 지급");
   await waitFor(
     send,
-    "maturity",
+    "nine more coupons",
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "만기 상환");
-      return Boolean(button && !button.disabled);
+      const rows = [...document.querySelectorAll(".cash-table tbody tr")].map((row) => row.textContent);
+      const own = rows.find((text) => text.startsWith("12분기"));
+      const stepped = rows.find((text) => text.startsWith("13~20분기"));
+      return ${receivedIs("255,000,000원")} && ${stepStatusIs("지급 완료")} && Boolean(own && own.includes("12,500,000원") && own.includes("지급 완료")) && Boolean(stepped && stepped.includes("13,125,000원 × 8") && stepped.includes("105,000,000원") && stepped.includes("지급 완료")) && document.body.textContent.includes("20/20회");
     })()`,
-    120_000,
+    60_000,
   );
+  console.log("quarters 12 to 20: 12,500,000원 once and 13,125,000원 eight times; investor has received 255,000,000원");
+  await shot(send, "coupons_paid");
+
+  // 7. 만기 상환.
+  await forward(send, "만기 상환");
+  await waitEnabled(send, "만기 상환", 120_000);
   await clickButton(send, "만기 상환");
   await waitFor(
     send,
     "principal redeemed",
     `(() => {
-      const cash = document.querySelector(".cash-received b");
       const text = document.body.textContent;
-      return Boolean(cash && cash.textContent.trim() === "1,102,500,000원" && ${stepStatusIs("상환 완료 · 채권 소각")} && text.includes("0 · 소각") && text.includes("redeem_principal"));
+      return ${receivedIs("1,255,000,000원")} && ${stepStatusIs("상환 완료 · 채권 소각")} && text.includes("원금 1,000,000,000원 + 이자 255,000,000원") && text.includes("이자 합계 (20회)") && text.includes("0 · 소각") && text.includes("redeem_principal");
     })()`,
     30_000,
   );
-  console.log("redeemed: investor has received 1,102,500,000원 and holds no units");
+  console.log("redeemed: investor has received 1,255,000,000원 and holds no units");
   await shot(send, "principal_redeemed");
   ws.close();
 } finally {

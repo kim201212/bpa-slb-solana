@@ -60,19 +60,26 @@ const MINT_AMOUNT = 1_000;
 /** Payment-token base units repaid per bond unit. The payment mint has 0 decimals. */
 const FACE_VALUE = 1_000_000;
 const BPS_DENOMINATOR = 10_000;
-/** Cash the issuer starts with: both coupons and the principal, with room to spare. */
+/** Cash the issuer starts with: twenty coupons and the principal, with room to spare. */
 const ISSUER_CASH = 2_000_000_000n;
-/** Maturity sits this many seconds after two full periods, so both coupons come first. */
+/** Maturity sits this many seconds after the observation quarter's window, so its report comes first. */
 const MATURITY_MARGIN_SECS = 20;
 const OUTCOME_MET = 1;
+const OUTCOME_MISSED_ABSENT = 2;
 const OUTCOME_MISSED_ABOVE_TARGET = 3;
+const OUTCOME_NOT_OBSERVED = 4;
 const DEFAULT_PERIOD_SECS = 150;
 const DEFAULT_REPORT_WINDOW_SECS = 60;
 const DEFAULT_RPC_PORT = 8899;
 const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
 const VERIFIER_KEYPAIR = "fixtures/keys/verifier.json";
 const MET_FIXTURE = "fixtures/bunkering/share-met.json";
-const MISS_FIXTURE = "fixtures/bunkering/share-miss-period-1.json";
+// The miss document for the observation quarter, `period_index` 11.
+const MISS_FIXTURE = "fixtures/bunkering/share-miss-period-11.json";
+/** Five years of quarterly coupons, tested once at the end of year three. */
+const TOTAL_PERIODS = 20;
+const COUPONS_PER_YEAR = 4;
+const OBSERVATION_PERIOD = 11;
 const PROGRAM_SO = "target/deploy/slb_bond.so";
 const IDL_PATH = "target/idl/slb_bond.json";
 
@@ -145,6 +152,7 @@ interface DemoProgram {
       targetScaled: BN,
     ) => MethodBuilder;
     addKyc: (bondId: BN) => MethodBuilder;
+    setSchedule: (bondId: BN, totalPeriods: BN, couponsPerYear: number, observationPeriod: BN) => MethodBuilder;
     mintToInvestor: (bondId: BN, amount: BN) => MethodBuilder;
     openNextPeriod: (
       bondId: BN,
@@ -517,6 +525,11 @@ function windowFrom(now: number, args: Args): Window {
   return { start, end, deadline: end + args.reportWindowSecs };
 }
 
+/** A window that is already over, for a quarter that tests nothing. */
+function pastWindow(now: number): Window {
+  return { start: now - 300, end: now - 200, deadline: now - 100 };
+}
+
 function requireFuture(now: number, deadline: number): void {
   if (now >= deadline) {
     throw new DemoFailure(
@@ -715,6 +728,41 @@ function submitReport(session: Session, fixture: string, rating: string, attaine
   log(`submitted ${fixture} attained=${attained} rating=${rating} channel_signature=${channelLine[1]}`);
 }
 
+/** Send a report that the program must refuse. Returns what the verifier CLI printed. */
+function runCliExpectFailure(session: Session, fixture: string, rating: string): string {
+  try {
+    runCli(
+      "services/verifier/src/cli.ts",
+      [
+        "submit",
+        "--fixture",
+        fixture,
+        "--salt",
+        DEMO_SALT_HEX,
+        "--rating",
+        rating,
+        "--bond",
+        bondAddress(PROGRAM_ID, session.payer.publicKey).toBase58(),
+        "--keypair",
+        VERIFIER_KEYPAIR,
+        "--url",
+        session.url,
+        "--payer",
+        session.payerPath,
+        "--idl",
+        IDL_PATH,
+      ],
+      session,
+    );
+  } catch (err) {
+    if (err instanceof DemoFailure) {
+      return err.message;
+    }
+    throw err;
+  }
+  return "the report was accepted";
+}
+
 /**
  * The auditor's step: read the KpiReport, fetch the disclosure it points at
  * from the private channel, and compare. The CLI exits non-zero on a mismatch.
@@ -763,7 +811,9 @@ function crank(session: Session, bond: PublicKey, period: number, outcome: numbe
 
 const OUTCOME_NAME: Record<number, string> = {
   1: "Met",
+  2: "MissedAbsent",
   3: "MissedAboveTarget",
+  4: "NotObserved",
 };
 
 async function assertRates(
@@ -814,7 +864,7 @@ function expectCash(label: string, actual: bigint, expected: bigint): void {
 
 /**
  * The cash terms: a payment mint made for this run, the face value of a unit,
- * and a maturity after both periods. A redemption before maturity must fail.
+ * and a maturity after the observation quarter's window. A redemption before maturity must fail.
  */
 async function openSettlement(
   session: Session,
@@ -848,7 +898,8 @@ async function openSettlement(
     commitment: "confirmed",
   });
   const now = await clockUnixTime(session.connection);
-  const maturity = now + 2 * (args.periodSecs + args.reportWindowSecs) + MATURITY_MARGIN_SECS;
+  // One live window, for the observation quarter. Every other quarter closes at once.
+  const maturity = now + args.periodSecs + args.reportWindowSecs + MATURITY_MARGIN_SECS;
   const cash: Cash = {
     mint,
     issuer,
@@ -919,7 +970,8 @@ async function payCoupon(
   rateBps: number,
 ): Promise<void> {
   const admin = session.payer.publicKey;
-  const perUnit = BigInt((FACE_VALUE * rateBps) / BPS_DENOMINATOR);
+  // The rate is annual. One quarter pays a quarter of it.
+  const perUnit = BigInt(Math.floor((FACE_VALUE * rateBps) / (BPS_DENOMINATOR * COUPONS_PER_YEAR)));
   const expected = perUnit * BigInt(MINT_AMOUNT);
   const coupon = couponAddress(program.programId, bond, periodIndex);
   const before = await cashBalance(session, cash.investor);
@@ -1026,7 +1078,7 @@ async function redeemAtMaturity(
   expectCash("vault after fund_principal", await cashBalance(session, cash.vault), principal);
 
   const before = await cashBalance(session, cash.investor);
-  await redeemPrincipal(program, bond, bondMint, investor, cash, 2);
+  await redeemPrincipal(program, bond, bondMint, investor, cash, TOTAL_PERIODS);
   const after = await cashBalance(session, cash.investor);
   expectCash("principal received", after - before, principal);
   const units = await getAccount(
@@ -1058,8 +1110,8 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   const mint = mintAddress(program.programId, bond);
   const period0 = periodAddress(program.programId, bond, 0);
   const now = await clockUnixTime(session.connection);
-  const first = windowFrom(now, args);
-  requireFuture(now, first.deadline);
+  // The first quarter tests nothing. Its window is already over, so it can close at once.
+  const first = pastWindow(now);
 
   await program.methods
     .initializeBond(
@@ -1108,6 +1160,15 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   log(
     `initialized bond ${bond.toBase58()} target_scaled=${TARGET_SCALED} rate=${BASE_RATE_BPS} ` +
       `period_secs=${args.periodSecs} report_window_secs=${args.reportWindowSecs} deadline=${first.deadline}`,
+  );
+
+  await program.methods
+    .setSchedule(new BN(BOND_ID), new BN(TOTAL_PERIODS), COUPONS_PER_YEAR, new BN(OBSERVATION_PERIOD))
+    .accounts({ admin, bond, firstPeriod: period0 })
+    .rpc();
+  log(
+    `schedule: ${TOTAL_PERIODS} quarterly coupons, ${COUPONS_PER_YEAR} a year, ` +
+      `KPI tested in period ${OBSERVATION_PERIOD} (quarter ${OBSERVATION_PERIOD + 1})`,
   );
 
   const investor = Keypair.generate();
@@ -1203,58 +1264,101 @@ async function runDemo(session: Session, args: Args): Promise<void> {
 
   const cash = await openSettlement(session, program, bond, mint, investor, args);
 
-  requireFuture(await clockUnixTime(session.connection), first.deadline);
-  // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
-  submitReport(session, MET_FIXTURE, "A", MET_ATTAINED_SCALED);
-  auditFromChannel(session, bond, 0);
-  const afterMetDeadline = await waitUntilClockAfter(session.connection, first.deadline);
-  log(`clock ${afterMetDeadline} passed period 0 deadline ${first.deadline}`);
-  crank(session, bond, 0, OUTCOME_MET, BASE_RATE_BPS);
-  await assertRates(session, program, bond, mint, period0, 0, OUTCOME_MET, BASE_RATE_BPS, false);
-  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 0, BASE_RATE_BPS);
-
-  const nextNow = await clockUnixTime(session.connection);
-  const second = windowFrom(nextNow, args);
-  requireFuture(nextNow, second.deadline);
-  const period1 = periodAddress(program.programId, bond, 1);
-  await program.methods
-    .openNextPeriod(
-      new BN(BOND_ID),
-      new BN(1),
-      new BN(second.start),
-      new BN(second.end),
-      new BN(second.deadline),
-      new BN(TARGET_SCALED),
-    )
-    .accounts({
-      admin,
+  const openQuarter = async (index: number, window: Window): Promise<void> => {
+    await program.methods
+      .openNextPeriod(
+        new BN(BOND_ID),
+        new BN(index),
+        new BN(window.start),
+        new BN(window.end),
+        new BN(window.deadline),
+        new BN(TARGET_SCALED),
+      )
+      .accounts({
+        admin,
+        bond,
+        previousPeriod: periodAddress(program.programId, bond, index - 1),
+        period: periodAddress(program.programId, bond, index),
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  };
+  /** Close and pay one quarter that tests nothing, at the rate the bond has now. */
+  const closeUntested = async (index: number, rateBps: number, steppedUp: boolean): Promise<void> => {
+    crank(session, bond, index, OUTCOME_NOT_OBSERVED, rateBps);
+    await assertRates(
+      session,
+      program,
       bond,
-      previousPeriod: period0,
-      period: period1,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  log(`opened period 1 deadline=${second.deadline} target_scaled=${TARGET_SCALED}`);
+      mint,
+      periodAddress(program.programId, bond, index),
+      index,
+      OUTCOME_NOT_OBSERVED,
+      rateBps,
+      steppedUp,
+    );
+    await payCoupon(session, program, bond, mint, investor.publicKey, cash, index, rateBps);
+  };
 
-  requireFuture(await clockUnixTime(session.connection), second.deadline);
-  // rating=A/E is caller-supplied disclosure, not the bunkering KPI.
+  // Quarters 1 to 11 take no report. A report there is refused.
+  const refused = runCliExpectFailure(session, MET_FIXTURE, "A");
+  if (!refused.includes("NotObservationPeriod")) {
+    throw new DemoFailure(`a report on period 0 should fail with NotObservationPeriod, got: ${refused}`);
+  }
+  log("report on period 0 refused (NotObservationPeriod): the KPI is tested in the observation quarter only");
+  for (let index = 0; index < OBSERVATION_PERIOD; index += 1) {
+    if (index > 0) {
+      await openQuarter(index, pastWindow(await clockUnixTime(session.connection)));
+    }
+    await closeUntested(index, BASE_RATE_BPS, false);
+  }
+
+  // The observation quarter: the end of year three. Its report decides the step-up.
+  const observedNow = await clockUnixTime(session.connection);
+  const observed = windowFrom(observedNow, args);
+  requireFuture(observedNow, observed.deadline);
+  await openQuarter(OBSERVATION_PERIOD, observed);
+  log(
+    `opened period ${OBSERVATION_PERIOD}, the observation quarter: deadline=${observed.deadline} ` +
+      `target_scaled=${TARGET_SCALED}`,
+  );
+  requireFuture(await clockUnixTime(session.connection), observed.deadline);
+  // rating=E is caller-supplied disclosure, not the bunkering KPI.
   submitReport(session, MISS_FIXTURE, "E", MISS_ATTAINED_SCALED);
-  auditFromChannel(session, bond, 1);
-  const afterMissDeadline = await waitUntilClockAfter(session.connection, second.deadline);
-  log(`clock ${afterMissDeadline} passed period 1 deadline ${second.deadline}`);
-  crank(session, bond, 1, OUTCOME_MISSED_ABOVE_TARGET, STEPPED_RATE_BPS);
+  auditFromChannel(session, bond, OBSERVATION_PERIOD);
+  const afterDeadline = await waitUntilClockAfter(session.connection, observed.deadline);
+  log(`clock ${afterDeadline} passed period ${OBSERVATION_PERIOD} deadline ${observed.deadline}`);
+  crank(session, bond, OBSERVATION_PERIOD, OUTCOME_MISSED_ABOVE_TARGET, STEPPED_RATE_BPS);
   await assertRates(
     session,
     program,
     bond,
     mint,
-    period1,
-    1,
+    periodAddress(program.programId, bond, OBSERVATION_PERIOD),
+    OBSERVATION_PERIOD,
     OUTCOME_MISSED_ABOVE_TARGET,
     STEPPED_RATE_BPS,
     true,
   );
-  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 1, STEPPED_RATE_BPS);
+  // The step is for the next quarter: the quarter that missed pays its own coupon at the base rate.
+  await payCoupon(session, program, bond, mint, investor.publicKey, cash, OBSERVATION_PERIOD, BASE_RATE_BPS);
+
+  // Quarters 13 to 20 pay the stepped rate.
+  for (let index = OBSERVATION_PERIOD + 1; index < TOTAL_PERIODS; index += 1) {
+    await openQuarter(index, pastWindow(await clockUnixTime(session.connection)));
+    await closeUntested(index, STEPPED_RATE_BPS, true);
+  }
+  // The schedule has no twenty-first quarter.
+  let past = "";
+  try {
+    await openQuarter(TOTAL_PERIODS, pastWindow(await clockUnixTime(session.connection)));
+  } catch (err) {
+    past = err instanceof Error ? err.message : String(err);
+  }
+  if (!past.includes("ScheduleComplete")) {
+    throw new DemoFailure(`opening period ${TOTAL_PERIODS} should fail with ScheduleComplete, got: ${past || "success"}`);
+  }
+  log(`opening period ${TOTAL_PERIODS} refused (ScheduleComplete)`);
   await redeemAtMaturity(session, program, bond, mint, investor, cash);
 }
 

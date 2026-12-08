@@ -19,6 +19,9 @@ pub fn handler(
     target_scaled: u64,
 ) -> Result<()> {
     require_period_window(period_start, period_end, report_deadline)?;
+    if ctx.accounts.bond.schedule_set && period_index >= ctx.accounts.bond.total_periods {
+        return err!(SlbBondError::ScheduleComplete);
+    }
 
     let bump = ctx.bumps.period;
     let bond_key = ctx.accounts.bond.key();
@@ -37,6 +40,7 @@ pub fn handler(
     period.target_scaled = target_scaled;
     period.outcome = OUTCOME_OPEN;
     period.rate_after_bps = 0;
+    period.coupon_rate_bps = 0;
     period.cranked_at = 0;
     period.on_time_attained_scaled = 0;
     period.on_time_commitment = [0; 32];

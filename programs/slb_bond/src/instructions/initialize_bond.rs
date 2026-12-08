@@ -66,6 +66,10 @@ pub fn handler(
     bond.stepped_up = false;
     bond.next_period_index = INITIAL_PERIOD_INDEX + 1;
     bond.bump = ctx.bumps.bond;
+    bond.schedule_set = false;
+    bond.total_periods = 0;
+    bond.coupons_per_year = 1;
+    bond.observation_period = 0;
 
     let period = &mut ctx.accounts.period;
     period.bond = ctx.accounts.bond.key();
@@ -76,6 +80,7 @@ pub fn handler(
     period.target_scaled = target_scaled;
     period.outcome = OUTCOME_OPEN;
     period.rate_after_bps = 0;
+    period.coupon_rate_bps = 0;
     period.cranked_at = 0;
     period.on_time_attained_scaled = 0;
     period.on_time_commitment = [0; 32];

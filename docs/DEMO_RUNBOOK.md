@@ -1,8 +1,17 @@
 # Demo runbook
 
-Timed stage script for the judges. The issuer is Busan Port Authority (부산항만공사, BPA). The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An 외부 검증기관 signs the figure. Same program as the [demo script](PLAN.md#demo-script-same-code-both-outcomes): an on-time share at or under the target leaves the coupon at **500 bp**, and a share above the target steps it to **525 bp**. The one-command rehearsal is [DEMO.md](DEMO.md). The page that the room looks at is the Vite app, in two halves. The navy stage on the left holds still: the coupon figure and its one step, the submitted share against the target, and one row per period (the [period rows](../frontend/src/BondTimeline.tsx)). The right half shows one step of the demo at a time: `시작`, `보고`, `감사`, `Crank`, `이자 지급`, then `다음 기간` or `만기 상환`. A step holds its buttons, the data it produced, and the transactions it sent. The `TX 로그` bar under the steps lists every transaction of the run. At a wide window, including 1920, 1440, and 1280, the halves sit side by side. Below 1100px the steps stack under the stage.
+Stage script for the judges. The issuer is Busan Port Authority (부산항만공사, BPA). The KPI is the non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. An 외부 검증기관 signs the figure.
 
-Do the build before the slot. The clock below starts at the toolchain check, with `anchor build` already finished. **로컬 데모 시작** stores the report deadline as the Clock sysvar plus 40 seconds, and it does that before the page fills in the start step. After a click the page stays on that step, so the room can read what it produced; the filled `다음: …` button in the step heading moves on. **달성 제출** is therefore two clicks after the start: `다음: 보고`, then the button. **미달 제출** is one click after **다음 기간 열기**, which opens the new period on its report step. Talking that can wait sits after the on-time click, or after crank. A short slot is the last section before the fallback.
+The bond on the page is five years of quarterly coupons: 20 quarters at 5.00% a year, so each quarter pays 1.25%. The KPI is tested once, in quarter 12, the end of year three. A share at or under the 5.000% target leaves the coupon at 5.00%. A share above it, or no report by the deadline, steps the coupon to 5.25%, from quarter 13. Quarter 12 itself still pays at 5.00%. The one-command rehearsal is [DEMO.md](DEMO.md).
+
+The page that the room looks at is the Vite app, in two halves. The navy stage on the left holds still: the coupon figure and its one step, the submitted share against the target, and the coupon schedule, one cell per quarter. The right half shows one step of the demo at a time: `발행`, `1~11분기 이자`, `KPI 보고`, `감사`, `KPI 확정`, `12~20분기 이자`, `만기 상환`. A step holds its buttons, the data it produced, and the transactions it sent. The `TX 로그` bar under the steps lists every transaction of the run. At 1100px and wider the halves sit side by side. Below that the steps stack under the stage. The runs this script was checked against were at 1440×900 and 1280×720.
+
+Do the build before the slot. Five years pass in about 75 seconds of machine time. Two clocks run:
+
+- **보고 기한**, 20 seconds. It starts when the `1~11분기 이자` step finishes and the page opens quarter 12. **미달 제출** is the next click after that. A report sent after the deadline goes to the late slot, the quarter closes as `미제출`, and the coupon steps up.
+- **만기**, 60 seconds after **로컬 데모 시작**. Nothing is lost when it passes. **만기 상환** enables once it has.
+
+After a click the page stays on that step, so the room can read what it produced. The filled `다음: …` button in the step heading moves on. The talking goes before **로컬 데모 시작**, in the wait before `KPI 확정`, and after the redemption.
 
 ## What to say about the money, the route, and the KPI
 
@@ -24,7 +33,7 @@ The UI admin, the investor, and the outsider are fixed seeds. These addresses ar
 | Allowlisted wallet | `4f4Zqmmh3Ke8mom6oPeVm5a7piRCFArDo42gc9WZLpH3` |
 | Second wallet | `JB6L2CygGVdjU7DkNoVxCcYAGHUUww1hyqhDAnWYsPe2` |
 
-On the page, the `시작` step lists the bond as `GtomheLy…BiApQxGX`, the allowlisted wallet as `4f4Zqmmh…c9WZLpH3`, and the second wallet as `JB6L2Cyg…AnWYsPe2`. The `보고` step shows the verifier as `CvW3jokv…UQqqCBJA`. Every shortened address, hash, and signature keeps the full value as its tooltip, and the copy button beside it copies the full value.
+On the page, the `발행` step lists the bond as `GtomheLy…BiApQxGX`, the allowlisted wallet as `4f4Zqmmh…c9WZLpH3`, and the second wallet as `JB6L2Cyg…AnWYsPe2`. The `KPI 보고` step shows the verifier as `CvW3jokv…UQqqCBJA`. The payment token is a new mint on every run. The copy button beside a shortened value copies the full value.
 
 `npm run demo` uses a new payer every run. Its bond address changes. The rehearsal log is the place those addresses appear.
 
@@ -44,22 +53,23 @@ anchor build --ignore-keys
 
 ## Clock
 
-| Step | What the room sees | Budget |
-| --- | --- | --- |
-| 1. Toolchain check | Version lines for Solana 4.1.2 and Anchor 1.2.2 | 0:30 |
-| 2. Validator and program | Health `ok`, program id from `solana program show` | 1:00 |
-| 3. Open the UI | Title, the coupon stair, six steps with `시작` on screen | 1:20 |
-| 4. 로컬 데모 시작 | **500 bp**, `보고 기한` counting on the stage, six transactions on the step | 0:10 |
-| 5. `다음: 보고`, then 달성 제출 | `제출 3.114%`, `달성 · Crank 전`, commitment and channel TX, coupon still 500 | 0:05 |
-| 6. `다음: 감사`, the hash check | `일치`, then `불일치`, while period 0 is current | 0:45 |
-| 7. Crank the met period, then 이자 지급 | Outcome Met, `500 → 500 bp`, coupon 50,000,000원, then the reading | 1:30 |
-| 8. 다음 기간 열기 | Period 1 on its report step, a new 40-second deadline | 0:10 |
-| 9. 미달 제출, the next click | `제출 6.228%`, `미달 · Crank 전`, coupon still 500 | 0:10 |
-| 10. Crank the miss period, then 이자 지급 and 만기 상환 | **525 bp**, `stepped_up`, row `500 → 525 bp`, coupon at 525 bp, principal back | 1:40 |
-| 11. Late report (optional) | `지연 슬롯` 3.114%, coupon stays 525, Crank stays off | 0:40 |
-| | | **8:00** |
+Machine time from one scripted run of the miss path at 1440×900, with no talking. The left column is seconds since the page loaded.
 
-Steps 3 and the reading after each crank are where the sentences go. Steps 4 and 5 are one motion: the 40-second deadline is already running when 500 bp appears, and a full minute of talk before **달성 제출** stores that report in the late slot. Crank then sees an empty on-time slot, outcome MissedAbsent, and the coupon steps to 525 bp. Steps 8 and 9 are the same motion on the new deadline. Step 6 fits in the seconds that remain after the met report is on time. If the stage's `보고 기한` already reads `경과`, crank first, then open `감사` from the rail before **다음 기간 열기**. The on-time hash is unchanged by crank.
+| At | Step | What the room sees |
+| --- | --- | --- |
+| 0:04 | Page open | Title, `연 5.00%`, seven steps with `발행` on screen |
+| 0:11 | **로컬 데모 시작** done | `발행 완료`, seven transactions, `만기까지` counting from under a minute |
+| 0:14 to 0:19 | **1~11분기 이자 지급** | Eleven coupons of 12,500,000원, one transaction a quarter, about 5 seconds in all |
+| 0:19 | `KPI 보고` opens by itself | `보고 기한` `0:20` on the stage |
+| 0:23 | **미달 제출** done | `제출 6.228%`, `미달`, `확정 전`, coupon still 5.00% |
+| 0:25 | `감사`: **채널에서 불러오기**, **해시 확인** | `일치` |
+| 0:26 to 0:45 | `KPI 확정`, waiting | `보고 기한까지` countdown. This is the place for the sentences. |
+| 0:45 | **KPI 확정** done | `연 5.00% → 연 5.25%`, `+25 bp · 13분기부터` |
+| 0:47 to 0:53 | **12~20분기 이자 지급** | Quarter 12 at 12,500,000원, quarters 13 to 20 at 13,125,000원 |
+| 0:53 to 1:09 | `만기 상환`, waiting | `만기까지` countdown |
+| 1:09 | **만기 상환** done | `투자자 누적 수령액` `1,255,000,000원` |
+
+With a presenter the waits are the same and the clicks are slower. The only click with a deadline is the report: 20 seconds from the moment `KPI 보고` opens. In the scripted run the report was on chain 3.8 seconds after the coupon step ended.
 
 ## Shortcut: one command
 
@@ -73,7 +83,7 @@ npm run stage -- --help     # print this list
 npm run stage:spc           # the same, with a real Solana Private Channels gateway in Docker
 ```
 
-`npm run stage:spc` needs Docker running. Between the validator and the page it starts the Private Channels v1.0.0 stack on `127.0.0.1:38899` (`npm run spc -- up`; the first run pulls about 1 GB, later runs take under a minute) and points the page at it. The page then needs the operator token for **채널에서 불러오기**: run the `pbcopy < target/spc-local/operator.token` line the script prints and paste into the token box. Without the token the page shows `getTransaction failed (-32001)`, which is the gateway refusing a reader who is not an operator. Ctrl-C leaves the channel stack running. `npm run spc -- down` stops it. Rehearse with the same command you will use on stage.
+`npm run stage:spc` needs Docker running. Between the validator and the page it starts the Private Channels v1.0.0 stack on `127.0.0.1:38899` (`npm run spc -- up`; the first run pulls about 1 GB, later runs take under a minute) and points the page at it. The page then needs the operator token for **채널에서 불러오기**: run the `pbcopy < target/spc-local/operator.token` line the script prints and paste into the token box. Without the token the page shows `getTransaction failed (-32001)`, which is the gateway refusing a reader who is not an operator. Ctrl-C leaves the channel stack running. `npm run spc -- down` stops it. Rehearse with the same command you will use on stage. The 20-quarter page has not been run against the real gateway: the run of 7 Dec 2026 was the earlier two-period page.
 
 - It runs `npm ci` in the root and in `frontend/` when `node_modules` is missing.
 - It stops with a message when port 8899 or 5173 is already in use. Stop the old validator or page first.
@@ -81,7 +91,7 @@ npm run stage:spc           # the same, with a real Solana Private Channels gate
 - The validator and page logs are `target/stage-logs/validator.log` and `target/stage-logs/frontend.log`.
 - An unknown flag exits 2. A missing tool, a busy port, or a process that does not come up within 60 seconds exits 1.
 
-## 1. Toolchain check (0:30)
+## 1. Toolchain check
 
 From the repo root:
 
@@ -102,7 +112,7 @@ Expected:
 
 A different Solana CLI is the wrong Token-2022 binary. Stop and use 4.1.2 before starting the validator.
 
-## 2. Start the validator (1:00)
+## 2. Start the validator
 
 Terminal A, from the repo root. The mint key is a throwaway local payer. It receives genesis SOL on this validator only.
 
@@ -134,7 +144,7 @@ Program Id: DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
 
 `solana balance --url http://127.0.0.1:8899 --keypair target/stage-payer.json` prints `500000000 SOL`. That balance is the local genesis mint.
 
-## 3. Open the UI (1:20)
+## 3. Open the UI
 
 Terminal B:
 
@@ -150,212 +160,178 @@ The page reads the chain and sends nothing except the step buttons.
 Left, the navy stage:
 
 - Issuer line `부산항만공사`, tag `데모 · 로컬넷`, title `BPA 북극항로 연계 지속가능연계채권`.
-- `쿠폰 · 발행 조건` over the figure `500 bp`: the rate the bond is issued at. Beside it, the coupon rule as a stair: a solid tread `500 bp 기본`, then a dotted riser and tread `525 bp 초과 · 미제출` with `+25 bp · 한 번만`. A share over the target, or no report by the deadline, takes the one step up. There is no step down.
-- `비청정 연료 비중`: `제출` `—`, `목표 · 이하` `5.000%`, and the verdict `보고 없음` under `발행 전`. The track under them marks the target. The KPI is the non-clean-fuel share of Busan port bunkering supply. Lower is better.
+- `쿠폰 · 발행 조건` over the figure `연 5.00 %`. Beside it, the coupon rule as a stair: a solid tread `연 5.00% 기본`, then a dotted riser and tread `연 5.25% 한 번만` with `미달 · 미제출 시 +25 bp`. Under the figure: `분기 1.25% · 500 bp · 미달 시 13분기부터 연 5.25%`.
+- `비청정 연료 비중` with `KPI 판정 12분기 · 3년차 말 1회`: `목표 · 이하` `5.000%`, and `12분기에 판정` under `발행 전`. The track under them marks the target.
 - `이 검증기에는 아직 데모 채권이 없습니다.` At the foot of the stage: `로컬 시연 · 공급량은 예시 데이터 · 법적 검증 아님`.
 
 Right, the steps:
 
-- The rail: `시작`, `보고`, `감사`, `Crank`, `이자 지급`, `다음 기간`, as numbered circles on one line. A done step is a navy circle with a check. A skipped step is a dashed circle with a dash, and a screen reader hears `건너뜀`. The step the demo is waiting on has a brass ring. The step on screen is bold with a navy underline. Every step is a button: click one to look at it, and the `현재 단계: …` or `다음: …` button in its heading leads back.
-- The `시작` step is on screen: the button **로컬 데모 시작**, with the navy fill and brass ring. It is the next click. Under it, the terms: `목표` `비청정 연료 비중 5.000% 이하`, `쿠폰` `500 bp · 미달 시 +25 bp`, `발행` `1,000 단위 · 액면 1,000,000원`, `보고 기한` `시작 + 40초`, `만기` `시작 + 90초`, and the RPC URL.
+- The rail: `발행`, `1~11분기 이자`, `KPI 보고`, `감사`, `KPI 확정`, `12~20분기 이자`, `만기 상환`, as numbered circles on one line. A done step is a navy circle with a check. A skipped step is a dashed circle. The step the demo is waiting on has a brass ring. The step on screen is bold with a navy underline. Every step is a button: click one to look at it, and the `현재 단계: …` or `다음: …` button in its heading leads back.
+- The `발행` step is on screen: the button **로컬 데모 시작**, with the navy fill and brass ring. It is the next click. Under it, the terms: `만기` `5년 · 분기 이자 20회`, `쿠폰` `연 5.00% · 분기 1.25%`, `KPI 판정` `12분기 (3년차 말) · 비청정 연료 비중 5.000% 이하`, `미달 시` `13분기부터 연 5.25%`, `발행` `1,000단위 × 액면 1,000,000원`, `데모 시간` `12분기 보고 기한 20초 · 만기 60초`, and the RPC URL.
 - At the foot: `TX 로그 0` and `보낸 TX 없음`.
 
-Read the title here. **로컬 데모 시작** is what starts the 40-second clock.
+Read the title and the terms here. No clock is running yet.
 
-## 4. 로컬 데모 시작 (0:10)
+## 4. 발행
 
-Click **로컬 데모 시작**. The page stays on `시작` and fills it in. When the figure label reads `쿠폰`, the stage's `보고 기한` should be counting. Step 5 is the next two clicks. If `보고 기한` already reads `경과`, startup took the whole window. Reset the validator and deploy again, then repeat this step, so the met report is not written into the late slot.
-
-Expected, within a few seconds:
-
-- Stage: `쿠폰`, the figure `500 bp`, and the mono caption `Bond.current_rate_bps 500 · mint current_rate 500`. There is no `stepped_up` on this line. The brass mark on the stair sits on the `500 bp` tread.
-- Stage: `비청정 연료 비중` `기간 0`, with `보고 기한` counting down one second at a time, from about `0:37`, over a brass bar that drains. The bar snaps instead of sliding when the window asks for reduced motion. `제출` `—`, verdict `보고 없음` under `기한 전`.
-- Stage: `기간별 기록` with `투자자 누적 수령액` `0원`, the row `0` `—` `진행` `—` `—`, and the `원금` row: `만기까지 1:2x`, `1,000,000,000원`.
-- The `시작` step: `발행 완료`. Rows: `채권` `GtomheLy…BiApQxGX`, `채권 mint`, `지급 토큰` (`데모용 원화 대역`), `허용 지갑` `4f4Zqmmh…c9WZLpH3` `잔액 1000` with a green `해제` badge, `두 번째 지갑` `JB6L2Cyg…AnWYsPe2` `잔액 0` with a grey `동결` badge, `공급 ID` `1234567`, and `액면 · 만기` `1,000,000원` with a UTC time about 90 seconds ahead. A new token account starts frozen; only the allowlisted wallet is thawed.
-- Under the rows, the six transactions the click sent, each tagged `L1` with its signature and a copy button: `initialize_bond`, `add_kyc`, `mint_to_investor`, `create second wallet account`, `create payment mint`, `init_settlement`. The bar at the foot reads `TX 로그 6` and shows the last one.
-- The rail: `시작` has its check, `보고` has the brass ring. The heading button `다음: 보고` has the navy fill.
-
-## 5. Met path, submit (0:05)
-
-Click `다음: 보고`, then **달성 제출**, while the stage's `보고 기한` is still counting. These are the next clicks after step 4, in the same breath. The deadline was stored when **로컬 데모 시작** began, a few seconds before the figure appeared, so `보고 기한` already shows less than `0:40`.
-
-Before the click, the `보고` step shows the document it will send. **달성 제출** has the navy fill. `달성 문서` and `미달 문서` switch the preview; the line beside them reads `미전송 · share-met.json · 예시 데이터 · BPA 통계 아님`. The rows are VLSFO `2,000` `비청정`, LNG `1,114` `비청정`, methanol `96,886` `청정`, then `비청정 3,114 t ÷ 100,000 t = 3.114%`, `≤ 목표 5.000%`, and `달성 · 500 bp 유지`.
-
-This commits `fixtures/auditor/matching.json`: Busan bunkering supply, VLSFO 2000 t, LNG 1114 t, methanol 96886 t. The stated clean set (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 3.114% (`3114000`). The screen labels the attained figure `3.114%`, which is under the target `5.000%`. A click after `보고 기한` reads `경과` writes the late slot. The on-time slot stays empty, and step 7 then steps the coupon to 525 bp with outcome MissedAbsent.
+Click **로컬 데모 시작**. The page stays on `발행` and fills it in. In the scripted run this took about 7 seconds.
 
 Expected:
 
-- The big figure stays `500 bp`. The rate moves at crank time.
-- Stage: `제출` `3.114%` in green, `≤`, `목표 · 이하` `5.000%`, and the verdict `달성` with a check under `Crank 전`. The dot on the track sits left of the target tick. The period row reads `0` `3.114%` `진행`.
-- The step heading: `기한 내 제출`. The document line reads `기한 내 보유 · share-met.json · …`.
-- `attained` `3.114%` `3114000` `· 기한 내`. `commitment` `13bf0474…68789574`. `채널 TX`: the signature of the private-channel transaction that carries the document. `검증기관` `CvW3jokv…UQqqCBJA` and the submit time. There is no rating letter.
-- Two transactions: `채널` `memo (disclosure)`, with the same signature as the `채널 TX` row, and `L1` `submit_kpi_report`. The bar reads `TX 로그 8`.
-- The heading button reads `다음: 감사`. It carries no time: the check can run now. The time left until Crank is on the stage, under `보고 기한`.
+- Stage: the label reads `쿠폰`, the figure stays `연 5.00 %`, and the line under it gains `단위당 12,500원`.
+- Stage: `이자 지급 일정` `0/20회 · 단위 원`, `투자자 누적 수령액` `0원`, and a grid of 20 cells in five rows, `1년차` to `5년차`, each `—`. Under it `12분기 KPI 판정 · 미달 시 13분기부터 연 5.25%`, and the `원금` row: `만기까지 0:5x`, `1,000,000,000원`.
+- The `발행` step: `발행 완료`. Rows: `조건` `5년 · 분기 이자 20회 · 연 5.00% · KPI 판정 12분기`, `채권` `GtomheLy…BiApQxGX`, `채권 mint`, `지급 토큰` (`데모용 원화 대역`), `허용 지갑` `4f4Zqmmh…c9WZLpH3` `잔액 1000` `해제`, `두 번째 지갑` `JB6L2Cyg…AnWYsPe2` `잔액 0` `동결`, `공급 ID` `1234567`, and `액면 · 만기` `1,000,000원` with a UTC time about a minute ahead. A new token account starts frozen; only the allowlisted wallet is thawed.
+- Under the rows, the seven transactions the click sent, each tagged `L1` with its signature and a copy button: `initialize_bond`, `set_schedule`, `add_kyc`, `mint_to_investor`, `create second wallet account`, `create payment mint`, `init_settlement`. The bar at the foot reads `TX 로그 7`.
+- The rail: `발행` has its check, `1~11분기 이자` has the brass ring. The heading button `다음: 1~11분기 이자` has the navy fill.
 
-## 6. Auditor hash-verify (0:45)
+Before the next step, any step on the rail can be opened to show what is ahead. The report buttons are disabled there, under `1~11분기 이자 지급 뒤 12분기에 보고합니다.`
 
-Do this while period 0 is still the current period, after **달성 제출** and before **다음 기간 열기**. Use the seconds that remain while `보고 기한` is counting. If it already reads `경과`, the heading button reads `다음: Crank`: do step 7 first, then click `감사` on the rail before **다음 기간 열기**. Crank leaves the on-time commitment in place.
+## 5. 1~11분기 이자
 
-Click `다음: 감사`. The step is headed `감사 · 해시 대조`, `기한 내 보고`. It shows what it compares against: `commitment` `13bf0474…68789574` and the `채널 TX`. The KPI JSON box is empty. The salt box is 32 bytes of `0xA5` (`a5` sixty-four times). The `채널 토큰 · 로컬 stub은 비움` box is a password box: it stays empty for the dev server's in-memory stub at `/channel`, and takes the operator token for the real gateway under `npm run stage:spc`.
+Click `다음: 1~11분기 이자`. The step reads `지급 대기`, with one row: `1~11분기` `연 5.00%` `12,500원` `12,500,000원 × 11` `137,500,000원` `예정`.
 
-Click **채널에서 불러오기**, the filled button. It fetches that channel transaction, checks its signature in the browser, and fills the KPI box and the salt box. The line under the boxes reads `채널에서 불러옴 · 검증기관 서명 확인`. The KPI box now holds the lines of `fixtures/auditor/matching.json` (the met bunkering example, VLSFO tonnes `2000`). Click **해시 확인**. The result is the word, the comparison line, then the two hashes one above the other.
+Click **1~11분기 이자 지급**. One click pays all eleven quarters. Each quarter is one transaction, `crank_period + pay_coupon + open_next_period`: close the quarter, pay its coupon, open the next one. These quarters test nothing, so none of them waits.
+
+While it runs:
+
+- The heading counts `지급 중 3/11`, with `4분기 지급 중` and `지급한 이자`.
+- The stage cells fill with `12,500,000` one at a time, and `투자자 누적 수령액` rises by 12,500,000원 each time.
+- The step lists one `L1` line per quarter, `1분기` to `11분기`.
+
+When it ends, after about 5 seconds, the page moves to `KPI 보고` by itself. The last transaction opened quarter 12 with a 20-second reporting window, so `보고 기한` on the stage reads `0:20` and is counting. The stage reads `이자 지급 일정` `11/20회`, `투자자 누적 수령액` `137,500,000원`, and the bar reads `TX 로그 18`. **Step 6 is the next click.**
+
+## 6. KPI 보고, the miss
+
+The step is headed `KPI 보고` `12분기`, `미제출`. `미달 문서` is already selected and **미달 제출** has the navy fill. The document it will send is on screen: `미전송 · share-miss.json 공급량 · 예시 데이터 · BPA 통계 아님`, rows VLSFO `4,000` `비청정`, LNG `2,228` `비청정`, methanol `93,772` `청정`, then `비청정 6,228 t ÷ 100,000 t = 6.228%`, `> 목표 5.000%`, and `미달 · 다음 분기부터 연 5.25%`.
+
+Click **미달 제출** while `보고 기한` is counting.
+
+This commits `fixtures/bunkering/share-miss.json` with `period_index` 11, which is the same bytes as `fixtures/bunkering/share-miss-period-11.json`: Busan bunkering supply, VLSFO 4000 t, LNG 2228 t, methanol 93772 t. The stated clean set (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 6.228% (`6228000`), which is above the target `5.000%`.
+
+Expected:
+
+- The big figure stays `연 5.00 %`. The rate moves when the KPI is confirmed.
+- Stage: `제출` `6.228%` in coral, `>`, `목표 · 이하` `5.000%`, and the verdict `미달` with a cross under `확정 전`. The dot on the track sits right of the target tick. Cell 12 is outlined, with `12분기 KPI 판정 중 · 미달 시 13분기부터 연 5.25%` under the grid.
+- The step heading: `기한 내 제출`. The document line reads `기한 내 보유 · share-miss.json …`.
+- `보고 수치` `6.228% · 기한 내`. `원문 해시` `a0ed3cc4…49548033`. `채널 TX`: the signature of the private-channel transaction that carries the document. `검증기관` `CvW3jokv…UQqqCBJA` and the submit time.
+- Two transactions: `채널` `memo (disclosure)`, with the same signature as the `채널 TX` row, and `L1` `submit_kpi_report`. The bar reads `TX 로그 20`.
+- The heading button reads `다음: 감사`.
+
+The three report buttons work only while the bond is on quarter 12. Before it they are disabled. After the quarter is closed they are disabled under `12분기 보고는 마감됐습니다.`
+
+Sending a second on-time report replaces the first, and the `감사` step goes back to not done: the check was on the old report.
+
+## 7. 감사
+
+Click `다음: 감사`. The step is headed `감사 · 해시 대조` `12분기`, `기한 내 보고`. It shows what it compares against: `원문 해시` `a0ed3cc4…49548033` and the `채널 TX`. The KPI JSON box is empty. The salt box is 32 bytes of `0xA5` (`a5` sixty-four times). The `채널 토큰 · 로컬 stub은 비움` box is a password box: it stays empty for the dev server's in-memory stub at `/channel`, and takes the operator token for the real gateway under `npm run stage:spc`.
+
+Click **채널에서 불러오기**, the filled button. It fetches that channel transaction, checks its signature in the browser, and fills the KPI box and the salt box. The line under the boxes reads `채널에서 불러옴 · 검증기관 서명 확인`. Click **해시 확인**.
 
 Expected:
 
 - The word `일치`.
-- Beside it, `해시 = · 문서 비중 3.114% = 체인 attained 3.114%`. The check recomputes the share from the document's rows and compares it with the signed number. A hash match alone would not show the number came from this document.
-- `체인 · 기한 내` `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
-- `재계산` `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`
+- `해시 = · 문서 비중 6.228% = 보고 수치 6.228%`. The check recomputes the share from the document's rows and compares it with the signed number. A hash match alone would not show the number came from this document.
+- `체인 · 기한 내` `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`
+- `재계산` `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`
+- The rail marks `감사` done, and the heading button reads `다음: KPI 확정 · 0:xx` with the time left to the deadline.
 
-Click **변조 문서** (VLSFO tonnes `2001`), then **해시 확인** again.
+The page stays on `감사` after a check, including when the deadline passes.
 
-Expected:
+**변조 문서** loads `fixtures/auditor/tampered.json`, a supply document with VLSFO tonnes `2001`. Click it, then **해시 확인**. From the source, the result is:
 
 - The word `불일치`, and `해시 ≠ · 문서 또는 salt가 제출본과 다름`. There is no share comparison: the document is not the committed one, so its number says nothing about the report.
-- The `체인 · 기한 내` line stays `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`.
+- The `체인 · 기한 내` line stays `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`.
 - `재계산` `678e261add75b9a1ef612035ff7507f6acd8064bb935210874a99463b62d5fec`, in red.
 
-**일치 문서** fills the box with the demo document for the commitment the period holds, without the channel. It is the way back from the tampered file, and the fallback when the gateway does not answer.
+This mismatch was not clicked in the recorded runs. Rehearse it before using it.
 
-The coupon is still 500. The page stays on `감사` after a check, and the heading button reads `다음: Crank · 0:xx`. The same two hashes come from the CLI, from the repo root:
+**일치 문서** fills the box with the demo document for the commitment the quarter holds, without the channel. It is the way back from the tampered file, and the fallback when the gateway does not answer.
+
+The audit mark is kept in the page's memory, not on chain. A reload clears it: the rail shows `감사` as skipped and the result is gone. The report and the chain are unchanged, and the check can be run again.
+
+The same hashes come from the CLI, from the repo root:
 
 ```bash
-npm run verifier -- commit --fixture fixtures/auditor/matching.json --salt a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
+npm run verifier -- commit --fixture fixtures/bunkering/share-miss-period-11.json --salt a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 npm run verifier -- commit --fixture fixtures/auditor/tampered.json --salt a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5
 ```
 
-After npm's script header, each command prints the canonical JSON, then the hex above.
+After npm's script header, each command prints the canonical JSON, then its hash: `a0ed3cc4…49548033` for the first and `678e261a…b62d5fec` for the second.
 
-### Optional: a report whose number is not its document's (0:30)
+`fixtures/auditor/matching.json` is the met document with `period_index` 0. Its hash with the same salt is `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`. The page never holds that hash on chain now: a report is accepted in quarter 12 only, so the page's met report commits the same rows with `period_index` 11 and a different hash.
 
-A third result exists: `수치 불일치`. On the `보고` step, the red dashed button is **잘못된 보고 제출**. It sends a report for the current period with the miss document's commitment and the met number, `3114000`. Click it while `보고 기한` is counting, in place of **달성 제출**, or after it: the verifier may replace its own on-time report.
+## 8. KPI 확정
 
-Expected:
-
-- Stage: `제출` `3.114%`, `달성`. The chain has the signed number.
-- The `보고` step: heading `기한 내 · 수치 불일치` in red, `미달 문서` selected, the line `문서 기준 미달`, and the red bar `수치 불일치 · 문서 6.228% ≠ 서명 3.114%`.
-- `다음: 감사`, **채널에서 불러오기**, then **해시 확인**: the red word `수치 불일치`, the line `해시 = · 문서 비중 6.228% ≠ 체인 attained 3.114%`, and two equal hashes.
-- **Crank**, after the deadline: outcome `Met · 달성`, coupon `500 bp`. The program uses the signed number.
-
-Say it plainly: the auditor finds this off chain, and the program does not act on it. A penalty for a disproven report is not built.
-
-Doing this on period 0 leaves period 0 as Met on a false number. The rest of the script still works. For a clean run, reset the validator afterwards.
-
-## 7. Met path, crank (1:30)
-
-Click `다음: Crank`. Until the deadline the step reads `기한 대기`: a large `보고 기한까지` countdown over a brass bar, and **Crank** disabled, grey with the brass ring. Under it: `기한 내 보고` `3.114%`, `목표` `5.000% 이하`, `예상` `달성 · 500 bp 유지`, `report_deadline`, and `Clock`. At zero the countdown reads `확인 중` until the next poll, at most two seconds. Then the heading reads `실행 가능` and the button takes the navy fill. Click **Crank**.
+Click `다음: KPI 확정`. Until the deadline the step reads `기한 대기`: a large `보고 기한까지` countdown, and **KPI 확정** disabled. Under it: `기한 내 보고` `6.228%`, `목표` `5.000% 이하`, `예상` `미달 · 다음 분기부터 연 5.25%`, and `보고 기한` with its UTC time. This wait is where the sentences go. When the Clock sysvar is past the deadline the heading reads `확정 가능` and the button enables. Click **KPI 확정**.
 
 Expected:
 
-- The big figure stays `500 bp`. It does not count.
-- `Bond.current_rate_bps 500 · mint current_rate 500`.
-- Stage: the verdict reads `달성` under `Crank 확정`, and `보고 기한` is gone. The period row reads `0` `3.114%` `달성` with a check, `500 bp`, and `대기 50,000,000원`.
-- The step: heading `Met · 달성`. `쿠폰` `500 → 500 bp` `유지`. Rows: `outcome` `Met · 달성`, `기한 내 보고` `3.114%`, `목표` `5.000% 이하`, `Bond.current_rate_bps` `500`, `mint current_rate` `500`. One transaction, `crank_period`.
-- **Crank** is disabled again. The heading button reads `다음: 이자 지급`.
+- The big figure becomes `연 5.25 %`. On the stair, the mark moves to the upper tread, and the riser and that tread turn solid coral. The line under the figure reads `분기 1.3125% · 525 bp · 단위당 13,125원 · 13분기 이자부터 적용`.
+- Stage: the verdict reads `미달` under `12분기 확정`, and `보고 기한` is gone. Cell 12 carries a cross. Under the grid: `12분기 KPI 미달 · 13분기부터 연 5.25%` and `연 5.25% 지급분`.
+- The step: heading `미달`. `쿠폰` `연 5.00% → 연 5.25%` with `+25 bp · 13분기부터`, in red. Rows: `결과` `미달 · 6.228% > 목표 5.000%`, `12분기 이자` `연 5.00% (분기 1.25%) · 12,500,000원`, `13분기부터` `연 5.25% (분기 1.3125%) · 13,125,000원`, `토큰 표시 금리` `연 5.25%`. One transaction, `crank_period`. The bar reads `TX 로그 21`.
+- **KPI 확정** is disabled again. The heading button reads `다음: 12~20분기 이자`.
 
-Click `다음: 이자 지급`. The row `기간 0 이자` reads `—` `—` `50,000,000원` `지급 대기`. Click **이자 지급**. One instruction pays the period 0 coupon to every holder; the demo has one.
+Say it here: the quarter that missed still pays at 5.00%. The higher coupon starts with quarter 13.
 
-- `투자자 누적 수령액` reads `50,000,000원`, on the step and on the stage. The `기간 0 이자` row reads `500 bp`, `50,000원`, `50,000,000원`, `지급 완료`. One transaction, `pay_coupon`.
-- The stage row for period 0 ends in `50,000,000원`.
-- The heading button reads `다음: 다음 기간`.
+## 9. 12~20분기 이자
 
-## 8. Open the next period (0:10)
+Click `다음: 12~20분기 이자`. The step reads `지급 대기`, with two rows: `12분기` `연 5.00%` `12,500원` `12,500,000원` `예정`, and `13~20분기` `연 5.25%` `13,125원` `13,125,000원 × 8` `105,000,000원` `예정`.
 
-Click `다음: 다음 기간`, then **다음 기간 열기**. The page goes straight to the `보고` step of period 1. Step 9 is the next click. This click stores a new deadline 40 seconds ahead, the same way step 4 did.
+Click **12~20분기 이자 지급**. One click pays the nine quarters. Quarter 12 is already closed, so its transaction is `pay_coupon + open_next_period`. Quarters 13 to 19 are `crank_period + pay_coupon + open_next_period`. Quarter 20 is `crank_period + pay_coupon`: there is no quarter 21 to open.
 
-Before the click, the `다음 기간` step shows `새 기간` `1`, `보고 기한` `열기 + 40초`, `목표` `5.000% 이하`, `쿠폰` `500 bp`, and `만기` with the time left. **만기 상환** beside the button is disabled. **다음 기간 열기** also works before **이자 지급**, from the rail. The coupon button pays the oldest unpaid period first, so a skipped period 0 takes one more click later. Pay first to keep the page simple.
+Expected, after about 5 seconds:
 
-Expected:
+- The step: `지급 완료`. `12~20분기 이자` `117,500,000원`, `1회 × 12,500,000원 + 8회 × 13,125,000원`. Both rows read `지급 완료`.
+- Stage: `이자 지급 일정` `20/20회`. Cell 12 reads `12,500,000`. Cells 13 to 20 read `13,125,000` in coral with an up arrow. `투자자 누적 수령액` `255,000,000원`.
+- The bar reads `TX 로그 30`. The heading button reads `다음: 만기 상환`, with the time left while the maturity is still ahead.
 
-- The big figure stays `500 bp`.
-- Stage: `기간 1`, a new `보고 기한` about 40 seconds ahead, `제출` `—`, `보고 없음`. Period 0 stays in `기간별 기록` as `달성`, `500 bp`, `50,000,000원`. A new row reads `1` `—` `진행`.
-- The step: `보고 제출` `기간 1`, `미제출`. **미달 제출** has the navy fill, and `미달 문서` is selected, with `미전송 · share-miss-period-1.json · …`.
-- The rail: `보고` has the brass ring, and the last step is now named `만기 상환`. The bar at the foot shows `open_next_period`.
+## 10. 만기 상환
 
-The `감사` step follows the current period. With no report on period 1 it says `대조할 보고 없음`, and **해시 확인** shows only the recomputed hash. The match in step 6 is the one the room already saw.
-
-After step 9, **채널에서 불러오기** loads the miss document for period 1 (`fixtures/bunkering/share-miss-period-1.json`), and **해시 확인** shows `일치` against `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`. **일치 문서** picks the met or the miss document whose commitment the current period holds. With no report it loads the period-0 met fixture.
-
-## 9. Miss path, submit (0:10)
-
-Click **미달 제출** while the new `보고 기한` is counting. This is the first action after step 8. This commits `fixtures/bunkering/share-miss.json` with `period_index` 1 (the same lines as `fixtures/bunkering/share-miss-period-1.json`): Busan bunkering supply, VLSFO 4000 t, LNG 2228 t, methanol 93772 t. The stated clean set (ammonia, biofuel, hydrogen, methanol; LNG excluded) makes the non-clean share 6.228% (`6228000`). The screen labels the attained figure `6.228%`, which is above the target `5.000%`. The page hashes that document at period index 1. A click after `보고 기한` reads `경과` writes the late slot, and step 10 then treats the period as missed with no on-time report.
-
-Expected:
-
-- The big figure stays `500 bp`.
-- Stage: `제출` `6.228%` in coral, `>`, `목표 · 이하` `5.000%`, and the verdict `미달` with a cross under `Crank 전`. The dot on the track sits right of the target tick. The period row reads `1` `6.228%` `진행`.
-- The step: `기한 내 제출`. Rows VLSFO `4,000`, LNG `2,228`, methanol `93,772`, then `비청정 6,228 t ÷ 100,000 t = 6.228%`, `> 목표 5.000%`, and `미달 · 500 → 525 bp`. `attained` `6.228%` `6228000` `· 기한 내`, `commitment` `db9bc977…b69daa3d`. No rating letter. Two more transactions: `memo (disclosure)` and `submit_kpi_report`.
-- The heading button reads `다음: 감사`. To skip the check on this period, click `Crank` on the rail instead.
-
-## 10. Miss path, crank (1:40)
-
-Click `Crank` on the rail, or `다음: Crank` after a hash check. When the countdown is done and the button has the navy fill, click **Crank**.
-
-Expected:
-
-- The big figure counts from 500 to 525 in coral, then holds `525 bp`. It does not count again on the next poll. With reduced motion it shows `525 bp` immediately. On the stair, the mark moves to the upper tread, and the riser and that tread turn solid coral.
-- `Bond.current_rate_bps 525 · mint current_rate 525 · stepped_up`.
-- Stage: the verdict reads `미달` under `Crank 확정`.
-- `기간별 기록`: period 0 is unchanged. The period 1 row fades in: `6.228%`, `미달` with a cross, `500 → 525 bp` with an up arrow, and `대기 52,500,000원`.
-- The step: heading `MissedAboveTarget · 미달`. `쿠폰` `500 → 525 bp` with `+25 bp`, in red. Rows: `outcome` `MissedAboveTarget · 미달`, `기한 내 보고` `6.228%`, `Bond.current_rate_bps` `525 · stepped_up`, `mint current_rate` `525`. One transaction, `crank_period`.
-- **Crank** is disabled again. The heading button reads `다음: 이자 지급`.
-
-Click `다음: 이자 지급`, then **이자 지급**. The missed period pays the stepped rate.
-
-- The `기간 1 이자` row reads `525 bp`, `52,500원`, `52,500,000원`, `지급 완료`. `투자자 누적 수령액` reads `102,500,000원`.
-- The heading button reads `다음: 만기 상환`, with the time left while the maturity is still ahead.
-
-Click it. Before the maturity the step reads `만기 대기`, with a `만기까지` countdown and **만기 상환** disabled. The maturity is 90 seconds after step 4. By this point it has usually passed: the heading reads `만기 경과` and the button has the navy fill. Rows: `원금` `1,000,000,000원 · 액면 1,000,000원 × 1,000 단위`, `이자 합계` `102,500,000원 · 2회`, `보유 단위` `1,000`, and `만기`.
+Click `다음: 만기 상환`. Before the maturity the step reads `만기 대기`, with a `만기까지` countdown and **만기 상환** disabled. Rows: `투자자 누적 수령액` `255,000,000원`, `원금` `1,000,000,000원 · 액면 1,000,000원 × 1,000단위`, `이자 합계 (20회)` `255,000,000원`, `보유 단위` `1,000`, and `만기`. After the maturity the button enables.
 
 Click **만기 상환**. One transaction funds the principal and redeems it; the demo admin and the demo investor both sign.
 
-- The heading reads `상환 완료 · 채권 소각`. `투자자 누적 수령액` reads `1,102,500,000원`, with `원금 1,000,000,000원 + 이자 102,500,000원` beside it: the two coupons and the principal. `원금` reads `1,000,000,000원 · 상환 완료`, and `보유 단위` reads `0 · 소각`. One transaction, `fund_principal + redeem_principal`.
-- Stage: the `원금` row reads `상환 완료 · 채권 소각`. On the `시작` step, the allowlisted wallet's balance is `0`: the units were burned.
-- No button has the navy fill. The redemption is the last scripted click. The bar reads `TX 로그 16`; click it for the whole list, newest first. Step 11 still works after it.
+- The heading reads `상환 완료 · 채권 소각`. `투자자 누적 수령액` reads `1,255,000,000원`, with `원금 1,000,000,000원 + 이자 255,000,000원` beside it. `원금` reads `1,000,000,000원 · 상환 완료`, and `보유 단위` reads `0 · 소각`. One transaction, `fund_principal + redeem_principal`.
+- Stage: `투자자 누적 수령액` `1,255,000,000원`, and the `원금` row reads `상환 완료 · 채권 소각`. On the `발행` step, the allowlisted wallet's balance is `0`: the units were burned.
+- No button has the navy fill. The redemption is the last click. The bar reads `TX 로그 31`; click it for the whole list, newest first, each line named by its step and quarter.
 
-## 11. Late report (optional, 0:40)
+The 5,000,000원 between the two paths is the step: eight quarters at 625,000원 more.
 
-The deadline on period 1 is already past. Click `보고` on the rail, then **달성 제출** once more. The program stores that signature in the late slot and leaves the on-time slot and the coupon alone. The late commitment is the met document with `period_index` 1, so it is not the period-0 hash `13bf0474…9574`.
+## The met path instead
 
-Expected:
+The same clicks, with **달성 제출** in step 6. Select `달성 문서` first to show its rows: VLSFO `2,000`, LNG `1,114`, methanol `96,886`, `비청정 3,114 t ÷ 100,000 t = 3.114%`, `≤ 목표 5.000%`, `달성 · 연 5.00% 유지`. The document line names `share-met.json`. The page sends those rows with `period_index` 11.
 
-- The big figure stays `525 bp`, with `stepped_up` still on the line.
-- `attained` is still `6.228%` `6228000` `· 기한 내`.
-- A new row, `지연 슬롯`: `3.114%` and the late commitment. No rating letter on either row.
-- Stage: nothing moves. `제출` stays `6.228%`, the verdict stays `미달`, and the period 1 row keeps `6.228%` and `500 → 525 bp`. Crank does not read the late slot.
-- On the `Crank` step, **Crank** stays disabled. The period is already closed, so the page does not send a second crank.
+What differs from the miss path:
 
-To show the program error on the terminal, from the repo root:
+- After the report: `제출` `3.114%`, `≤`, the verdict `달성` under `확정 전`. `원문 해시` is the hash of the met rows at `period_index` 11. In the recorded run it showed as `f2e96299…52589f8a`. It is not `13bf0474…68789574`, which is the same rows at `period_index` 0.
+- After **KPI 확정**: heading `달성`. `쿠폰` `연 5.00%` `유지`. `결과` `달성 · 3.114% ≤ 목표 5.000%`, `13분기부터` `연 5.00% (분기 1.25%) 유지`, `토큰 표시 금리` `연 5.00%`. The stage figure stays `연 5.00 %`, with `12분기 달성 · 만기까지 유지` and `12분기 KPI 달성 · 연 5.00% 유지`.
+- `12~20분기 이자`: one row, `12~20분기` `연 5.00%` `12,500원` `12,500,000원 × 9` `112,500,000원`.
+- After the redemption: `이자 합계 (20회)` `250,000,000원` and `투자자 누적 수령액` `1,250,000,000원`.
 
-```bash
-npm run keeper -- crank \
-  --bond GtomheLyMka6LhgCSZteybeGmBqyJW3LrsGWBiApQxGX \
-  --period 1 \
-  --bond-id 0 \
-  --url http://127.0.0.1:8899 \
-  --payer target/stage-payer.json \
-  --idl target/idl/slb_bond.json
-```
+The recorded met run skipped the audit. The rail then shows `감사` as a dashed circle, and the rest of the run is unaffected. The audit on a met report was not clicked in that run.
 
-The command exits 1. Stderr contains:
+## Not exercised in a real render
 
-```text
-Error Code: PeriodAlreadyClosed. Error Number: 6023. Error Message: period is already cranked.
-```
+These exist in the source and were not clicked in the recorded runs. Rehearse any of them before putting it in front of the room.
 
-The page stays on 525 bp.
+- **잘못된 보고 제출**, the red dashed button on `KPI 보고`. It sends the miss document's hash with the met number. The source gives the audit result `수치 불일치` for it, and the program would still confirm the quarter as met, because it uses the signed number.
+- No report at all. From the source: the stage verdict reads `미제출`, `KPI 보고` reads `미제출 · 기한 경과`, the quarter closes as `미제출`, and the coupon steps to 5.25% from quarter 13, the same as a miss.
+- A report sent after the deadline, which the program stores in the late slot and does not use.
+- **변조 문서** and **일치 문서** on `감사`, and the audit on the met path.
+- A reload in the middle of a run. The one reload on record was after the redemption, and it cleared the audit mark as described in step 7.
+- The 20-quarter page against the real Private Channels gateway (`npm run stage:spc`).
 
-## Rehearsal: one command, both outcomes
+## Rehearsal: one command
 
-Run this the morning of the demo, or any time the stage validator is not on that port. It boots its own validator, deploys, runs the met path and the miss path, prints one `demo:` line per step, and then stops the validator. It does not click the page, and it does not submit a late report. The two submit lines are `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json`. The verifier takes them as `busan-port-bunkering-supply/v1`. The files state `clean_fuels` as the default set (ammonia, biofuel, hydrogen, methanol; LNG is excluded).
+Run this the morning of the demo, or any time the stage validator is not on that port. It boots its own validator, deploys, runs the 20 quarters on the miss path, prints one `demo:` line per step, and then stops the validator. It does not click the page, and it does not run the met path or a late report. The one report it submits is `fixtures/bunkering/share-miss-period-11.json`. Before that it sends `fixtures/bunkering/share-met.json` to period 0 and checks that the program refuses it. The verifier takes both as `busan-port-bunkering-supply/v1`. The files state `clean_fuels` as the default set (ammonia, biofuel, hydrogen, methanol; LNG is excluded).
 
-Full slot, the 150-second period and 60-second report window from the plan. Wall clock is about eight minutes, almost all of it the two deadline waits (210 seconds each):
+Default timings, a 150-second period and a 60-second report window for the observation quarter. The run waits for that one deadline, 210 seconds, plus the boot, the deploy, and the other quarters:
 
 ```bash
 npm run demo
 ```
 
-Short rehearsal, the durations CI uses. This finished in about 41 seconds on a warm build:
+Short rehearsal, the durations CI uses:
 
 ```bash
 npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
@@ -363,72 +339,68 @@ npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
 
 Use `--rpc-port 18999` when something is already listening on 8899. A taken port fails before any bond exists. The runner prints `already serving` and tells you to stop that validator or pass `--rpc-port`.
 
-Expected lines, in order. Pubkeys and clock numbers change every run. The port in the ready line is `--rpc-port` (default 8899). `period_secs` and `report_window_secs` match the flags (defaults 150 and 60).
+Expected lines, in order. Pubkeys, the channel signature, the stub's port, and clock numbers change every run. The port in the ready line is `--rpc-port` (default 8899). `period_secs` and `report_window_secs` match the flags (defaults 150 and 60). The runner counts periods from 0, so period 11 is quarter 12. Periods 1 to 9 and 13 to 18 print the same two lines as their neighbours and are cut here as `...`.
 
 ```text
 demo: validator ready http://127.0.0.1:<port> (solana-test-validator 4.1.2)
 demo: payer <payer> lamports=500000000000000000
+demo: private channel stub http://127.0.0.1:<port> (in-memory fake, operator token required to read)
 demo: deployed DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
 demo: initialized bond <bond> target_scaled=5000000 rate=500 period_secs=150 report_window_secs=60 deadline=<unix>
+demo: schedule: 20 quarterly coupons, 4 a year, KPI tested in period 11 (quarter 12)
 demo: allowlisted investor <investor>
 demo: minted 1000 units to <investor>; amount=1000 thawed
 demo: outsider <outsider> cannot receive (AccountNotInitialized); frozen=true amount=0
 demo: settlement payment_mint=<mint> (demo stand-in for a KRW stablecoin) face_value=1000000 maturity=<unix> issuer_cash=2000000000
 demo: redeem before maturity refused (NotMatured)
-demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A
-demo: clock <unix> passed period 0 deadline <unix>
-demo: cranked period 0 outcome=Met current_rate_bps=500 mint_current_rate=500
-demo: paid period 0 coupon at 500 bp: 50000 per unit x 1000 units = 50000000; investor cash=50000000
-demo: opened period 1 deadline=<unix> target_scaled=5000000
-demo: submitted fixtures/bunkering/share-miss-period-1.json attained=6228000 rating=E
-demo: clock <unix> passed period 1 deadline <unix>
-demo: cranked period 1 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
-demo: paid period 1 coupon at 525 bp: 52500 per unit x 1000 units = 52500000; investor cash=102500000
+demo: report on period 0 refused (NotObservationPeriod): the KPI is tested in the observation quarter only
+demo: cranked period 0 outcome=NotObserved current_rate_bps=500 mint_current_rate=500
+demo: paid period 0 coupon at 500 bp: 12500 per unit x 1000 units = 12500000; investor cash=12500000
+...
+demo: cranked period 10 outcome=NotObserved current_rate_bps=500 mint_current_rate=500
+demo: paid period 10 coupon at 500 bp: 12500 per unit x 1000 units = 12500000; investor cash=137500000
+demo: opened period 11, the observation quarter: deadline=<unix> target_scaled=5000000
+demo: submitted fixtures/bunkering/share-miss-period-11.json attained=6228000 rating=E channel_signature=<signature>
+demo: audited period 11 from the private channel: commitment and attained match
+demo: clock <unix> passed period 11 deadline <unix>
+demo: cranked period 11 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
+demo: paid period 11 coupon at 500 bp: 12500 per unit x 1000 units = 12500000; investor cash=150000000
+demo: cranked period 12 outcome=NotObserved current_rate_bps=525 mint_current_rate=525
+demo: paid period 12 coupon at 525 bp: 13125 per unit x 1000 units = 13125000; investor cash=163125000
+...
+demo: cranked period 19 outcome=NotObserved current_rate_bps=525 mint_current_rate=525
+demo: paid period 19 coupon at 525 bp: 13125 per unit x 1000 units = 13125000; investor cash=255000000
+demo: opening period 20 refused (ScheduleComplete)
 demo: clock <unix> reached maturity <unix>
-demo: redeemed 1000 units at maturity: principal 1000000000 paid; investor cash=1102500000 bond units=0 supply=0
+demo: redeemed 1000 units at maturity: principal 1000000000 paid; investor cash=1255000000 bond units=0 supply=0
 demo: ok
 demo: validator stopped
 ```
 
 Exit code 0. `npm` also prints a `> demo` header before the first `demo:` line.
 
-After `demo: validator stopped` that RPC port is down, and the timeline of that run is gone with the ledger. The stage machine keeps the validator from step 2 up for the whole slot.
-
-## Short slot (about 2.5 minutes)
-
-The fallback laptop is already past step 5: validator up, program deployed, page open, met report submitted, the stage's `보고 기한` already `경과`. Skip the toolchain, the boot, and the first wait.
-
-| Step | Budget |
-| --- | --- |
-| On the `Crank` step, click **Crank**, then `다음: 이자 지급` and **이자 지급**. The figure stayed 500, the outcome is Met, and the investor has 50,000,000원. | 0:20 |
-| Optional: `감사` on the rail, **채널에서 불러오기**, **해시 확인**, read `일치`. Skip the tampered file. Period 0 is still current. | 0:20 |
-| `다음 기간` on the rail, **다음 기간 열기**, then **미달 제출** as the next click, while the new `보고 기한` is counting. The sentence on 6.228% against 5.000% waits until that report is on the page. | 0:20 |
-| `Crank` on the rail. Wait out the countdown, click **Crank**, read 525 and the row `500 → 525 bp`. Then `다음: 이자 지급`, **이자 지급**, `다음: 만기 상환`, and **만기 상환**. | 1:20 |
-| | **2:20** |
-
-Skip step 11. The late report is the beat you drop first.
-
-When the page is not up, the short command is the rehearsal with 10 and 5 second windows. That prints both outcomes and then stops the validator. It has no auditor panel and no late report.
+After `demo: validator stopped` that RPC port is down, and that run's chain is gone with the ledger. The stage machine keeps the validator from step 2 up for the whole slot.
 
 ## Fallback
 
-Prepare a second laptop on the same commit before the slot. Run steps 1–5 there and leave the page open. The useful state is: met report already on period 0, `보고 기한` already `경과`, the `Crank` step on screen with **Crank** enabled, figure still 500. A crank does not expire. An hour of waiting is fine. Do not click **다음 기간 열기** until you are in front of the room. That click starts a new 40-second deadline.
+Prepare a second laptop on the same commit before the slot. Run steps 1 to 4 there and leave the page open on `1~11분기 이자`, with **1~11분기 이자 지급** not yet clicked. No reporting window is open in that state: the 20-second clock starts only when that step finishes. The maturity will have passed by the time you use the laptop, which only means **만기 상환** is enabled as soon as the coupons are paid. This state follows from the source and was not left waiting in a recorded run, so try it once in rehearsal.
 
 If the stage validator dies, or the page shows an RPC error against `http://127.0.0.1:8899`:
 
-- Leave the broken ledger alone. A `--reset` wipes the bond, including a met report that was already in.
-- Point the projector at the second laptop and continue from **Crank** (step 7), then the miss path.
-- Localhost does not use the hall network. A failure to reach `127.0.0.1:8899` is this machine's validator process. Devnet is a separate rehearsal. The live proof stays on the local validator.
+- Leave the broken ledger alone. A `--reset` wipes the bond.
+- Point the projector at the second laptop and continue from step 5.
+- Localhost does not use the hall network. A failure to reach `127.0.0.1:8899` is this machine's validator process. Devnet is a separate rehearsal, and it still runs the older build without the schedule. The live proof stays on the local validator.
 
-If the second laptop was cranked already, the screen shows 500 bp and the stage verdict `달성` under `Crank 확정`. Start at **다음 기간 열기** and spend the slot on the step to 525.
+If the report missed its 20 seconds, the quarter is going to close as `미제출` with the step-up. Either tell it as the no-report case, or start again: Ctrl-C, `npm run stage`, and the whole run is about 75 seconds of machine time.
 
-If both validators are down, read the saved rehearsal log. The two lines that carry the demo are:
+If both validators are down, read the saved rehearsal log. The lines that carry the demo are:
 
 ```text
-demo: cranked period 0 outcome=Met current_rate_bps=500 mint_current_rate=500
-demo: cranked period 1 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
+demo: cranked period 11 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
+demo: paid period 11 coupon at 500 bp: 12500 per unit x 1000 units = 12500000; investor cash=150000000
+demo: paid period 12 coupon at 525 bp: 13125 per unit x 1000 units = 13125000; investor cash=163125000
 ```
 
-A warm machine, with `anchor build` already done, gets a new validator and a new deploy up in about a minute, then **로컬 데모 시작** begins a fresh 40-second deadline. The cold `anchor build` is the long part, which is why the second laptop is built before the slot.
+The cold `anchor build` is the long part of a restart, which is why the second laptop is built before the slot.
 
 `npm run demo` on a port that is already taken prints `already serving` and exits. Stop the other validator, or pass `--rpc-port`. A Solana CLI other than 4.1.2 prints `need Solana CLI 4.1.2` and exits before the validator starts.

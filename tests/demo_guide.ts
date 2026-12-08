@@ -2,17 +2,116 @@ import * as fs from "fs";
 import * as path from "path";
 import { assert } from "chai";
 import {
+  annualPercent,
   couponEffect,
   couponEffectLabel,
   demoFlow,
+  flowTitles,
   type FlowCash,
   type FlowInput,
 } from "../frontend/src/demoFlow";
+import {
+  couponGroups,
+  paidTotal,
+  periodPercent,
+  quarterInYear,
+  quarterName,
+  quarterRange,
+  scheduleCells,
+  type ScheduleInput,
+} from "../frontend/src/bondTerms";
 import { demoDocument } from "../frontend/src/periodCommitment";
 import { scaledToPercent, supplyBreakdown } from "../frontend/src/supplyBreakdown";
 import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../services/verifier/src/message";
 
 const ROOT = path.join(__dirname, "..");
+
+describe("demo guide: coupon schedule", () => {
+  // 1,000 units of face 1,000,000, paid four times a year, as the program computes it.
+  const perUnit = (rateBps: number) => Math.floor((1_000_000 * rateBps) / (10_000 * 4));
+  const base: ScheduleInput = {
+    totalPeriods: 20,
+    observationPeriod: 11,
+    baseRateBps: 500,
+    currentRateBps: 500,
+    observationClosed: false,
+    units: 1_000,
+    coupons: [],
+    paidCount: 0,
+    perUnit,
+  };
+  const paid = (from: number, to: number, rateBps: number) =>
+    Array.from({ length: to - from + 1 }, (_, offset) => ({
+      periodIndex: from + offset,
+      rateBps,
+      perUnit: perUnit(rateBps),
+      amount: perUnit(rateBps) * 1_000,
+    }));
+
+  it("names quarters from one and states the quarterly rate", () => {
+    assert.equal(quarterName(11), "12분기");
+    assert.equal(quarterRange(0, 10), "1~11분기");
+    assert.equal(quarterRange(11, 11), "12분기");
+    assert.equal(quarterInYear(11, 4), "3년차 말");
+    assert.equal(quarterInYear(9, 4), "3년차 2분기");
+    assert.equal(periodPercent(500, 4), "1.25%");
+    assert.equal(periodPercent(525, 4), "1.3125%");
+    assert.equal(periodPercent(400, 4), "1.00%");
+  });
+
+  it("leaves the quarters after the KPI quarter without a rate until it is closed", () => {
+    const cells = scheduleCells(base);
+    assert.lengthOf(cells, 20);
+    assert.deepEqual(cells.filter((cell) => cell.observation).map((cell) => cell.index), [11]);
+    assert.equal(cells[11].amount, 12_500_000);
+    assert.isNull(cells[12].rateBps);
+    assert.isNull(cells[12].amount);
+    assert.equal(paidTotal(cells), 0);
+  });
+
+  it("counts confirmed coupons the polled view has not caught up with", () => {
+    const cells = scheduleCells({ ...base, coupons: paid(0, 1, 500), paidCount: 4 });
+    assert.deepEqual(cells.filter((cell) => cell.paid).map((cell) => cell.index), [0, 1, 2, 3]);
+    assert.equal(paidTotal(cells), 50_000_000);
+    assert.deepEqual(
+      couponGroups(cells.slice(0, 11)).map((group) => [group.first, group.last, group.paid, group.total]),
+      [
+        [0, 3, true, 50_000_000],
+        [4, 10, false, 87_500_000],
+      ],
+    );
+  });
+
+  it("pays the missed quarter at the base rate and steps the next eight: 255,000,000", () => {
+    const cells = scheduleCells({
+      ...base,
+      currentRateBps: 525,
+      observationClosed: true,
+      coupons: [...paid(0, 11, 500), ...paid(12, 19, 525)],
+      paidCount: 20,
+    });
+    assert.equal(paidTotal(cells), 255_000_000);
+    assert.isFalse(cells[11].stepped);
+    assert.isTrue(cells[12].stepped);
+    assert.deepEqual(
+      couponGroups(cells.slice(11)).map((group) => [group.first, group.last, group.count, group.amount, group.total]),
+      [
+        [11, 11, 1, 12_500_000, 12_500_000],
+        [12, 19, 8, 13_125_000, 105_000_000],
+      ],
+    );
+    // Before the second coupon run, the stepped quarters already show what they will pay.
+    const due = scheduleCells({ ...base, currentRateBps: 525, observationClosed: true, coupons: paid(0, 10, 500), paidCount: 11 });
+    assert.deepEqual([due[11].amount, due[12].amount, due[12].paid], [12_500_000, 13_125_000, false]);
+  });
+
+  it("keeps 250,000,000 when the KPI is met", () => {
+    const cells = scheduleCells({ ...base, observationClosed: true, coupons: paid(0, 19, 500), paidCount: 20 });
+    assert.equal(paidTotal(cells), 250_000_000);
+    assert.isFalse(cells.some((cell) => cell.stepped));
+    assert.lengthOf(couponGroups(cells), 1);
+  });
+});
 
 describe("demo guide: supply rows", () => {
   it("shows the met document as 3,114 t non-clean of 100,000 t, the share the verifier signs", () => {
@@ -66,137 +165,134 @@ describe("demo guide: supply rows", () => {
 });
 
 describe("demo guide: flow", () => {
-  const open: FlowInput = {
+  // Twenty quarters. The twelfth, index 11, is the observation quarter.
+  const first: FlowInput = {
     periodIndex: 0,
     outcome: 0,
     clock: 100,
-    reportDeadline: 140,
+    reportDeadline: 0,
     hasOnTimeReport: false,
     audited: false,
-    cash: null,
+    totalPeriods: 20,
+    observationPeriod: 11,
+    observationOutcome: null,
+    cash: { couponsPaid: 0, matured: false, redeemed: false },
   };
-  const unpaid: FlowCash = {
-    couponPaid: false,
-    couponDuePeriod: 0,
-    matured: false,
-    redeemed: false,
+  const observing: FlowInput = {
+    ...first,
+    periodIndex: 11,
+    reportDeadline: 140,
+    cash: { couponsPaid: 11, matured: false, redeemed: false },
   };
-  const paid: FlowCash = { ...unpaid, couponPaid: true, couponDuePeriod: null };
+  const paidUp: FlowCash = { couponsPaid: 20, matured: false, redeemed: false };
   const states = (input: FlowInput | null) => demoFlow(input).steps.map((step) => step.state);
   const titles = (input: FlowInput | null) => demoFlow(input).steps.map((step) => step.title);
 
-  it("walks the six steps of a met period on a bond with no settlement", () => {
-    assert.deepEqual(titles(null), ["시작", "보고", "감사", "Crank", "이자 지급", "다음 기간"]);
+  it("names seven steps after the schedule", () => {
+    const names = ["발행", "1~11분기 이자", "KPI 보고", "감사", "KPI 확정", "12~20분기 이자", "만기 상환"];
+    assert.deepEqual(titles(null), names);
+    assert.deepEqual(titles(first), names);
     assert.deepEqual(
       demoFlow(null).steps.map((step) => step.id),
-      ["start", "report", "audit", "crank", "coupon", "close"],
+      ["start", "early", "report", "audit", "crank", "late", "close"],
     );
-    assert.deepEqual(states(null), ["current", "todo", "todo", "todo", "todo", "todo"]);
+    assert.deepEqual(flowTitles(8, 4).early, "1~4분기 이자");
+    assert.deepEqual(flowTitles(8, 4).late, "5~8분기 이자");
+    assert.deepEqual(flowTitles(8, 7).late, "8분기 이자");
+  });
+
+  it("starts with the issue, then pays the quarters before the observation quarter", () => {
+    assert.deepEqual(states(null), ["current", "todo", "todo", "todo", "todo", "todo", "todo"]);
     assert.equal(demoFlow(null).current, "start");
     assert.isNull(demoFlow(null).wait);
 
-    assert.deepEqual(states(open), ["done", "current", "todo", "todo", "todo", "todo"]);
-    assert.equal(demoFlow(open).current, "report");
+    assert.deepEqual(states(first), ["done", "current", "todo", "todo", "todo", "todo", "todo"]);
+    assert.equal(demoFlow(first).current, "early");
+    // Part of the way through, the same step goes on.
+    const midway = { ...first, periodIndex: 6, cash: { couponsPaid: 6, matured: false, redeemed: false } };
+    assert.equal(demoFlow(midway).current, "early");
+    assert.isNull(demoFlow(midway).wait);
+  });
+
+  it("walks the observation quarter: report, audit in the wait, then the crank", () => {
+    assert.deepEqual(states(observing), ["done", "done", "current", "todo", "todo", "todo", "todo"]);
+    assert.equal(demoFlow(observing).current, "report");
 
     // The report is in and the deadline is ahead: the hash check fits in the wait.
-    const reported = { ...open, hasOnTimeReport: true };
-    assert.deepEqual(states(reported), ["done", "done", "current", "todo", "todo", "todo"]);
+    const reported = { ...observing, hasOnTimeReport: true };
+    assert.deepEqual(states(reported), ["done", "done", "done", "current", "todo", "todo", "todo"]);
     assert.equal(demoFlow(reported).current, "audit");
     assert.equal(demoFlow(reported).wait, "deadline");
 
-    // After the check the flow waits at Crank, still on the deadline.
+    // After the check the flow waits at the crank, still on the deadline.
     const audited = { ...reported, audited: true };
-    assert.deepEqual(states(audited), ["done", "done", "done", "current", "todo", "todo"]);
+    assert.deepEqual(states(audited), ["done", "done", "done", "done", "current", "todo", "todo"]);
     assert.equal(demoFlow(audited).current, "crank");
     assert.equal(demoFlow(audited).wait, "deadline");
 
-    // At the deadline second the report is still on time and crank is still off.
+    // At the deadline second the report is still on time and the crank is still off.
     assert.equal(demoFlow({ ...audited, clock: 140 }).wait, "deadline");
     const past = { ...audited, clock: 141 };
-    assert.deepEqual(states(past), ["done", "done", "done", "current", "todo", "todo"]);
+    assert.equal(demoFlow(past).current, "crank");
     assert.isNull(demoFlow(past).wait);
-    // A presenter who skipped the check is taken to Crank when the deadline passes.
-    assert.deepEqual(states({ ...reported, clock: 141 }), ["done", "done", "skipped", "current", "todo", "todo"]);
-    assert.equal(demoFlow({ ...reported, clock: 141 }).current, "crank");
-
-    const closed = { ...past, outcome: 1 };
-    // No settlement account: the coupon step is skipped and the flow opens the next period.
-    assert.deepEqual(states(closed), ["done", "done", "done", "done", "skipped", "current"]);
-    assert.equal(demoFlow(closed).current, "close");
-    assert.equal(demoFlow(closed).closeAction, "next");
-    assert.isFalse(demoFlow(closed).finished);
+    // A presenter who skipped the check is taken to the crank when the deadline passes.
+    assert.deepEqual(
+      states({ ...reported, clock: 141 }),
+      ["done", "done", "done", "skipped", "current", "todo", "todo"],
+    );
   });
 
-  it("pays the coupon after the crank, then opens the next period", () => {
-    const cranked = { ...open, clock: 141, hasOnTimeReport: true, audited: true, outcome: 1 };
-
-    const due = { ...cranked, cash: unpaid };
-    assert.deepEqual(states(due), ["done", "done", "done", "done", "current", "todo"]);
-    assert.equal(demoFlow(due).current, "coupon");
-
-    const settled = { ...cranked, cash: paid };
-    assert.deepEqual(states(settled), ["done", "done", "done", "done", "done", "current"]);
-    assert.equal(demoFlow(settled).current, "close");
-    assert.equal(demoFlow(settled).closeAction, "next");
-    assert.equal(demoFlow(settled).steps[5].title, "다음 기간");
-    // Period 0 leads to period 1 even when the maturity has already passed.
-    const late = demoFlow({ ...cranked, cash: { ...paid, matured: true } });
-    assert.equal(late.closeAction, "next");
-    assert.isNull(late.wait);
+  it("marks the report steps skipped when the deadline passes with no on-time report", () => {
+    const absent = { ...observing, clock: 200 };
+    assert.deepEqual(states(absent), ["done", "done", "skipped", "skipped", "current", "todo", "todo"]);
+    assert.equal(demoFlow(absent).current, "crank");
+    assert.isNull(demoFlow(absent).wait);
+    // Closed as MissedAbsent: the report step stays skipped behind the flow.
+    assert.deepEqual(
+      states({ ...absent, outcome: 2 }),
+      ["done", "done", "skipped", "skipped", "done", "current", "todo"],
+    );
+    assert.deepEqual(
+      states({ ...absent, periodIndex: 15, outcome: 4, observationOutcome: 2 }),
+      ["done", "done", "skipped", "skipped", "done", "current", "todo"],
+    );
   });
 
-  it("leads the second period to the principal at maturity", () => {
-    const second = {
-      ...open,
-      periodIndex: 1,
-      clock: 141,
-      hasOnTimeReport: true,
-      outcome: 3,
+  it("pays the observation quarter and the rest, then waits for maturity and redeems", () => {
+    const cranked = { ...observing, clock: 141, hasOnTimeReport: true, audited: true, outcome: 3 };
+    assert.deepEqual(states(cranked), ["done", "done", "done", "done", "done", "current", "todo"]);
+    assert.equal(demoFlow(cranked).current, "late");
+    assert.isNull(demoFlow(cranked).wait);
+
+    // Later quarters keep the audit mark and read the observation outcome.
+    const later = {
+      ...cranked,
+      periodIndex: 16,
+      outcome: 4,
+      hasOnTimeReport: false,
+      observationOutcome: 3,
+      cash: { couponsPaid: 16, matured: false, redeemed: false },
     };
-    const waiting = demoFlow({ ...second, cash: paid });
-    assert.equal(waiting.closeAction, "redeem");
-    assert.equal(waiting.steps[5].title, "만기 상환");
+    assert.deepEqual(states(later), ["done", "done", "done", "done", "done", "current", "todo"]);
+    // The last quarter is closed and its coupon is still out.
+    const lastUnpaid = { ...later, periodIndex: 19, cash: { couponsPaid: 19, matured: true, redeemed: false } };
+    assert.equal(demoFlow(lastUnpaid).current, "late");
+
+    const waiting = demoFlow({ ...later, periodIndex: 19, cash: paidUp });
     assert.equal(waiting.current, "close");
     assert.equal(waiting.wait, "maturity");
     assert.isFalse(waiting.finished);
 
-    const matured = demoFlow({ ...second, cash: { ...paid, matured: true } });
+    const matured = demoFlow({ ...later, periodIndex: 19, cash: { ...paidUp, matured: true } });
     assert.equal(matured.current, "close");
     assert.isNull(matured.wait);
 
-    const redeemed = demoFlow({ ...second, cash: { ...paid, matured: true, redeemed: true } });
+    const redeemed = demoFlow({ ...later, periodIndex: 19, cash: { ...paidUp, matured: true, redeemed: true } });
     assert.isTrue(redeemed.finished);
     assert.deepEqual(
       redeemed.steps.map((step) => step.state),
-      ["done", "done", "skipped", "done", "done", "done"],
+      ["done", "done", "done", "done", "done", "done", "done"],
     );
-
-    // Period 0 was skipped: the coupon step is current until the oldest period is paid.
-    const skipped = demoFlow({ ...second, cash: unpaid });
-    assert.equal(skipped.current, "coupon");
-    assert.equal(skipped.steps[4].state, "current");
-
-    // A period opened after the redemption has no units to pay, so the flow asks for no coupon.
-    const after = demoFlow({
-      ...second,
-      periodIndex: 2,
-      cash: { couponPaid: false, couponDuePeriod: null, matured: true, redeemed: true },
-    });
-    assert.equal(after.steps[4].state, "skipped");
-    assert.isTrue(after.finished);
-    assert.notEqual(after.current, "coupon");
-  });
-
-  it("marks the report steps skipped when the deadline passes with no on-time report", () => {
-    const absent = { ...open, clock: 200 };
-    assert.deepEqual(states(absent), ["done", "skipped", "skipped", "current", "todo", "todo"]);
-    assert.equal(demoFlow(absent).current, "crank");
-    assert.isNull(demoFlow(absent).wait);
-
-    const closed = { ...absent, outcome: 2 };
-    assert.deepEqual(states(closed), ["done", "skipped", "skipped", "done", "skipped", "current"]);
-    // With a settlement, a period nobody reported still pays its coupon, at the stepped rate.
-    assert.deepEqual(states({ ...closed, cash: unpaid }), ["done", "skipped", "skipped", "done", "current", "todo"]);
   });
 
   it("says what a share does to the coupon, before and after the one step-up", () => {
@@ -206,10 +302,12 @@ describe("demo guide: flow", () => {
     assert.deepEqual(couponEffect(true, true, 500, 25), { met: true, fromBps: 525, toBps: 525 });
     assert.deepEqual(couponEffect(false, true, 500, 25), { met: false, fromBps: 525, toBps: 525 });
 
-    assert.equal(couponEffectLabel(couponEffect(true, false, 500, 25)), "달성 · 500 bp 유지");
-    assert.equal(couponEffectLabel(couponEffect(false, false, 500, 25)), "미달 · 500 → 525 bp");
-    assert.equal(couponEffectLabel(couponEffect(true, true, 500, 25)), "달성 · 525 bp 유지");
-    assert.equal(couponEffectLabel(couponEffect(false, true, 500, 25)), "미달 · 525 bp 유지");
+    assert.equal(annualPercent(500), "연 5.00%");
+    assert.equal(annualPercent(525), "연 5.25%");
+    assert.equal(couponEffectLabel(couponEffect(true, false, 500, 25)), "달성 · 연 5.00% 유지");
+    assert.equal(couponEffectLabel(couponEffect(false, false, 500, 25)), "미달 · 다음 분기부터 연 5.25%");
+    assert.equal(couponEffectLabel(couponEffect(true, true, 500, 25)), "달성 · 연 5.25% 유지");
+    assert.equal(couponEffectLabel(couponEffect(false, true, 500, 25)), "미달 · 연 5.25% 유지");
   });
 
   it("keeps one step on screen, with its transactions and a way forward", () => {
@@ -219,8 +317,14 @@ describe("demo guide: flow", () => {
     // The rail marks the step on screen, and each step is a real button.
     assert.include(steps, 'aria-current={step.id === shown ? "step" : undefined}');
     assert.include(steps, 'className="rail-button"');
-    // After a click the page stays on that step. A new period goes to its first one.
-    assert.include(app, 'setPinned(next !== undefined && id !== "next" ? step : null)');
+    // After a click the page stays on that step. The first coupon run ends with the
+    // report window already open, so that one click follows the flow to the report.
+    assert.include(app, 'setPinned(next !== undefined && id !== "early" ? step : null)');
+    // Both coupon steps are one click on payQuarters, which reports one transaction per quarter.
+    assert.equal(app.split("payQuarters(demoConnection(), report)").length - 1, 2);
+    assert.include(app, "period: tx.actsOn ?? quarter");
+    // The suggested report is the miss.
+    assert.match(app, /case "report":[\s\S]{0,80}return "miss";/);
     assert.include(app, '{behind ? "다음" : "현재 단계"}: {titles[flow.current]}');
     // Every transaction a click sends reaches the log, and the log is on every step.
     assert.include(app, "record({ label, signature, layer: \"l1\" })");
