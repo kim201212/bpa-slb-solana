@@ -222,7 +222,7 @@ if [ "$open_browser" = 1 ]; then
 fi
 
 say "ready: ${WEB_URL}"
-say "press 로컬 데모 시작 on the page. The first report deadline is 20 seconds after that click."
+say "press 로컬 데모 시작 on the page. The quarter 12 report deadline is 20 seconds after 1~11분기 이자 지급 finishes."
 if [ "$spc" = 1 ]; then
   say "the page uses the real gateway ${SPC_GATEWAY_URL}."
   say "채널에서 불러오기 needs the operator token in the token box. Copy it with:"
