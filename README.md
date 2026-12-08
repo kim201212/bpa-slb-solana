@@ -179,6 +179,7 @@ python3 -m unittest discover -s tests/plugin
 ## 문서
 
 - [데모 런북](docs/DEMO_RUNBOOK.md): 시연 클릭 순서와 화면 문구
+- [데모 녹화 대본](docs/DEMO_RECORDING.md): 달성, 미달, 거짓 보고 세 경로의 클릭과 멘트
 - [아키텍처](docs/ARCHITECTURE.md): 계정, 명령, 감사 규칙, 비공개 채널
 - [참고 자료](docs/REFERENCE.md): 저장소 구조, 대역 목록, 입력 형식, 도구 버전, 실행 옵션
 - [명령줄 데모](docs/DEMO.md), [개발 계획](docs/PLAN.md), [devnet 배포](docs/DEPLOY_DEVNET.md)
