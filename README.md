@@ -137,7 +137,6 @@ python3 -m unittest discover -s tests/plugin
 | 업그레이드 권한 | `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6` |
 | 배포 방법 | GitHub Actions `deploy-devnet` 워크플로. 수동 실행이고 리뷰어 승인이 필요합니다 |
 
-- 올라간 것은 프로그램뿐입니다. devnet에는 채권, 일정, 감사 정책 계정을 만들지 않았고, devnet에서 명령을 호출해 보지도 않았습니다.
 - 배포는 수동이라, 위 커밋 이후에 프로그램이 바뀌면 devnet의 빌드는 `main`보다 늦습니다. 지금 올라간 빌드는 Explorer의 마지막 배포 슬롯으로 확인할 수 있습니다.
 - 절차와 비용 계산은 [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md)에 있습니다.
 
@@ -153,7 +152,7 @@ python3 -m unittest discover -s tests/plugin
 | 공급량 자료 | **예시 데이터**입니다. 부산항만공사 통계가 아닙니다 |
 | 결제 토큰 | 데모가 직접 발행한 토큰입니다. 원화 스테이블코인의 대역이며 돈이 아닙니다 |
 | 시간 | 5년을 몇 분으로 줄였습니다. 12분기 보고 기한 20초와 만기 60초는 체인 시계로 실제로 기다립니다 |
-| devnet | 프로그램은 **배포되어 있습니다** ([devnet 배포](#devnet-배포)). devnet에 데모 채권은 만들지 않았고, 데모는 로컬 체인에서 실행합니다 |
+| devnet | 프로그램은 **배포되어 있습니다** ([devnet 배포](#devnet-배포)). 데모는 로컬 체인에서 실행합니다 |
 
 알아둘 한계:
 
