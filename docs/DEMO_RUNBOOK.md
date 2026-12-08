@@ -17,7 +17,7 @@ After a click the page stays on that step, so the room can read what it produced
 
 ## What to say about the money, the route, and the KPI
 
-Three lines for the talk and for questions. They match [the README section](../README.md#proceeds-the-arctic-route-and-the-kpi-scope). None of them is on the page.
+Three lines for the talk and for questions. They match [the reference section](REFERENCE.md#proceeds-the-arctic-route-and-the-kpi-scope). None of them is on the page.
 
 - **KPI.** Say `부산항 벙커링 공급량 중 비청정 연료 비중, 낮을수록 좋습니다`. Do not say `부산항 출항 선박의 청정 연료 비중`: the figure counts tonnes supplied at the port, not ships, and it does not split out Arctic sailings.
 - **Money.** `조달 자금은 부산신항 친환경 복합에너지 터미널의 저·무탄소 연료 공급 인프라에 우선 배정합니다. 인프라가 늘면 비청정 비중이 내려갑니다.` It is an intended allocation. The demo takes no payment for the bond units, and the coupon depends on the KPI only. The coupon and the principal it does pay are in a demo token, a stand-in for a KRW stablecoin.
