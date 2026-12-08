@@ -467,9 +467,10 @@ describe("bunkering supply CLI", () => {
   });
 
   it("documents the schema, the default clean set, and the CLI knob", () => {
-    const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+    // The README is the short introduction. The input reference it used to hold is docs/REFERENCE.md.
+    const reference = fs.readFileSync(path.join(ROOT, "docs/REFERENCE.md"), "utf8");
     const architecture = fs.readFileSync(path.join(ROOT, "docs/ARCHITECTURE.md"), "utf8");
-    for (const doc of [readme, architecture]) {
+    for (const doc of [reference, architecture]) {
       assert.include(doc, BUNKERING_SCHEMA);
       assert.include(doc, "--clean-fuels");
       assert.include(doc, "ammonia, biofuel, hydrogen, methanol");
@@ -483,7 +484,9 @@ describe("bunkering supply CLI", () => {
       assert.match(doc, /example data/i);
     }
     assert.match(architecture, /attained <= target|lower is better/);
-    assert.include(readme, "95000000");
+    assert.include(reference, "95000000");
+    // The introduction points at it.
+    assert.include(fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), "docs/REFERENCE.md");
   });
 });
 

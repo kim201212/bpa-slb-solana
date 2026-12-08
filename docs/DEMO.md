@@ -12,7 +12,7 @@ The runner also pays the cash leg. It creates a payment mint (0 decimals, a stan
 
 ## Prerequisites
 
-Versions are the pins in [README.md](../README.md#toolchain) and [TOOLCHAIN.md](TOOLCHAIN.md):
+Versions are the pins in [REFERENCE.md](REFERENCE.md#toolchain) and [TOOLCHAIN.md](TOOLCHAIN.md):
 
 - Solana CLI **4.1.2** on `PATH` (`solana` and `solana-test-validator`)
 - Anchor CLI **1.2.2** on `PATH`, used only when the program binary is missing

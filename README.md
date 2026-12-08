@@ -1,133 +1,113 @@
-# BPA bunkering SLB (demo)
+# BPA 북극항로 연계 지속가능연계채권 (온체인 데모)
 
-Busan Blockchain Hackathon 2026, Track 01 Busan RWA.
+Busan Blockchain Hackathon 2026 · Track 01 Busan RWA
 
-A tokenized sustainability-linked bond issued by **Busan Port Authority (부산항만공사, BPA)**.
+**환경 목표를 지키지 못하면 이자가 올라가는 채권**을 Solana 위에 올렸습니다. 목표 달성 여부의 보고, 감사, 금리 인상, 이자와 원금 지급이 모두 체인의 프로그램 규칙대로 실행되고, 누구나 그 기록을 확인할 수 있습니다.
 
-- **KPI.** The non-clean-fuel share of Busan port bunkering supply, in **%**. Lower is better. The demo target is 5.000%. The bond tests it once, at the end of year three.
-- **Coupon.** 500 bp a year, paid quarterly for five years: 20 coupons. An external verifier signs the share for the observation quarter, which is quarter 12 (period index 11). After that quarter's report deadline, anyone can close it (`crank_period`). If the signed share is above the target, or if no on-time report arrived, the coupon steps from **500 bp to 525 bp**, once, and stays there. The quarter that missed still pays its own coupon at the old rate. The step is paid from the next quarter's coupon. The other 19 quarters take no report and cannot move the rate.
-- **Cash.** The issuer pays one coupon per quarter to every holder, and the principal at maturity, in a demo payment token.
-- **Privacy.** The public chain holds the signed figure and a salted hash of the supply document. The document is in a [Solana Private Channels](https://github.com/solana-foundation/solana-private-channels) transaction. An auditor with channel read access fetches it and checks it against the chain.
-- **Audit.** The auditor's verdict goes on chain (#128). The quarter that tests the KPI closes only on an audit of its report. A match lets the signed figure decide. A mismatch is a provisional miss: the quarter stays open and the coupon does not move until the resolver upholds it (a miss), overturns it (the figure decides), or stays silent past its window (a miss). A report that nobody audits inside the audit window is a miss. The auditor stands for an accounting firm or a bond pricing agency (회계법인 또는 채권평가사), and the resolver for the bond trustee (사채관리회사). In the demo both are demo keys. The chain cannot see the document: it trusts those two signatures.
-- **Holders.** KYC is an admin allowlist: new token accounts start frozen, and the program thaws only listed wallets.
+> 해커톤 프로토타입입니다. 발행사, 검증기관, 감사인의 키와 공급량 자료, 결제 토큰은 모두 데모용 대역입니다. [실제인 것과 데모용인 것](#실제인-것과-데모용인-것)에 구분해 두었습니다.
 
-The on-screen demo runs all 20 quarters in seven steps: issue, the coupons of quarters 1 to 11 at 500 bp, the KPI report for quarter 12, the audit, the KPI result, the coupons of quarters 12 to 20, and the principal. On the miss path quarter 12 still pays 500 bp and quarters 13 to 20 pay 525 bp. With face value 1,000,000 and 1,000 units, a quarter pays 12,500,000 at 500 bp and 13,125,000 at 525 bp. Interest over the five years is 250,000,000 when the target is met and 255,000,000 when it is missed. `npm run stage` starts it. [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md) is the click-by-click script.
+## 한눈에 보기
 
-The pitch sets this bond next to Busan's Arctic-route plans: Busan port is a candidate hub for the route, and the route's fuel rules are weaker than its traffic growth. The bond does not label the route green. It puts a fuel target on the port the ships leave from, and the issuer pays a higher coupon when the target is missed. What the money is for, how the bond relates to the route, and what the KPI covers are under [Proceeds, the Arctic route, and the KPI scope](#proceeds-the-arctic-route-and-the-kpi-scope). The screen title is `BPA 북극항로 연계 지속가능연계채권`.
-
-The screen shows the demo integers as percent: target **5.000%**, met **3.114%** (coupon stays 500 bp), miss **6.228%** (coupon steps to 525 bp). The program still compares `attained <= target` on a scaled integer. Field names are unchanged. `vessel_imo` holds a numeric supply-series ID (`1234567` in the demo). `capacity_dwt` stays `100000` and is not the share's denominator. The mapping is in [fixtures/bunkering/README.md](fixtures/bunkering/README.md).
-
-`KpiReport` stores the 64-byte ed25519 signature, the attained figure, a salted SHA-256 commitment, and the signature of the private-channel transaction whose memo holds the supply rows and the salt. By default the channel gateway is an in-memory stub. A real Solana Private Channels v1.0.0 gateway was run on one machine on 7 Dec 2026 (`npm run stage:spc`); what that covered is under [Fakes](#fakes). The pitch presents admin succession as a BPA multisig. The program stores one admin pubkey.
-
-This repository is a hackathon prototype. The external-verifier key, the example bunkering files, and the coupon "payment" are demo stand-ins. LNG is not counted as clean (decided 2026-12-04, #86).
-
-## Proceeds, the Arctic route, and the KPI scope
-
-This section is the pitch's framing. None of it is program behavior, and the figures behind it are not BPA statistics.
-
-**Use of proceeds.** The pitch allocates the proceeds first to the low- and zero-carbon fuel supply infrastructure at Busan New Port (부산신항 친환경 복합에너지 터미널). The chain is: proceeds → fuel-supply infrastructure → more clean fuel in Busan's bunkering supply → a lower non-clean share, which is the KPI. A sustainability-linked bond is a general-purpose instrument, so this is an intended allocation that the issuer would disclose. It is not a ring-fenced green-bond use of proceeds, and the coupon depends on the KPI only. The repo has no subscription payment: `mint_to_investor` mints units to a KYC'd wallet and takes no payment, and no account records where the proceeds go. The cash leg that exists runs the other way: the issuer pays a coupon per period and the principal at maturity, in a demo payment token.
-
-**Link to the Arctic route.** The link is indirect. A ship that sails the route from Busan can only bunker clean fuel there if the port supplies it. The bond pays for that supply and penalizes the issuer when the port's fuel mix does not move. It does not fund Arctic sailings, set a rule for ships on the route, or measure their emissions. Nothing in the program or the supply file names a route.
-
-**KPI scope.** The measured KPI is the non-clean-fuel share of all bunkering supplied at Busan port, in percent. Lower is better. That is the wording to use on stage. "Clean-fuel share of ships departing Busan" is not what the code measures: the figure counts tonnes supplied, not ships, it misses a ship that leaves Busan without bunkering there, and it does not single out Arctic sailings. The supply schema has no per-ship, destination, or route field: `imo` and `vessel_name` label the supply series, not a ship. Narrowing the scope to Arctic departures is on the [roadmap](docs/PLAN.md#roadmap-not-in-the-1211215-build) and is not built.
-
-## Docs
-
-- [Development plan](docs/PLAN.md) — scope, the four build days, risks, the 9 Dec / 15 Dec line.
-- [Architecture](docs/ARCHITECTURE.md) — accounts, instructions, the ed25519 check, privacy, and the Solana facts we verified (interest-bearing PDA, confidential transfers, precompile).
-- [Issues](docs/ISSUES.md) — the GitHub issue breakdown for days 1–4, with acceptance criteria.
-- [Devnet deploy](docs/DEPLOY_DEVNET.md) — the manual `deploy-devnet` workflow (`workflow_dispatch` only), the SOL figure, and the keypair steps. The program id is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`. The upgrade authority is `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6`. The workflow first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. Devnet still runs the older build: `set_schedule`, the quarterly coupon, and the on-chain audit are not deployed there.
-
-## Layout
-
-| Path | What it does |
+| | |
 | --- | --- |
-| `programs/slb_bond` | Anchor program. Instructions: `initialize_bond`, `set_schedule`, `add_verifier`, `deactivate_verifier`, `add_kyc`, `deactivate_kyc`, `mint_to_investor`, `submit_kpi_report`, `crank_period`, `open_next_period`, the audit: `set_audit_policy`, `submit_audit`, `resolve_audit`, and the cash leg: `init_settlement`, `pay_coupon`, `fund_principal`, `redeem_principal`. |
-| `services/verifier` | Attestor CLI: `commit`, `sign`, `submit`, `audit`, and `verify-local`. `submit` writes the document and salt into the private channel as a memo, then sends the L1 report that names that channel transaction. `audit` reads a `KpiReport` slot, fetches the memo from the channel, and checks the signer, the bond and period, the commitment, and the attained integer. The gateway is `--channel-url` or `SLB_CHANNEL_URL`, and its token is read from `SLB_CHANNEL_TOKEN`. Voyage files still go through `compute_cii`. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The auditor hash check calls `auditCommitment` in `services/verifier/src/commitment.ts`, which runs `commitDocument` (SHA-256 of the canonical JSON bytes concatenated with the raw salt) and compares that digest to one `KpiReport` slot. |
-| `services/channel-stub` | In-memory fake of a Solana Private Channels gateway (`npm run channel-stub`). It answers `getLatestBlockhash`, `sendTransaction` (Memo only), `getSignatureStatuses`, and `getTransaction`, which needs an operator token when `CHANNEL_STUB_OPERATOR_TOKEN` is set. Tests, `npm run demo`, and the Vite dev server (at `/channel`) use it. |
-| `services/keeper` | One-shot crank. The only command is `crank`. |
-| `frontend` | Vite + React demo, in two halves. The page text is Korean. The left half holds still: the coupon in basis points and its one step, the submitted non-clean-fuel share against the target with `달성` or `미달`, and the period ledger. The right half shows one step at a time, seven in all: **발행** (initialize the bond, set the 20-quarter schedule, open the settlement, allowlist, mint), **1~11분기 이자** (close and pay the quarters before the KPI test, at 500 bp), **KPI 보고** (submit a met or miss report for quarter 12; the supply rows, the share, the commitment, and the private-channel transaction), **감사** (the auditor check, then `submit_audit` with its result), **KPI 확정** (`crank_period`, after the Clock sysvar passes the deadline and an audit of the report is on chain; a countdown until then; on a mismatch, `resolve_audit` first), **12~20분기 이자**, and **만기 상환**. Every step lists the transactions it sent, and **TX 로그** at the foot lists them all, each signature shortened with a copy button. **감사** loads the document from the channel or takes pasted KPI JSON and a salt, calls `auditReport`, and shows `일치`, `불일치`, or `수치 불일치` (the hash matches and the document's share is not the signed number). **잘못된 보고 제출** sends that third case on purpose. **발행** also sends `set_audit_policy`, with 3,600-second windows, and lists the `감사인` and `확정자` demo keys. After a check, **감사 결과 제출 · 일치** or **감사 결과 제출 · 불일치** sends the result on screen as `submit_audit`, signed by the auditor demo key. The flow stays on **감사** until an audit of the current report is on chain. The page reads the audit from the chain, so a reload keeps it, and a report replaced after its audit reads `재감사 필요`. With no audit after the deadline, **KPI 확정** reads `감사 대기` and its button is disabled. On a mismatch it reads `잠정 미달` with the coupon unchanged; after the deadline **감사 인정 · 미달 확정** or **감사 기각 · 보고 수치로 판정** sends `resolve_audit`, signed by the resolver demo key, and `crank_period` follows. With no `KpiReport` commitment on the period it shows only the recomputed digest. It reads the on-time commitment when that slot is filled, and the late commitment otherwise. The outcomes read `진행`, `달성`, `미제출`, `미달` for `Open`, `Met`, `MissedAbsent`, `MissedAboveTarget`; `MissedUnaudited` and `MissedAuditMismatch` read `미달` too. The page says it is a local demo with example data and not a legal verification. CI runs `lint` and `build`. |
-| `plugin` | Stdlib stdio MCP server (`python3 plugin/server.py`). Implemented tools: `compute_cii`, `get_cii_params`, `thetis_lookup`, `thetis_search`. `make_commitment` is not implemented. `ais_distance` is deferred. Skill notes are in `plugin/skills`. |
-| `fixtures` | Synthetic DCS voyages, CII parameters (`fixtures/cii/params.json`), example Busan bunkering supply (`fixtures/bunkering/busan-supply.example.json`), v1 supply files (`fixtures/bunkering/share-miss-period-11.json` signs `6228000` and is the report `npm run demo` submits, for the observation quarter; `fixtures/bunkering/share-met.json` signs `3114000`, and the runner sends it to period 0 only to show it refused; `share-miss.json` and `share-miss-period-1.json` are the same miss at periods 0 and 1), a cached THETIS-MRV extract, the external-verifier demo key, a MarinaNet mock, a KPI message vector, a documentation-only annual window (`fixtures/profiles/annual.json`, not sent by the demo), and the auditor pair `fixtures/auditor/matching.json` (the disclosed met document, same bytes as `fixtures/bunkering/share-met.json`) and `fixtures/auditor/tampered.json` (that document with VLSFO tonnes `2001`). |
-| `tests` | Anchor localnet tests, including `tests/auditor_verify.ts`, `tests/missed_late_edge.ts`, `tests/bond_timeline_view.ts`, and `tests/bunkering_supply_chain.ts`. Share parsing tests are `tests/bunkering_share.ts`. Plugin unit tests: `python3 -m unittest discover -s tests/plugin`. Devnet rent checks, no RPC: `python3 -m unittest discover -s tests/devnet -v`. |
-| `scripts` | `npm run stage` runs `scripts/stage.sh`: validator, page, and browser for the on-screen demo. `npm run stage:spc` is the same with a real Private Channels gateway, which `npm run spc -- up|status|down` (`scripts/spc-local.ts`) starts in Docker. `npm run demo` runs `scripts/demo.ts`. `scripts/devnet_rent.py` is the rent figure the deploy workflow checks. `scripts/patch_devnet_program_id.py` rewrites only the `[programs.devnet]` address. The committed address is already the devnet id, so the workflow does not run it. |
-| `docs` | Plan, architecture, issue breakdown, toolchain pins, the demo runner (`docs/DEMO.md`), and the manual devnet workflow (`docs/DEPLOY_DEVNET.md`). |
-| `.github/workflows` | `ci.yml` runs on push and pull request. `deploy-devnet.yml` is the `deploy-devnet` workflow and runs only from `workflow_dispatch`. It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green. |
+| 발행사 (가정) | 부산항만공사 (BPA) |
+| 상품 | 지속가능연계채권 (SLB), Token-2022 토큰으로 발행 |
+| 환경 목표 (KPI) | 부산항 벙커링 공급량 중 **비청정 연료 비중 5.000% 이하** |
+| 만기와 이자 | 5년, 분기마다 이자 지급, 총 20회 |
+| 쿠폰 | 연 5.00% (분기 1.25%) |
+| KPI 판정 | 3년차 말(12분기)에 한 번 |
+| 목표 미달 시 | 13분기부터 연 5.25%로 인상. 한 번 오르면 내려가지 않음 |
+| 체인 | Solana (Anchor 프로그램 `slb_bond`) |
 
-## Fakes
+## 어떤 문제를 푸는가
 
-Labeled as fakes.
+지속가능연계채권은 발행사가 환경 목표를 못 지키면 이자를 더 주기로 약속하는 채권입니다. 이 약속이 지켜지는지 투자자가 직접 확인하기는 어렵습니다.
 
-- By default the private channel is `services/channel-stub`, an in-memory stand-in for the gateway. It has no sequencer, no Postgres, and no escrow, and it forgets everything when it stops. `npm test`, CI, `npm run demo`, and `npm run stage` use it.
-- `npm run stage:spc` and `npm run spc -- up` use a real Solana Private Channels v1.0.0 gateway in Docker on this machine, with auth on. The disclosure, the audit, `npm run demo -- --channel-url`, and the page were run against it on 7 Dec 2026 (see [Private channel disclosure](docs/ARCHITECTURE.md#private-channel-disclosure)). That stack is the channel alone: no L1 escrow, no deposits, no withdrawals. Nobody hosts a public gateway, so there is none on devnet for this project.
-- The external verifier is a demo keypair in `fixtures/keys/`. It is a stand-in, not a BPA key and not a class-society API.
-- The auditor and the resolver are demo keys too: the page uses fixed demo keys and `npm run demo` makes two new ones per run. Neither is an accounting firm, a bond pricing agency, or a bond trustee. The program takes the auditor's verdict and the resolver's ruling on their signatures. It does not check the document, and proving a mismatch on chain from the disclosed document is not built. `npm run demo` runs the match path only. The mismatch, uphold, overturn, and timeout paths are in the on-chain tests (`tests/settlement.ts`, `audit policy`). The page has been run in a real render through a match, a mismatch that was upheld, and a mismatch that was overturned; the timeouts and a replaced report have not been rendered.
-- Voyage data is synthetic DCS-shaped JSON and stays on the verifier test path. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01). `npm run demo` submits `fixtures/bunkering/share-miss-period-11.json` through `busan-port-bunkering-supply/v1`, with `clean_fuels` stated as the default set (ammonia, biofuel, hydrogen, methanol; LNG excluded). It also sends `fixtures/bunkering/share-met.json` to period 0, which takes no report, and checks that the program refuses it.
-- `fixtures/bunkering/busan-supply.example.json` is example data. It is not a Busan Port Authority bunkering statistic and not a legal KPI source.
-- KYC is the admin writing an allowlist account. There is no identity provider. The pitch admin is a multisig; the program still has one admin pubkey.
-- Proceeds are a story. No instruction takes a payment for the bond units, and nothing on chain records an allocation to the fuel-supply terminal.
-- Coupon and principal are paid in a token the demo mints for itself, a stand-in for a KRW stablecoin. It is not a stablecoin and not money. The stated rate is annual. One quarter pays a quarter of it (the rate divided by `coupons_per_year`), with no day-count fraction and no record date. The demo's five years pass in minutes: every quarter except the observation quarter is opened with a window that is already over, and the maturity is seconds away. A step-up is paid from the quarter after the one that missed. `InterestBearingConfig` is separate: it changes the Token-2022 UI amount over time, mints nothing, and pays nothing.
-- THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.
-- MarinaNet is a committed mock. AIS is a deferred tool name.
-- The auditor check recomputes the hash of a disclosed file. The demo files are `fixtures/auditor/matching.json` and `fixtures/auditor/tampered.json`. The matching file is a `busan-port-bunkering-supply/v1` example (`example_data: true`) with the same bytes as `fixtures/bunkering/share-met.json`. The tampered file is that document with VLSFO tonnes `2001`. The page calls the screen a local demonstration.
+- 목표 달성 수치를 누가 보고했는지, 감사가 그 수치를 확인했는지, 금리가 약속대로 바뀌었는지가 여러 기관의 문서에 흩어져 있습니다.
+- 수치의 근거 자료(연료 공급 내역)는 영업 정보라 공개할 수 없습니다.
 
-## Bunkering-supply input
+이 프로젝트의 답은 세 가지입니다.
 
-`services/verifier` accepts a second fixture shape. A voyage file is unchanged: no `schema` key, `compute_cii` supplies `attained_scaled`, and the met fixture still signs `3114000`. A document with `"schema": "busan-port-bunkering-supply/v1"` is Busan port bunkering supply. The attained KPI is the non-clean-fuel share in percent, times `1000000`, rounded half away from zero. Lower is better. The program still treats `attained <= target` as met. The signed message is `SLBKPI_2` for both shapes, and the program has no bunkering account or instruction.
+1. **규칙은 공개 체인에 둡니다.** 금리 인상 조건과 이자 계산은 프로그램이 실행하고, 발행사도 바꿀 수 없습니다.
+2. **원자료는 비공개로 둡니다.** 공급 내역 원문은 [Solana Private Channels](https://github.com/solana-foundation/solana-private-channels)에 두고, 공개 체인에는 서명된 수치와 원문의 해시만 올립니다.
+3. **보고를 그대로 믿지 않습니다.** 감사인이 원문과 보고를 대조한 결과를 체인에 올려야 KPI가 확정됩니다. 불일치면 제3자가 판정할 때까지 금리가 움직이지 않습니다.
 
-The example file `fixtures/bunkering/busan-supply.example.json` is example data. Under the default clean set it is 95% non-clean, so `sign` writes `95000000`.
+## 누가 무엇을 하는가
 
-Default clean fuels, when the file omits `clean_fuels`: `ammonia, biofuel, hydrogen, methanol`. LNG is a known fuel and is not in that list. LNG stays out of the default by decision (2026-12-04, #86). Change it with the file's `clean_fuels` or with `--clean-fuels`. The share formula does not special-case LNG. `--clean-fuels` replaces the whole set (it does not add one name). `commit` does not take the flag. The hashed document always states `clean_fuels`: when the file omits it, `commit`, `sign`, and `submit` write the default set into the hashed copy, so the commitment covers the set that produced the share. With the flag, `sign` and `submit` write the canonical names, sorted, instead. The file on disk is left as it is. Without the flag, `sign` hashes the same bytes as `commit`.
+| 역할 | 하는 일 | 실무에서의 주체 |
+| --- | --- | --- |
+| 발행사 | 채권 발행, 분기마다 이자 지급, 만기에 원금 상환 | 부산항만공사 |
+| 투자자 | 허용 목록(KYC)에 오른 지갑만 채권 보유 | 기관 투자자 |
+| 검증기관 | 12분기 KPI 수치와 원문 해시에 서명해 보고 | KPI 산출·검증 기관 |
+| 감사인 | 비공개 채널의 원문을 보고와 대조하고 결과(일치·불일치)를 체인에 서명 | 회계법인 또는 채권평가사 |
+| 확정자 | 감사가 불일치일 때 그 감사를 인정할지 기각할지 판정 | 사채관리회사 |
 
-```bash
-npm run verifier -- commit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars>
-npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --channel-signature <128 hex chars>
-npm run verifier -- sign --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --clean-fuels methanol,LNG --channel-signature <128 hex chars>
-npm run verifier -- submit --fixture fixtures/bunkering/busan-supply.example.json --salt <64 hex chars> --rating A --bond <pubkey> --channel-url <gateway>
-npm run verifier -- audit --bond <pubkey> --period 0 --channel-url <gateway>
+발행사 키는 감사인이나 확정자가 될 수 없고, 보고에 서명한 검증기관은 자기 보고를 감사하거나 판정할 수 없습니다. 프로그램이 거부합니다.
+
+## 어떻게 동작하는가
+
+```mermaid
+flowchart LR
+    A[검증기관<br/>KPI 수치 서명] --> B[공개 체인<br/>수치 + 원문 해시]
+    A --> C[비공개 채널<br/>공급 내역 원문]
+    C --> D[감사인<br/>원문과 보고 대조]
+    D --> E{감사 결과}
+    E -- 일치 --> F[보고 수치로 판정]
+    E -- 불일치 --> G[잠정 미달<br/>금리 그대로]
+    G --> H[확정자 판정]
+    H -- 인정 --> I[미달 확정]
+    H -- 기각 --> F
+    F --> J[달성: 연 5.00% 유지<br/>미달: 13분기부터 연 5.25%]
+    I --> J
 ```
 
-`sign` is offline, so it takes `--channel-signature <128 hex chars, or the base58 text submit prints>`: the channel transaction the message will name. `submit` gets that signature from the gateway.
+- **이자**: 분기마다 `액면 × 연 이율 ÷ 4`를 프로그램이 계산해 모든 보유자에게 한 번에 지급합니다. 보유자를 빠뜨리거나 금액을 바꾼 지급은 실패합니다.
+- **금리 인상**: 12분기가 미달로 확정되면 13분기 이자부터 연 5.25%가 적용됩니다. 미달이 난 12분기 자체는 연 5.00%로 지급합니다.
+- **미달이 되는 경우**: 수치가 목표를 넘을 때, 기한 내 보고가 없을 때, 감사가 불일치이고 확정자가 인정할 때(또는 기한까지 판정하지 않을 때), 기한까지 감사가 없을 때.
+- **잠정 미달**: 감사가 불일치인 동안에는 12분기를 확정할 수 없고, 금리도 그대로이며, 13분기도 열리지 않습니다.
 
-`--rating` is still required. The share does not choose the letter. `--clean-fuels methanol,LNG` on the example is 90% (`90000000`). The full key table, the closed fuel list, and the aliases are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## 데모 흐름
 
-## Toolchain
+`npm run stage` 한 줄로 로컬 체인과 화면이 뜹니다. 5년을 몇 분으로 줄여, 버튼을 누르며 일곱 단계를 따라갑니다. 왼쪽에는 현재 쿠폰, KPI 판정, 20회 이자 일정이 항상 보이고, 오른쪽에는 단계별 버튼과 그 단계에서 보낸 트랜잭션이 보입니다.
 
-Pinned in `Anchor.toml` and `rust-toolchain.toml`:
+| 단계 | 누르는 버튼 | 화면에서 확인할 것 |
+| --- | --- | --- |
+| 1. 발행 | `로컬 데모 시작` | 채권·일정·감사 정책이 체인에 생성되고, 허용 지갑에만 1,000단위가 발행됩니다 |
+| 2. 1~11분기 이자 | `1~11분기 이자 지급` | 분기당 12,500,000원씩 11회, 일정표가 한 칸씩 채워집니다 |
+| 3. KPI 보고 (12분기) | `미달 제출` 또는 `달성 제출` | 공급 내역 표와 비중 계산, 체인에 올라간 수치와 원문 해시. 보고 기한은 20초입니다 |
+| 4. 감사 | `채널에서 불러오기` → `해시 확인` → `감사 결과 제출` | 비공개 채널에서 받은 원문의 해시가 체인의 해시와 일치하는지, 감사 결과가 체인에 기록되는지 |
+| 5. KPI 확정 | `KPI 확정` | 미달이면 쿠폰이 연 5.00% → 연 5.25%로 바뀌고, 13분기부터 적용된다고 표시됩니다 |
+| 6. 12~20분기 이자 | `12~20분기 이자 지급` | 12분기는 12,500,000원, 13~20분기는 13,125,000원 |
+| 7. 만기 상환 | `만기 상환` | 원금 1,000,000,000원이 상환되고 채권 토큰이 소각됩니다 |
 
-- Anchor CLI **1.2.2**
-- Solana / Agave CLI **4.1.2** (platform-tools v1.57, SBPF v3)
-- Host Rust **1.89.0**
-- The program crate depends on `anchor-lang` 1.2.2 with the default `solana-v3` features. `solana-v4` stays off.
+상환 뒤 `새 채권으로 다시 시작`을 누르면 체인을 다시 띄우지 않고 다음 채권으로 다른 경로를 이어서 볼 수 있습니다.
 
-`anchor test` in Anchor 1.2.2 starts surfpool unless told otherwise. This repo uses the stock `solana-test-validator` from Solana CLI 4.1.2:
+### 보여줄 수 있는 세 가지 경로
+
+1,000단위(액면 1,000,000원) 기준입니다.
+
+| 경로 | 3단계에서 | 4~5단계에서 | 결과 | 투자자 수령액 |
+| --- | --- | --- | --- | --- |
+| 목표 달성 | `달성 제출` (3.114%) | 감사 일치 → 확정 | 연 5.00% 유지 | 이자 250,000,000원 + 원금 = 1,250,000,000원 |
+| 목표 미달 | `미달 제출` (6.228%) | 감사 일치 → 확정 | 13분기부터 연 5.25% | 이자 255,000,000원 + 원금 = 1,255,000,000원 |
+| 거짓 보고 적발 | `잘못된 보고 제출` | 감사 불일치 → `잠정 미달` → `감사 인정 · 미달 확정` → 확정 | 13분기부터 연 5.25% | 1,255,000,000원 |
+
+세 번째 경로가 이 프로젝트의 핵심입니다. 검증기관이 미달 문서의 해시 위에 달성 수치(3.114%)를 서명해도, 감사인이 원문을 다시 계산해 "보고 3.114% ≠ 감사 재계산 6.228%"를 체인에 올립니다. 그 순간 12분기는 잠정 미달이 되고, 확정자(사채관리회사 역할)가 인정해야 금리가 오릅니다. 반대로 감사가 틀렸다면 `감사 기각 · 보고 수치로 판정`으로 보고 수치대로 확정됩니다.
+
+화면 문구까지 적은 클릭 순서는 [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md)에 있습니다.
+
+## 실행 방법
+
+필요한 것: Node 22, Anchor CLI 1.2.2, Solana CLI 4.1.2, Rust 1.89.0. 저장소 루트에서 실행합니다.
 
 ```bash
-NO_DNA=1 anchor test --validator legacy
+npm run stage
 ```
 
-The program id is `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` on localnet and devnet. The program keypair is the `DEVNET_PROGRAM_KEYPAIR` secret and is not in git. `anchor test` loads that address with `solana-test-validator --bpf-program` (Anchor passes `[programs.localnet]` through). `anchor build --ignore-keys` does not write a new keypair into `target/deploy`. `anchor keys sync` would copy a keypair's pubkey into `declare_id!`, which needs the secret or a newly generated key, so this repo does not run it.
+- 프로그램을 빌드하고(처음 한 번), 로컬 검증기를 8899 포트에 띄우고, 화면을 http://127.0.0.1:5173 에 엽니다. Ctrl-C로 종료합니다.
+- 실제 Solana Private Channels 게이트웨이를 Docker로 함께 띄우려면 `npm run stage:spc`를 씁니다.
 
-Resolved crate versions from `Cargo.lock` are in [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md).
-
-## Run it
-
-From the repository root:
-
-```bash
-NO_DNA=1 anchor test --validator legacy
-python3 -m unittest discover -s tests/plugin
-```
-
-The first command is the Anchor localnet suite on the pinned toolchain above. It includes `tests/auditor_verify.ts` and `tests/missed_late_edge.ts`. The auditor file checks `fixtures/auditor/matching.json` against the met commitment `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574`, and checks that `fixtures/auditor/tampered.json` does not match. The edge file waits until the Clock sysvar passes a deadline 20 seconds ahead: a late met report leaves the crank at `MissedAboveTarget` and 525 bp, and a signature with the first byte flipped is rejected by the ed25519 precompile before `submit_kpi_report` runs. `tests/bond_timeline_view.ts` checks the timeline model in the same suite. The second command is the plugin unit tests, which use the Python standard library only.
-
-Devnet rent, with no RPC:
-
-```bash
-python3 -m unittest discover -s tests/devnet -v
-```
-
-The local demo runner needs a root install and a built program. From the repository root:
+화면 없이 같은 흐름을 명령줄로 끝까지 실행하고 결과를 검사하려면:
 
 ```bash
 npm ci
@@ -135,37 +115,54 @@ anchor build --ignore-keys
 npm run demo
 ```
 
-The fast pair CI runs, on a port that stays clear of a validator left on 8899:
+테스트:
 
 ```bash
-npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999
+NO_DNA=1 anchor test --validator legacy   # 온체인 테스트
+python3 -m unittest discover -s tests/plugin
 ```
 
-Stage timings and the other flags are in [docs/DEMO.md](docs/DEMO.md).
+다른 실행 옵션과 도구 버전은 [docs/REFERENCE.md](docs/REFERENCE.md)에 있습니다.
 
-The deploy step is the manual GitHub Actions workflow `deploy-devnet`, written up in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). It first ran on 2026-12-04, and the first three runs failed at the Deploy step (#80). The Actions tab has the latest run. The program is on devnet only once a run finishes green.
+## 실제인 것과 데모용인 것
 
-The browser demo starts with one command, from the repository root:
+| 항목 | 상태 |
+| --- | --- |
+| 채권 규칙 (일정, 이자 계산, 금리 인상, 감사·판정, 상환) | **실제로 동작**합니다. Solana 프로그램이 실행하고 온체인 테스트로 검증합니다 |
+| 투자자 제한 | **실제로 동작**합니다. 토큰 계정은 동결 상태로 생성되고 허용 목록의 지갑만 풀립니다. 다만 신원 확인 기관은 없고 발행사가 목록을 씁니다 |
+| 원문 해시 대조 | **실제로 동작**합니다. 원문과 salt로 SHA-256을 다시 계산해 체인의 해시와 비교합니다 |
+| 비공개 채널 | 기본은 메모리 대역입니다. 실제 Private Channels v1.0.0 게이트웨이는 로컬 Docker로 띄울 수 있고, 이전 빌드에서 2026-12-07에 실행해 확인했습니다. 지금의 20분기·감사 흐름은 실제 게이트웨이로 실행해 보지 않았습니다 |
+| 발행사·검증기관·감사인·확정자 | **데모 키**입니다. 실제 기관이 아닙니다 |
+| 공급량 자료 | **예시 데이터**입니다. 부산항만공사 통계가 아닙니다 |
+| 결제 토큰 | 데모가 직접 발행한 토큰입니다. 원화 스테이블코인의 대역이며 돈이 아닙니다 |
+| 시간 | 5년을 몇 분으로 줄였습니다. 12분기 보고 기한 20초와 만기 60초는 체인 시계로 실제로 기다립니다 |
+| devnet | 이전 빌드가 올라가 있습니다. 분기 일정과 온체인 감사는 아직 배포하지 않았고, 데모는 로컬 체인에서 실행합니다 |
 
-```bash
-npm run stage
-```
+알아둘 한계:
 
-`scripts/stage.sh` builds the program when `target/deploy/slb_bond.so` is missing, starts a fresh `solana-test-validator` on port 8899 with the program at its declared id, starts the page on `http://127.0.0.1:5173`, and opens it. Ctrl-C stops both. The chain is empty on every run. After a redemption, 새 채권으로 다시 시작 on the page issues the next bond on the same validator, so the met path and the miss path can be shown one after the other. `npm run stage -- --build` rebuilds first, and `--no-open` leaves the browser alone. It stops with a message when either port is already in use. Logs are in `target/stage-logs/`.
+- 체인은 원문을 직접 읽지 못합니다. 감사인과 확정자의 서명을 믿는 구조입니다. 원문을 체인에 공개해 불일치를 증명하는 방식은 만들지 않았습니다.
+- 채권 대금 납입은 구현하지 않았습니다. 발행은 허용 지갑에 토큰을 발행할 뿐이고, 조달 자금의 사용처는 체인에 기록되지 않습니다.
+- 이자는 발행사가 지급 트랜잭션을 보내야 나갑니다. 금액과 대상은 프로그램이 정하지만, 지급일에 자동으로 실행되지는 않습니다.
+- KPI는 부산항 전체 벙커링 공급량 기준입니다. 북극항로를 운항하는 개별 선박을 측정하지 않습니다. LNG는 청정 연료로 치지 않습니다.
 
-With a real Solana Private Channels gateway instead of the in-memory stub (Docker must be running):
+## 기술 구성
 
-```bash
-npm run stage:spc
-```
+| 위치 | 내용 |
+| --- | --- |
+| `programs/slb_bond` | Anchor 프로그램. 채권·일정·보고·감사·이자·상환 명령 |
+| `services/verifier` | 검증기관 CLI. 원문 해시 계산, 서명, 보고 제출, 채널 감사 |
+| `services/keeper` | 기한이 지난 분기를 확정하는 CLI |
+| `services/channel-stub` | 비공개 채널 게이트웨이의 메모리 대역 |
+| `frontend` | 데모 화면 (Vite + React) |
+| `tests` | 온체인 테스트와 화면 흐름 테스트 |
 
-It runs the same steps and, between the validator and the page, `npm run spc -- up`: the Private Channels v1.0.0 gateway, its two nodes, two Postgres, and the auth service, on `127.0.0.1:38899`, with a fresh operator token in `target/spc-local/operator.token`. The first run pulls about 1 GB. **채널에서 불러오기** on the page then needs that token in the token box; the script prints the command that copies it. Ctrl-C stops the validator and the page and leaves the channel stack running. `npm run spc -- down` stops it and deletes its volumes and secrets.
+- 채권 토큰은 Token-2022의 기본 동결(DefaultAccountState)과 이자 표시(InterestBearing) 확장을 씁니다.
+- 검증기관 서명은 Solana의 ed25519 사전 컴파일로 검증합니다.
+- 프로그램 ID: `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`
 
-To start the page by hand instead: the frontend dev server is Vite. In `frontend/`:
+## 문서
 
-```bash
-npm ci
-npm run dev
-```
-
-That serves `http://127.0.0.1:5173`. Demo script: [docs/DEMO.md](docs/DEMO.md).
+- [데모 런북](docs/DEMO_RUNBOOK.md): 시연 클릭 순서와 화면 문구
+- [아키텍처](docs/ARCHITECTURE.md): 계정, 명령, 감사 규칙, 비공개 채널
+- [참고 자료](docs/REFERENCE.md): 저장소 구조, 대역 목록, 입력 형식, 도구 버전, 실행 옵션
+- [명령줄 데모](docs/DEMO.md), [개발 계획](docs/PLAN.md), [devnet 배포](docs/DEPLOY_DEVNET.md)
