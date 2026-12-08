@@ -1,22 +1,36 @@
 /**
- * Where the demo is in its six steps, and what the presenter does next.
- * Pure: it reads the polled bond view and returns labels. No chain calls.
+ * The demo as six steps, and which one the page opens on.
+ * Pure: it reads the polled bond view and returns states. No chain calls.
+ *
+ * One pass through the steps is one reporting period. `start` happens once;
+ * the last step opens the next period after period 0 and redeems the
+ * principal after any later one.
  */
 
-export type FlowStepId = "open" | "submit" | "record" | "crank" | "coupon" | "pay";
+export type FlowStepId = "start" | "report" | "audit" | "crank" | "coupon" | "close";
 export type FlowStepState = "done" | "current" | "todo" | "skipped";
 
 export interface FlowStep {
   id: FlowStepId;
   state: FlowStepState;
-  /** Korean name on the process line. */
+  /** Korean name on the step rail. */
   title: string;
 }
 
+/** What the last step does: open the next period, or redeem the principal. */
+export type CloseAction = "next" | "redeem";
+
+/** The clock the current step is waiting on. `null` when its button can be pressed now. */
+export type FlowWait = "deadline" | "maturity" | null;
+
 export interface FlowView {
   steps: FlowStep[];
-  /** One sentence: what just happened and what to press next. */
-  now: string;
+  /** The step the presenter acts on next. */
+  current: FlowStepId;
+  closeAction: CloseAction;
+  wait: FlowWait;
+  /** The principal is redeemed. Nothing is left to press. */
+  finished: boolean;
 }
 
 /** The fields of the polled bond view this needs. `null` is "no bond yet". */
@@ -24,20 +38,18 @@ export interface FlowInput {
   periodIndex: number;
   /** `0` is open. Anything else is a cranked period. */
   outcome: number;
-  outcomeLabel: string;
   clock: number;
   reportDeadline: number;
   hasOnTimeReport: boolean;
-  currentRateBps: number;
-  /** The cash leg. `null` on a bond with no settlement: the line then ends at the coupon rate. */
+  /** The hash check ran against this period's report. The chain does not record it. */
+  audited: boolean;
+  /** The cash leg. `null` on a bond with no settlement: the flow then skips the coupon. */
   cash: FlowCash | null;
 }
 
 export interface FlowCash {
   /** This period's coupon reached the investor. */
   couponPaid: boolean;
-  /** What the unpaid coupon will pay, already formatted. `null` when nothing is due. */
-  couponDueLabel: string | null;
   /** The period 이자 지급 pays next: the oldest cranked period still unpaid. `null` when nothing is due. */
   couponDuePeriod: number | null;
   /** The clock is at or past maturity. */
@@ -48,128 +60,119 @@ export interface FlowCash {
 
 const OUTCOME_OPEN = 0;
 
-const TITLES: Record<FlowStepId, string> = {
-  open: "기간 개설",
-  submit: "데이터 · 서명",
-  record: "온체인 기록",
-  crank: "기한 후 Crank",
-  coupon: "쿠폰 확정",
-  pay: "이자 지급",
+const TITLES: Record<Exclude<FlowStepId, "close">, string> = {
+  start: "시작",
+  report: "보고",
+  audit: "감사",
+  crank: "Crank",
+  coupon: "이자 지급",
 };
 
-const ORDER: FlowStepId[] = ["open", "submit", "record", "crank", "coupon", "pay"];
+const CLOSE_TITLES: Record<CloseAction, string> = {
+  next: "다음 기간",
+  redeem: "만기 상환",
+};
+
+const ORDER: FlowStepId[] = ["start", "report", "audit", "crank", "coupon", "close"];
+
+type States = Partial<Record<FlowStepId, FlowStepState>>;
 
 export function demoFlow(input: FlowInput | null): FlowView {
   if (input === null) {
-    return {
-      steps: build({ open: "current" }),
-      now: "로컬 데모 시작을 누르면 채권이 발행되고, 첫 기간의 보고 기한 40초가 시작됩니다.",
-    };
+    return view({ start: "current" }, "start", "next", null, false);
   }
-  if (input.outcome !== OUTCOME_OPEN) {
-    const reported: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
-    const closed = { open: "done", submit: reported, record: reported, crank: "done", coupon: "done" } as const;
-    if (input.cash === null) {
-      return {
-        steps: build({ ...closed, pay: "skipped" }),
-        now: `${closedSentence(input)} 다음 기간 열기로 다음 기간을 엽니다.`,
-      };
+  // The first period always leads to the second, so the demo shows both rates
+  // before the principal. A bond with no settlement has no principal to redeem.
+  const closeAction: CloseAction = input.periodIndex === 0 || input.cash === null ? "next" : "redeem";
+  const report: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
+  const audit: FlowStepState = input.audited ? "done" : "skipped";
+
+  if (input.outcome === OUTCOME_OPEN) {
+    if (input.clock > input.reportDeadline) {
+      return view({ start: "done", report, audit, crank: "current" }, "crank", closeAction, null, false);
     }
-    if (!input.cash.couponPaid && input.cash.redeemed) {
-      // A period opened after the redemption: no units are left to earn a coupon.
-      return {
-        steps: build({ ...closed, pay: "skipped" }),
-        now: `${closedSentence(input)} 원금을 상환해 남은 채권 단위가 없으므로 이 기간에는 지급할 이자가 없습니다.`,
-      };
+    if (!input.hasOnTimeReport) {
+      return view({ start: "done", report: "current" }, "report", closeAction, null, false);
     }
-    const duePeriod = input.cash.couponDuePeriod;
-    if (!input.cash.couponPaid && duePeriod !== null && duePeriod !== input.periodIndex) {
-      // An earlier period was skipped. The button pays that one first, at its own rate.
-      const amount = input.cash.couponDueLabel === null ? "" : ` ${input.cash.couponDueLabel}`;
-      return {
-        steps: build({ ...closed, pay: "current" }),
-        now: `${closedSentence(input)} 이자 지급을 누르면 아직 지급하지 않은 기간 ${duePeriod}의 이자${amount}부터 보냅니다. 한 번 더 누르면 이번 기간 이자를 보냅니다.`,
-      };
+    if (!input.audited) {
+      // The report is in and the deadline is still ahead: the check fits in the wait.
+      return view({ start: "done", report: "done", audit: "current" }, "audit", closeAction, "deadline", false);
     }
-    if (!input.cash.couponPaid) {
-      const amount = input.cash.couponDueLabel === null ? "를" : ` ${input.cash.couponDueLabel}을`;
-      return {
-        steps: build({ ...closed, pay: "current" }),
-        now: `${closedSentence(input)} 이자 지급을 누르면 이 금리로 이번 기간 이자${amount} 투자자에게 보냅니다.`,
-      };
-    }
-    return {
-      steps: build({ ...closed, pay: "done" }),
-      now: `${closedSentence(input)} 이자를 지급했습니다. ${afterCoupon(input.periodIndex, input.cash)}`,
-    };
+    return view(
+      { start: "done", report: "done", audit: "done", crank: "current" },
+      "crank",
+      closeAction,
+      "deadline",
+      false,
+    );
   }
-  const pastDeadline = input.clock > input.reportDeadline;
-  if (pastDeadline) {
-    const reported: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
-    return {
-      steps: build({ open: "done", submit: reported, record: reported, crank: "current" }),
-      now: input.hasOnTimeReport
-        ? "기한이 지났습니다. Crank는 기한 내 보고와 목표를 비교해 기간을 확정합니다. 누구나 누를 수 있습니다."
-        : "기한까지 기한 내 보고가 없습니다. Crank를 누르면 MissedAbsent로 확정되고 쿠폰이 오릅니다.",
-    };
+
+  const closed: States = { start: "done", report, audit, crank: "done" };
+  const cash = input.cash;
+  if (cash === null) {
+    return view({ ...closed, coupon: "skipped", close: "current" }, "close", closeAction, null, false);
   }
-  if (input.hasOnTimeReport) {
-    return {
-      steps: build({ open: "done", submit: "done", record: "done", crank: "current" }),
-      now: "보고가 체인에 올라갔습니다. 쿠폰은 그대로입니다. 기다리는 동안 해시 대조를 보여 줄 수 있고, 기한이 지나면 Crank를 누를 수 있습니다.",
-    };
+  if (cash.couponDuePeriod !== null) {
+    // An earlier period may still be unpaid. The button pays the oldest first.
+    return view({ ...closed, coupon: "current" }, "coupon", closeAction, null, false);
   }
-  return {
-    steps: build({ open: "done", submit: "current" }),
-    now: "달성 제출 또는 미달 제출로 이번 기간의 공급량을 보냅니다. 기한 전에 들어와야 기한 내 제출입니다.",
-  };
+  // No coupon is due. Unpaid here means no units are left to earn one.
+  const coupon: FlowStepState = cash.couponPaid ? "done" : "skipped";
+  if (cash.redeemed) {
+    return view({ ...closed, coupon, close: "done" }, "close", "redeem", null, true);
+  }
+  const wait: FlowWait = closeAction === "redeem" && !cash.matured ? "maturity" : null;
+  return view({ ...closed, coupon, close: "current" }, "close", closeAction, wait, false);
+}
+
+/** What a share does to the coupon at crank. */
+export interface CouponEffect {
+  met: boolean;
+  fromBps: number;
+  toBps: number;
 }
 
 /**
- * What a document does to the coupon at crank. The bond steps up once and
- * never steps down, so after that step a met or a missed period changes nothing.
+ * The bond steps up once and never steps down, so after that step a met or a
+ * missed period changes nothing.
  */
 export function couponEffect(
   met: boolean,
   steppedUp: boolean,
   baseBps: number,
   stepBps: number,
-): string {
+): CouponEffect {
   const stepped = baseBps + stepBps;
-  const outcome = met ? "달성" : "미달";
   if (steppedUp) {
-    return `${outcome}. 이미 올랐으므로 쿠폰은 다시 움직이지 않습니다. ${stepped} bp에 머뭅니다.`;
+    return { met, fromBps: stepped, toBps: stepped };
   }
-  return met ? `${outcome}. 쿠폰은 ${baseBps} bp를 유지합니다.` : `${outcome}. 쿠폰이 ${stepped} bp로 오릅니다.`;
+  return { met, fromBps: baseBps, toBps: met ? baseBps : stepped };
 }
 
-/** What comes after a paid coupon: the next period, or the principal at maturity. */
-function afterCoupon(periodIndex: number, cash: FlowCash): string {
-  if (cash.redeemed) {
-    return "만기에 원금을 상환했고 채권 단위는 소각되었습니다.";
-  }
-  // The first period always leads to the second, so the demo shows both rates.
-  if (periodIndex === 0) {
-    return "다음 기간 열기로 다음 기간을 엽니다.";
-  }
-  if (cash.matured) {
-    return "만기가 지났습니다. 만기 상환을 누르면 투자자가 채권 단위를 소각하고 원금을 받습니다.";
-  }
-  return "만기가 지나면 만기 상환을 누를 수 있습니다. 그 전에는 다음 기간 열기로 기간을 더 열 수 있습니다.";
+/** `달성 · 500 bp 유지` or `미달 · 500 → 525 bp`. */
+export function couponEffectLabel(effect: CouponEffect): string {
+  const outcome = effect.met ? "달성" : "미달";
+  return effect.fromBps === effect.toBps
+    ? `${outcome} · ${effect.toBps} bp 유지`
+    : `${outcome} · ${effect.fromBps} → ${effect.toBps} bp`;
 }
 
-function closedSentence(input: FlowInput): string {
-  const period = `기간 ${input.periodIndex}`;
-  const coupon = `쿠폰은 ${input.currentRateBps} bp입니다.`;
-  if (input.outcomeLabel === "Met") {
-    return `${period}은 목표를 달성했습니다. ${coupon}`;
-  }
-  if (input.outcomeLabel === "MissedAbsent") {
-    return `${period}은 기한 내 보고가 없습니다(MissedAbsent). ${coupon}`;
-  }
-  return `${period}은 목표를 넘었습니다(MissedAboveTarget). ${coupon}`;
-}
-
-function build(states: Partial<Record<FlowStepId, FlowStepState>>): FlowStep[] {
-  return ORDER.map((id) => ({ id, state: states[id] ?? "todo", title: TITLES[id] }));
+function view(
+  states: States,
+  current: FlowStepId,
+  closeAction: CloseAction,
+  wait: FlowWait,
+  finished: boolean,
+): FlowView {
+  return {
+    steps: ORDER.map((id) => ({
+      id,
+      state: states[id] ?? "todo",
+      title: id === "close" ? CLOSE_TITLES[closeAction] : TITLES[id],
+    })),
+    current,
+    closeAction,
+    wait,
+    finished,
+  };
 }

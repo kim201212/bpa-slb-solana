@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import matchingFixture from "../../fixtures/auditor/matching.json";
 import tamperedFixture from "../../fixtures/auditor/tampered.json";
 import { canonicalJson } from "../../services/verifier/src/canonical";
 import { fetchDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
 import { auditReport, type AuditKind } from "./auditReport";
-import { channelClient } from "./chain";
+import { channelClient, signatureBase58 } from "./chain";
+import { Kv, KvRow, Sig } from "./Ledger";
 import { disclosedDocumentFor } from "./periodCommitment";
 import { scaledToPercent } from "./supplyBreakdown";
 
@@ -47,6 +48,9 @@ export function AuditorPanel({
   lateAttained,
   channelSignatureHex,
   slotVerifier,
+  onInteract,
+  onAudited,
+  nav,
 }: {
   /** Bond address the page shows, base58. */
   bond: string | null;
@@ -61,12 +65,18 @@ export function AuditorPanel({
   channelSignatureHex: string | null;
   /** Verifier pubkey of that slot. */
   slotVerifier: string | null;
+  /** The presenter touched this panel. The page then stays on it when the clock moves the flow on. */
+  onInteract: () => void;
+  /** A document was compared with the on-chain commitment of the report on screen. */
+  onAudited: () => void;
+  /** The button that leads to the flow's current step, when this is not it. */
+  nav: ReactNode;
 }) {
   const onChainHex = onTimeHex ?? lateHex;
   // The number comes from the same slot as the commitment.
   const onChainAttained = onTimeHex !== null ? onTimeAttained : lateAttained;
   const slot = onTimeHex !== null ? "on-time" : lateHex !== null ? "late" : null;
-  const [kpiText, setKpiText] = useState(MATCHING_TEXT);
+  const [kpiText, setKpiText] = useState("");
   const [saltHex, setSaltHex] = useState(DEMO_SALT_HEX);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [channelToken, setChannelToken] = useState("");
@@ -77,9 +87,12 @@ export function AuditorPanel({
   const currentChannel = useRef(channelSignatureHex);
   currentChannel.current = channelSignatureHex;
 
+  // A new report is a new document. The boxes empty until it is loaded again.
   useEffect(() => {
     setVerdict(null);
     setChannelNote(null);
+    setKpiText("");
+    setSaltHex(DEMO_SALT_HEX);
   }, [onChainHex, slot, channelSignatureHex]);
 
   /**
@@ -110,12 +123,12 @@ export function AuditorPanel({
       setChannelNote({
         ok: sameSigner && samePeriod && sameBond,
         text: !sameSigner
-          ? `채널 트랜잭션의 서명자 ${signer}가 이 보고의 검증기관이 아닙니다.`
+          ? `채널 TX 서명자 ${signer} ≠ 이 보고의 검증기관`
           : !sameBond
-            ? `채널 문서가 이 채권이 아닌 ${fetched.disclosure.bond}을 가리킵니다.`
+            ? `채널 문서의 채권 ${fetched.disclosure.bond} ≠ 이 채권`
             : !samePeriod
-              ? `채널 문서가 이 기간이 아닌 기간 ${fetched.disclosure.periodIndex}을 가리킵니다.`
-              : `프라이빗 채널에서 불러왔습니다. 이 보고의 검증기관 ${signer}가 서명했습니다.`,
+              ? `채널 문서의 기간 ${fetched.disclosure.periodIndex} ≠ 이 기간`
+              : "채널에서 불러옴 · 검증기관 서명 확인",
       });
     } catch (err) {
       if (currentChannel.current !== requested) {
@@ -130,7 +143,11 @@ export function AuditorPanel({
     try {
       document = JSON.parse(kpiText) as unknown;
     } catch {
-      setVerdict({ kind: "error", message: "KPI JSON이 올바른 JSON이 아닙니다." });
+      setVerdict({
+        kind: "error",
+        message:
+          kpiText.trim() === "" ? "KPI JSON이 비어 있습니다. 채널에서 불러오세요." : "KPI JSON이 올바른 JSON이 아닙니다.",
+      });
       return;
     }
     let salt: Buffer;
@@ -148,107 +165,136 @@ export function AuditorPanel({
     try {
       const audit = auditReport(document, salt, Buffer.from(onChainHex, "hex"), onChainAttained);
       setVerdict({ ...audit, slot });
+      onAudited();
     } catch (err) {
       setVerdict({ kind: "error", message: errorMessage(err) });
     }
   }
 
+  const hasText = kpiText.trim() !== "";
+  const slotLabel = slot === "on-time" ? "기한 내" : "지연";
+
   return (
-    <section className="panel auditor" id="auditor-check" aria-label="해시 대조">
-      <h2>해시 대조</h2>
-      <p className="auditor-target">
-        {onChainHex === null || slot === null ? (
-          "아직 체인에 비교할 보고가 없습니다. 보고를 제출하면 그 commitment와 대조합니다."
-        ) : (
-          <>
-            기간 {periodIndex ?? 0} {slot === "on-time" ? "기한 내" : "지연"} commitment{" "}
-            <code title={onChainHex}>
-              {onChainHex.slice(0, 8)}…{onChainHex.slice(-4)}
-            </code>
-            와 대조합니다.
-          </>
-        )}
-      </p>
-      <p>
-        고정된 데모 문서입니다. 원본은 공개 체인 밖에 있고, 체인에는 해시와 서명, 그리고 원본을 실은
-        프라이빗 채널 트랜잭션의 서명만 있습니다.
-      </p>
-      <p>
-        KPI JSON과 salt는 Solana Private Channel의 메모에 있습니다. 이 확인은 외부 검증기관과 같은
-        코드로 소금 친 SHA-256을 다시 계산해, 이 기간의 KpiReport commitment와 비교합니다. 기한 내
-        슬롯이 채워져 있으면 그것을 쓰고, 아니면 지연 슬롯을 씁니다.
-      </p>
-      <ol className="auditor-how">
-        <li>
-          <b>채널에서 불러오기</b>로 프라이빗 채널의 문서와 salt를 아래에 채웁니다. 직접 넣어도 됩니다.
-        </li>
-        <li>
-          <b>해시 확인</b>을 누르면 문서와 salt의 SHA-256을 다시 계산합니다.
-        </li>
-        <li>같으면 일치, 다르면 불일치입니다.</li>
-        <li>해시가 같으면 문서에서 비중을 다시 계산해 서명된 수치와 비교합니다.</li>
-      </ol>
-      <label htmlFor="auditor-kpi">
-        KPI JSON
-        <textarea
-          id="auditor-kpi"
-          value={kpiText}
-          spellCheck={false}
-          onChange={(event) => setKpiText(event.target.value)}
-        />
-      </label>
-      <label htmlFor="auditor-salt">
-        Salt hex
-        <input
-          id="auditor-salt"
-          value={saltHex}
-          spellCheck={false}
-          onChange={(event) => setSaltHex(event.target.value)}
-        />
-      </label>
-      <label htmlFor="auditor-channel-token">
-        채널 게이트웨이 토큰(operator). 로컬 stub에서는 비워 둡니다.
-        <input
-          id="auditor-channel-token"
-          type="password"
-          autoComplete="off"
-          value={channelToken}
-          spellCheck={false}
-          onChange={(event) => setChannelToken(event.target.value)}
-        />
-      </label>
-      <div className="row">
+    <section className="step auditor" id="auditor-check" aria-label="해시 대조">
+      <header className="step-head">
+        <h2>
+          감사 · 해시 대조
+          {periodIndex === null ? null : <span className="step-period">기간 {periodIndex}</span>}
+        </h2>
+        <div className="step-side">
+          <p className="step-status">{onChainHex === null || slot === null ? "대조할 보고 없음" : `${slotLabel} 보고`}</p>
+          {nav}
+        </div>
+      </header>
+
+      <div className="actions">
         <button
           type="button"
+          className={!hasText && channelSignatureHex !== null ? "next-action" : undefined}
           disabled={channelSignatureHex === null}
-          onClick={() => void loadFromChannel()}
+          onClick={() => {
+            onInteract();
+            void loadFromChannel();
+          }}
         >
           채널에서 불러오기
         </button>
         <button
           type="button"
+          className={hasText && verdict === null ? "next-action" : undefined}
           onClick={() => {
-            setKpiText(matchingTextFor(periodIndex, onChainHex));
-            setVerdict(null);
+            onInteract();
+            check();
           }}
         >
-          일치 문서
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setKpiText(TAMPERED_TEXT);
-            setVerdict(null);
-          }}
-        >
-          변조 문서
-        </button>
-        <button type="button" className="auditor-primary" onClick={check}>
           해시 확인
         </button>
+        <span className="actions-quiet">
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              onInteract();
+              setKpiText(matchingTextFor(periodIndex, onChainHex));
+              setSaltHex(DEMO_SALT_HEX);
+              setVerdict(null);
+            }}
+          >
+            일치 문서
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              onInteract();
+              setKpiText(TAMPERED_TEXT);
+              setSaltHex(DEMO_SALT_HEX);
+              setVerdict(null);
+            }}
+          >
+            변조 문서
+          </button>
+        </span>
       </div>
+
+      {onChainHex === null || channelSignatureHex === null ? null : (
+        <Kv label="대조 대상">
+          <KvRow k="commitment">
+            <Sig value={onChainHex} name="온체인 commitment" />
+          </KvRow>
+          <KvRow k="채널 TX">
+            <Sig value={signatureBase58(channelSignatureHex)} name="채널 TX" />
+          </KvRow>
+        </Kv>
+      )}
+
+      <div className="auditor-fields">
+        <label htmlFor="auditor-kpi" className="auditor-kpi">
+          KPI JSON
+          <textarea
+            id="auditor-kpi"
+            value={kpiText}
+            spellCheck={false}
+            onChange={(event) => {
+              onInteract();
+              setKpiText(event.target.value);
+            }}
+          />
+        </label>
+        <label htmlFor="auditor-salt">
+          Salt hex
+          <input
+            id="auditor-salt"
+            value={saltHex}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => {
+              onInteract();
+              setSaltHex(event.target.value);
+            }}
+          />
+        </label>
+        <label htmlFor="auditor-channel-token">
+          채널 토큰 · 로컬 stub은 비움
+          <input
+            id="auditor-channel-token"
+            type="password"
+            autoComplete="off"
+            value={channelToken}
+            spellCheck={false}
+            onChange={(event) => {
+              onInteract();
+              setChannelToken(event.target.value);
+            }}
+          />
+        </label>
+      </div>
+
       {channelNote === null ? null : (
-        <p className={channelNote.ok ? undefined : "error"} role={channelNote.ok ? "status" : "alert"}>
+        <p
+          className={channelNote.ok ? "channel-note" : "channel-note error"}
+          role={channelNote.ok ? "status" : "alert"}
+        >
           {channelNote.text}
         </p>
       )}
@@ -267,10 +313,12 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
   }
   if (verdict.kind === "absent") {
     return (
-      <p>
-        이 기간에는 비교할 KpiReport commitment가 없습니다. 다시 계산한 값{" "}
-        <code>{verdict.recomputed}</code>.
-      </p>
+      <Kv label="재계산" stacked>
+        <KvRow k="체인">이 기간에 KpiReport commitment 없음</KvRow>
+        <KvRow k="재계산">
+          <Sig value={verdict.recomputed} name="재계산 해시" full />
+        </KvRow>
+      </Kv>
     );
   }
   return (
@@ -278,20 +326,15 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
       <p className={verdict.kind} role={verdict.kind === "match" ? "status" : "alert"}>
         {verdict.kind === "number-mismatch" ? "수치 불일치" : verdict.kind === "match" ? "일치" : "불일치"}
       </p>
-      <p className="auditor-explain">
-        {verdict.kind === "match"
-          ? "공개된 문서의 해시가 체인의 기록과 같습니다. 제출된 뒤 바뀌지 않았습니다."
-          : verdict.kind === "mismatch"
-            ? "공개된 문서의 해시가 체인의 기록과 다릅니다. 문서나 salt가 제출 때와 다릅니다."
-            : "문서는 제출된 것과 같습니다. 서명된 수치가 이 문서의 비중이 아닙니다."}
-      </p>
       <NumberLine verdict={verdict} />
-      <p>
-        {verdict.slot === "on-time" ? "기한 내" : "지연"} 체인 <code>{verdict.onChain}</code>
-      </p>
-      <p>
-        재계산 <code>{verdict.recomputed}</code>
-      </p>
+      <Kv label="해시" stacked>
+        <KvRow k={`체인 · ${verdict.slot === "on-time" ? "기한 내" : "지연"}`}>
+          <Sig value={verdict.onChain} name="온체인 해시" full />
+        </KvRow>
+        <KvRow k="재계산" tone={verdict.kind === "mismatch" ? "step" : undefined}>
+          <Sig value={verdict.recomputed} name="재계산 해시" full />
+        </KvRow>
+      </Kv>
     </div>
   );
 }
@@ -303,21 +346,17 @@ function NumberLine({
   verdict: { kind: AuditKind; computedScaled: number | null; attainedScaled: number; numberChecked: boolean };
 }) {
   if (verdict.kind === "mismatch") {
-    return null;
+    return <p className="auditor-number">해시 ≠ · 문서 또는 salt가 제출본과 다름</p>;
   }
   const attained = `${scaledToPercent(verdict.attainedScaled)}%`;
   if (!verdict.numberChecked || verdict.computedScaled === null) {
-    return (
-      <p className="auditor-number">
-        이 문서는 여기서 비중을 다시 계산할 수 없어 해시만 확인했습니다. 체인의 attained는 {attained}입니다.
-      </p>
-    );
+    return <p className="auditor-number">해시 = · 비중 재계산 불가 · 체인 attained {attained}</p>;
   }
   const computed = `${scaledToPercent(verdict.computedScaled)}%`;
   const relation = verdict.kind === "match" ? "=" : "≠";
   return (
     <p className="auditor-number">
-      문서에서 계산한 비중 <b>{computed}</b> {relation} 체인의 attained <b>{attained}</b>.
+      해시 = · 문서 비중 <b>{computed}</b> {relation} 체인 attained <b>{attained}</b>
     </p>
   );
 }

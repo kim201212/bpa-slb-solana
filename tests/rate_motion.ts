@@ -126,16 +126,19 @@ describe("coupon step motion", () => {
     assert.deepEqual(enteringStepRows(true, new Map([[met.key, periodMotionSignature(0, null)]]), [met, opened]), []);
   });
 
-  it("styles the count on the navy figure and the row with the existing step red", () => {
+  it("styles the count and the period row with the step red for the navy stage", () => {
     const app = fs.readFileSync(path.join(ROOT, "frontend/src/App.css"), "utf8");
     const timeline = fs.readFileSync(path.join(ROOT, "frontend/src/BondTimeline.css"), "utf8");
-    const view = fs.readFileSync(path.join(ROOT, "frontend/src/App.tsx"), "utf8");
+    // The figure and the period rows both sit on the navy stage.
+    const view = fs.readFileSync(path.join(ROOT, "frontend/src/StagePane.tsx"), "utf8");
     assert.include(app, "--color-step: #b3261e");
     assert.include(app, "@keyframes coupon-step");
     assert.match(app, /\.figure-step \.digits[\s\S]*var\(--color-step-on-navy\)/);
     assert.include(timeline, "@keyframes timeline-row-in");
     assert.match(timeline, /translateY\(var\(--enter-shift, 8px\)\)/);
-    assert.match(timeline, /@keyframes coupon-written-hot[\s\S]*var\(--color-step\)/);
+    assert.include(app, "--color-step-on-navy: #ff9c8f");
+    assert.match(timeline, /@keyframes coupon-written-hot[\s\S]*var\(--color-step-on-navy\)/);
+    assert.match(timeline, /td\.up \{\s*color: var\(--color-step-on-navy\)/);
     assert.include(view, 'className="rate-live" aria-live="polite"');
     assert.notInclude(view, 'aria-label="coupon basis points"');
     assert.notMatch(view, /className=\{coupon\.stepping \? "figure figure-step" : "figure"\}[\s\S]{0,120}aria-live/);

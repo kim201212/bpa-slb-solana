@@ -1,5 +1,7 @@
 // Drives the production preview (vite preview) through the met-then-miss demo,
-// with the coupon after each crank and the principal at maturity.
+// one step panel at a time, with the coupon after each crank and the principal
+// at maturity. After a click the page stays on that step; the "다음: …" button
+// in the step heading leads to the next one.
 // Requires a local validator on :8899 and `vite preview` on :4173.
 // Uses the system Chrome so the built bundle, not the dev server, sends the transactions.
 // CHROME_BIN names the browser binary (default google-chrome). PREVIEW_HEADLESS=1 runs it headless.
@@ -111,7 +113,7 @@ async function clickButton(send, label) {
   const status = await evaluate(
     send,
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === ${JSON.stringify(label)});
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === ${JSON.stringify(label)});
       if (!button) return "missing";
       if (button.disabled) return "disabled";
       button.click();
@@ -121,6 +123,57 @@ async function clickButton(send, label) {
   if (status !== "clicked") {
     throw new Error(`${label}: ${status}\n${await bodyText(send)}`);
   }
+}
+
+/** The step panel on screen. The auditor panel stays mounted and hidden on the other steps. */
+const VISIBLE_STEP = `[...document.querySelectorAll(".step")].find((node) => node.offsetParent !== null)`;
+
+/** Presses the "다음: <title>" button in the step heading and waits for that step's panel. */
+async function forward(send, title, heading = title) {
+  await waitFor(
+    send,
+    `the way forward to ${title}`,
+    `(() => {
+      const nav = [...document.querySelectorAll(".step-nav")].find((node) => node.offsetParent !== null);
+      if (!nav || !nav.textContent.includes(${JSON.stringify(`다음: ${title}`)})) return false;
+      nav.click();
+      return true;
+    })()`,
+    15_000,
+  );
+  await waitFor(
+    send,
+    `${heading} step`,
+    `Boolean(${VISIBLE_STEP}?.querySelector("h2")?.textContent.includes(${JSON.stringify(heading)}))`,
+    10_000,
+  );
+}
+
+/** Opens a step from the rail, by its title there. */
+async function railStep(send, title) {
+  const clicked = await evaluate(
+    send,
+    `(() => {
+      const button = [...document.querySelectorAll(".rail-button")].find((node) => node.querySelector(".rail-title").textContent.trim() === ${JSON.stringify(title)});
+      if (!button) return false;
+      button.click();
+      return button.getAttribute("aria-current") === "step" || true;
+    })()`,
+  );
+  if (!clicked) {
+    throw new Error(`rail step ${title} is missing\n${await bodyText(send)}`);
+  }
+  await waitFor(
+    send,
+    `rail step ${title}`,
+    `document.querySelector('.rail-button[aria-current="step"] .rail-title')?.textContent.trim() === ${JSON.stringify(title)}`,
+    5_000,
+  );
+}
+
+/** State word in the heading of the step on screen. */
+function stepStatusIs(text) {
+  return `${VISIBLE_STEP}?.querySelector(".step-status")?.textContent.trim() === ${JSON.stringify(text)}`;
 }
 
 async function waitFor(send, label, expression, timeoutMs) {
@@ -173,14 +226,11 @@ function decodeBase58(text) {
   return Buffer.from(bytes.reverse());
 }
 
+/** The newest entry on the TX log bar. The full signature is the tooltip of the shortened one. */
 async function lastSignature(send) {
   const signature = await evaluate(
     send,
-    `(() => {
-      const line = [...document.querySelectorAll("p")].find((node) => node.textContent.startsWith("마지막 서명"));
-      const code = line?.querySelector("code");
-      return code ? code.textContent.trim() : "";
-    })()`,
+    `document.querySelector(".txlog-latest code")?.getAttribute("title") ?? ""`,
   );
   if (typeof signature !== "string" || signature === "") {
     throw new Error(`missing last signature\n${await bodyText(send)}`);
@@ -249,8 +299,9 @@ async function assertSignedCommitment(send, period, fixture) {
   console.log(`signed message period ${period} matches ${fixture}`);
 }
 
-/** Presses 이자 지급 and waits until the investor's received cash reads `received`. */
+/** Goes to the coupon step, presses 이자 지급, and waits until the investor's received cash reads `received`. */
 async function payCoupon(send, period, received) {
+  await forward(send, "이자 지급");
   await clickButton(send, "이자 지급");
   await waitFor(
     send,
@@ -288,26 +339,38 @@ try {
   await waitFor(send, "start button", `Boolean([...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "로컬 데모 시작"))`, 20_000);
 
   await clickButton(send, "로컬 데모 시작");
+  // The page stays on the start step: the wallets and the six transactions are on it.
   await waitFor(
     send,
     "demo bond",
-    `document.body.textContent.includes("잔액 1000") && document.body.textContent.includes("해제") && document.body.textContent.includes("잔액 0") && document.body.textContent.includes("동결") && document.body.textContent.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
+    `document.body.textContent.includes("잔액 1000") && document.body.textContent.includes("해제") && document.body.textContent.includes("잔액 0") && document.body.textContent.includes("동결") && document.body.textContent.includes("init_settlement") && document.body.textContent.includes("Bond.current_rate_bps 500 · mint current_rate 500")`,
     60_000,
   );
   console.log("start: rate 500, allowlisted 1000 thawed, second wallet frozen at 0");
 
+  await forward(send, "보고", "보고 제출");
   await clickButton(send, "달성 제출");
   await waitFor(
     send,
     "on-time met report",
     `(() => {
-      const row = document.querySelector("[data-report='on-time']");
-      return Boolean(row && row.textContent.includes("3.114%") && !row.textContent.includes("rating"));
+      const row = document.querySelector("[data-report='on-chain']");
+      return Boolean(row && row.textContent.includes("3.114%") && row.textContent.includes("기한 내") && !row.textContent.includes("rating")) && ${stepStatusIs("기한 내 제출")};
     })()`,
     30_000,
   );
   console.log("submit met: on-time 3.114%");
   await assertSignedCommitment(send, 0, "fixtures/auditor/matching.json");
+
+  await forward(send, "감사", "해시 대조");
+  // The boxes start empty. The document and the salt come from the channel transaction.
+  await clickButton(send, "채널에서 불러오기");
+  await waitFor(
+    send,
+    "disclosure from the channel",
+    `document.querySelector(".channel-note")?.textContent.includes("채널에서 불러옴") && document.querySelector("#auditor-kpi").value.includes("busan-port-bunkering-supply/v1")`,
+    20_000,
+  );
   await clickButton(send, "해시 확인");
   await waitFor(
     send,
@@ -315,7 +378,7 @@ try {
     `document.querySelector("p.match")?.textContent.trim() === "일치"`,
     10_000,
   );
-  console.log("auditor: matching fixture matches the on-time commitment");
+  console.log("auditor: the channel document matches the on-time commitment");
   await clickButton(send, "변조 문서");
   await clickButton(send, "해시 확인");
   const mismatchStarted = Date.now();
@@ -345,11 +408,12 @@ try {
   );
   await shot(send, "submit_met");
 
+  await forward(send, "Crank");
   await waitFor(
     send,
     "crank after met",
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "Crank");
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "Crank");
       return Boolean(button && !button.disabled);
     })()`,
     75_000,
@@ -360,7 +424,7 @@ try {
     "met crank at 500",
     `(() => {
       const text = document.body.innerText;
-      return text.includes("0 · 달성") && text.includes("Bond.current_rate_bps 500 · mint current_rate 500") && !text.includes("stepped_up");
+      return ${stepStatusIs("Met · 달성")} && text.includes("crank_period") && text.includes("Bond.current_rate_bps 500 · mint current_rate 500") && !text.includes("stepped_up");
     })()`,
     30_000,
   );
@@ -370,8 +434,18 @@ try {
   // 1,000 units x face 1,000,000 x 500 bp.
   await payCoupon(send, 0, "50,000,000원");
 
+  await forward(send, "다음 기간");
   await clickButton(send, "다음 기간 열기");
-  await waitFor(send, "period 1", `document.body.innerText.includes("1 · 진행")`, 30_000);
+  // A new period opens on its report step.
+  await waitFor(
+    send,
+    "period 1",
+    `(() => {
+      const head = ${VISIBLE_STEP}?.querySelector("h2")?.textContent ?? "";
+      return head.includes("보고 제출") && head.includes("기간 1");
+    })()`,
+    30_000,
+  );
   console.log("opened period 1");
 
   await clickButton(send, "미달 제출");
@@ -379,19 +453,21 @@ try {
     send,
     "on-time miss report",
     `(() => {
-      const row = document.querySelector("[data-report='on-time']");
-      return Boolean(row && row.textContent.includes("6.228%") && !row.textContent.includes("rating"));
+      const row = document.querySelector("[data-report='on-chain']");
+      return Boolean(row && row.textContent.includes("6.228%") && row.textContent.includes("기한 내") && !row.textContent.includes("rating"));
     })()`,
     30_000,
   );
   console.log("submit miss: on-time 6.228%");
   await assertSignedCommitment(send, 1, "fixtures/bunkering/share-miss-period-1.json");
 
+  // No hash check this period: straight to Crank on the rail.
+  await railStep(send, "Crank");
   await waitFor(
     send,
     "crank after miss",
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "Crank");
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "Crank");
       return Boolean(button && !button.disabled);
     })()`,
     75_000,
@@ -402,9 +478,20 @@ try {
     "miss crank at 525",
     `(() => {
       const text = document.body.textContent;
-      return text.includes("1 · 미달") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up") && text.includes("잔액 1000") && text.includes("해제") && text.includes("잔액 0") && text.includes("동결");
+      return ${stepStatusIs("MissedAboveTarget · 미달")} && text.includes("500 → 525 bp") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up");
     })()`,
     30_000,
+  );
+  // The wallets are on the start step. The step-up leaves them as they were.
+  await railStep(send, "시작");
+  await waitFor(
+    send,
+    "wallets after the step-up",
+    `(() => {
+      const text = ${VISIBLE_STEP}?.textContent ?? "";
+      return text.includes("잔액 1000") && text.includes("해제") && text.includes("잔액 0") && text.includes("동결");
+    })()`,
+    10_000,
   );
   console.log("miss crank: both rates 525, allowlisted 1000 thawed, second wallet frozen at 0");
   await shot(send, "miss_crank_525");
@@ -413,11 +500,12 @@ try {
   await payCoupon(send, 1, "102,500,000원");
   await shot(send, "coupons_paid");
 
+  await forward(send, "만기 상환");
   await waitFor(
     send,
     "maturity",
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "만기 상환");
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "만기 상환");
       return Boolean(button && !button.disabled);
     })()`,
     120_000,
@@ -429,7 +517,7 @@ try {
     `(() => {
       const cash = document.querySelector(".cash-received b");
       const text = document.body.textContent;
-      return Boolean(cash && cash.textContent.trim() === "1,102,500,000원" && text.includes("상환 완료 · 채권 소각") && !text.includes("잔액 1000"));
+      return Boolean(cash && cash.textContent.trim() === "1,102,500,000원" && ${stepStatusIs("상환 완료 · 채권 소각")} && text.includes("0 · 소각") && text.includes("redeem_principal"));
     })()`,
     30_000,
   );

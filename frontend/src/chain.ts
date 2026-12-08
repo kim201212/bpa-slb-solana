@@ -4,6 +4,7 @@ import {
   Program,
   type Idl,
   Wallet,
+  utils,
 } from "@anchor-lang/core";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
@@ -84,6 +85,22 @@ const OUTCOME_OPEN = 0;
 const OUTCOME_LABELS = ["Open", "Met", "MissedAbsent", "MissedAboveTarget"] as const;
 const RATING_LETTERS = ["", "A", "B", "C", "D", "E"] as const;
 
+/** One transaction a demo action sent: an L1 instruction or the private-channel memo. */
+export interface SentTx {
+  /** Instruction name, as the program spells it. */
+  label: string;
+  signature: string;
+  layer: "l1" | "channel";
+}
+
+/** Called once per confirmed transaction, in send order. The page keeps these in its TX log. */
+export type TxReport = (tx: SentTx) => void;
+
+/** A 64-byte transaction signature stored as hex, in the base58 form explorers show. */
+export function signatureBase58(hex: string): string {
+  return utils.bytes.bs58.encode(Buffer.from(hex, "hex"));
+}
+
 export interface ReportSlot {
   attainedLabel: string;
   /** The on-chain `attained_scaled`, before formatting. */
@@ -149,6 +166,8 @@ export interface DemoView {
   outcomeLabel: string;
   reportDeadline: number;
   targetLabel: string;
+  /** The on-chain `target_scaled`, before formatting. */
+  targetScaled: number;
   clock: number;
   crankEnabled: boolean;
   onTime: ReportSlot | null;
@@ -357,6 +376,7 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     outcomeLabel: OUTCOME_LABELS[outcome] ?? `outcome ${outcome}`,
     reportDeadline: deadline,
     targetLabel: formatKpi(target),
+    targetScaled: target,
     clock,
     crankEnabled: crankAllowed(clock, deadline, outcome),
     onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
@@ -367,7 +387,10 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
   };
 }
 
-export async function startDemo(connection: Connection): Promise<string> {
+export async function startDemo(connection: Connection, report?: TxReport): Promise<string> {
+  const sent = (label: string, signature: string) => {
+    report?.({ label, signature, layer: "l1" });
+  };
   const program = client(connection);
   const admin = demoAdmin();
   await airdrop(connection, admin.publicKey);
@@ -379,7 +402,7 @@ export async function startDemo(connection: Connection): Promise<string> {
   const { start, end, deadline } = windowFrom(clock);
   const verifier = demoVerifier().publicKey;
   const mint = mintPda(program.programId, bond);
-  await program.methods
+  const initialized = await program.methods
     .initializeBond(
       new BN(BOND_ID),
       new BN(VESSEL_IMO),
@@ -402,10 +425,11 @@ export async function startDemo(connection: Connection): Promise<string> {
       systemProgram: SystemProgram.programId,
     })
     .rpc();
+  sent("initialize_bond", initialized);
 
   const investor = demoInvestor().publicKey;
   const kyc = kycPda(program.programId, bond, investor);
-  await program.methods
+  const allowlisted = await program.methods
     .addKyc(new BN(BOND_ID))
     .accounts({
       admin: admin.publicKey,
@@ -415,9 +439,10 @@ export async function startDemo(connection: Connection): Promise<string> {
       systemProgram: SystemProgram.programId,
     })
     .rpc();
+  sent("add_kyc", allowlisted);
 
   const investorToken = tokenAccount(mint, investor);
-  await program.methods
+  const minted = await program.methods
     .mintToInvestor(new BN(BOND_ID), new BN(MINT_AMOUNT))
     .accounts({
       admin: admin.publicKey,
@@ -431,6 +456,7 @@ export async function startDemo(connection: Connection): Promise<string> {
       systemProgram: SystemProgram.programId,
     })
     .rpc();
+  sent("mint_to_investor", minted);
 
   const outsider = demoOutsider().publicKey;
   const outsiderToken = tokenAccount(mint, outsider);
@@ -442,13 +468,13 @@ export async function startDemo(connection: Connection): Promise<string> {
     TOKEN_2022_PROGRAM_ID,
     ASSOCIATED_TOKEN_PROGRAM_ID,
   );
-  await send(connection, admin, [createOutsider]);
+  sent("create second wallet account", await send(connection, admin, [createOutsider]));
 
   // The cash leg. The payment mint is made here: a stand-in for a KRW stablecoin.
   await airdrop(connection, investor);
   const paymentMint = Keypair.generate();
   const issuerCash = cashAccount(paymentMint.publicKey, admin.publicKey);
-  await send(
+  const paymentMinted = await send(
     connection,
     admin,
     [
@@ -472,7 +498,8 @@ export async function startDemo(connection: Connection): Promise<string> {
     ],
     [paymentMint],
   );
-  await program.methods
+  sent("create payment mint", paymentMinted);
+  const settled = await program.methods
     .initSettlement(new BN(BOND_ID), new BN(FACE_VALUE), new BN(clock + DEMO_MATURITY_SECONDS))
     .accounts({
       admin: admin.publicKey,
@@ -485,10 +512,15 @@ export async function startDemo(connection: Connection): Promise<string> {
       systemProgram: SystemProgram.programId,
     })
     .rpc();
+  sent("init_settlement", settled);
   return bond.toBase58();
 }
 
-export async function submitReport(connection: Connection, kind: DemoReportKind): Promise<string> {
+export async function submitReport(
+  connection: Connection,
+  kind: DemoReportKind,
+  report?: TxReport,
+): Promise<string> {
   const program = client(connection);
   const admin = demoAdmin();
   const view = await requireDemo(connection);
@@ -517,6 +549,11 @@ export async function submitReport(connection: Connection, kind: DemoReportKind)
       document: demoDocument(parts.document, view.periodIndex),
       salt: parseSalt(DEMO_SALT_HEX),
     },
+  });
+  report?.({
+    label: "memo (disclosure)",
+    signature: posted.signatureBase58,
+    layer: "channel",
   });
   const message = encodeKpiMessage({
     bond,
@@ -660,7 +697,7 @@ export async function payCoupon(connection: Connection): Promise<string> {
  * the investor burns every unit for its face value. One transaction, signed
  * by both demo keys.
  */
-export async function redeemPrincipal(connection: Connection): Promise<string> {
+export async function redeemPrincipal(connection: Connection, report?: TxReport): Promise<string> {
   const program = client(connection);
   const admin = demoAdmin();
   const investor = demoInvestor();
@@ -675,7 +712,8 @@ export async function redeemPrincipal(connection: Connection): Promise<string> {
   const vault = cashAccount(paymentMint, bond);
   const owed = settlement.faceValue * Number(view.investor.amount);
   const instructions: TransactionInstruction[] = [];
-  if (settlement.principalFunded - settlement.principalPaid < owed) {
+  const funds = settlement.principalFunded - settlement.principalPaid < owed;
+  if (funds) {
     instructions.push(
       await program.methods
         .fundPrincipal(new BN(BOND_ID))
@@ -713,7 +751,9 @@ export async function redeemPrincipal(connection: Connection): Promise<string> {
       })
       .instruction(),
   );
-  return send(connection, admin, instructions, [investor]);
+  const signature = await send(connection, admin, instructions, [investor]);
+  report?.({ label: funds ? "fund_principal + redeem_principal" : "redeem_principal", signature, layer: "l1" });
+  return signature;
 }
 
 export function errorText(err: unknown): string {
