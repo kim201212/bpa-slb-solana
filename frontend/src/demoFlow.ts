@@ -6,6 +6,10 @@
  * observation quarter. The quarters before it are one step, the observation
  * quarter is three (report, audit, crank), and its coupon and every quarter
  * after it are one more. The principal is the last.
+ *
+ * On a bond with an audit policy the observation quarter closes only on an
+ * on-chain audit, so the audit step cannot be passed over: it is the current
+ * step until a verdict on the report the quarter holds is on chain.
  */
 
 export type FlowStepId = "start" | "early" | "report" | "audit" | "crank" | "late" | "close";
@@ -28,6 +32,11 @@ export interface FlowView {
   wait: FlowWait;
   /** The principal is redeemed. Nothing is left to press. */
   finished: boolean;
+  /**
+   * The audit found a mismatch and the resolver has not ruled. The crank step
+   * is current, the quarter is a provisional miss, and the ruling comes first.
+   */
+  provisional: boolean;
 }
 
 /** The fields of the polled bond view this needs. `null` is "no bond yet". */
@@ -38,8 +47,12 @@ export interface FlowInput {
   clock: number;
   reportDeadline: number;
   hasOnTimeReport: boolean;
-  /** The hash check ran against the observation quarter's report. The chain does not record it. */
+  /** The bond has an audit policy. Without one a quarter closes on the reported figure alone. */
+  auditRequired: boolean;
+  /** An audit of the report the observation quarter holds now is on chain. A stale one does not count. */
   audited: boolean;
+  /** What the program's audit gate refuses the crank for. `null` on a bond with no policy. */
+  crankBlock: "audit-pending" | "audit-disputed" | null;
   /** Quarters to maturity. */
   totalPeriods: number;
   /** Zero-based index of the one quarter that tests the KPI. */
@@ -86,11 +99,11 @@ export function flowTitles(totalPeriods: number, observationPeriod: number): Rec
 export function demoFlow(input: FlowInput | null): FlowView {
   if (input === null) {
     // No bond yet. The default schedule only names the steps.
-    return view(flowTitles(20, 11), { start: "current" }, "start", null, false);
+    return view(flowTitles(20, 11), { start: "current" }, "start", null, false, false);
   }
   const titles = flowTitles(input.totalPeriods, input.observationPeriod);
-  const build = (states: States, current: FlowStepId, wait: FlowWait, finished = false) =>
-    view(titles, states, current, wait, finished);
+  const build = (states: States, current: FlowStepId, wait: FlowWait, finished = false, provisional = false) =>
+    view(titles, states, current, wait, finished, provisional);
 
   if (input.periodIndex < input.observationPeriod) {
     return build({ start: "done", early: "current" }, "early", null);
@@ -101,7 +114,22 @@ export function demoFlow(input: FlowInput | null): FlowView {
     const before: States = { start: "done", early: "done" };
     const report: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
     const audit: FlowStepState = input.audited ? "done" : "skipped";
-    if (input.clock > input.reportDeadline) {
+    const past = input.clock > input.reportDeadline;
+    if (input.auditRequired && input.hasOnTimeReport) {
+      if (input.crankBlock === "audit-pending") {
+        // The verdict can be sent before the deadline or after it. No clock holds this step.
+        return build({ ...before, report, audit: "current" }, "audit", null);
+      }
+      // A report no audit covered in the audit window closes as a miss: the audit step was passed over.
+      return build(
+        { ...before, report, audit, crank: "current" },
+        "crank",
+        past ? null : "deadline",
+        false,
+        input.crankBlock === "audit-disputed",
+      );
+    }
+    if (past) {
       return build({ ...before, report, audit, crank: "current" }, "crank", null);
     }
     if (!input.hasOnTimeReport) {
@@ -177,11 +205,13 @@ function view(
   current: FlowStepId,
   wait: FlowWait,
   finished: boolean,
+  provisional: boolean,
 ): FlowView {
   return {
     steps: ORDER.map((id) => ({ id, state: states[id] ?? "todo", title: titles[id] })),
     current,
     wait,
     finished,
+    provisional,
   };
 }

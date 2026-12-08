@@ -68,6 +68,10 @@ const OUTCOME_MET = 1;
 const OUTCOME_MISSED_ABSENT = 2;
 const OUTCOME_MISSED_ABOVE_TARGET = 3;
 const OUTCOME_NOT_OBSERVED = 4;
+/** `Audit.verdict`: the disclosed document matches the report. */
+const AUDIT_VERDICT_MATCH = 1;
+/** Both audit windows. Long: the audit moves the run, not a clock. */
+const AUDIT_WINDOW_SECS = 3_600;
 const DEFAULT_PERIOD_SECS = 150;
 const DEFAULT_REPORT_WINDOW_SECS = 60;
 const DEFAULT_RPC_PORT = 8899;
@@ -153,6 +157,14 @@ interface DemoProgram {
     ) => MethodBuilder;
     addKyc: (bondId: BN) => MethodBuilder;
     setSchedule: (bondId: BN, totalPeriods: BN, couponsPerYear: number, observationPeriod: BN) => MethodBuilder;
+    setAuditPolicy: (
+      bondId: BN,
+      auditor: PublicKey,
+      resolver: PublicKey,
+      auditWindowSecs: BN,
+      resolveWindowSecs: BN,
+    ) => MethodBuilder;
+    submitAudit: (bondId: BN, periodIndex: BN, verdict: number, recomputedAttainedScaled: BN) => MethodBuilder;
     mintToInvestor: (bondId: BN, amount: BN) => MethodBuilder;
     openNextPeriod: (
       bondId: BN,
@@ -571,6 +583,14 @@ function periodAddress(programId: PublicKey, bond: PublicKey, index: number): Pu
   return pda(programId, [Buffer.from("period"), bond.toBuffer(), leU64(index)]);
 }
 
+function kpiAddress(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return pda(programId, [Buffer.from("kpi"), bond.toBuffer(), leU64(index)]);
+}
+
+function auditAddress(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return pda(programId, [Buffer.from("audit"), bond.toBuffer(), leU64(index)]);
+}
+
 function verifierAddress(programId: PublicKey, bond: PublicKey, verifier: PublicKey): PublicKey {
   return pda(programId, [Buffer.from("verifier"), bond.toBuffer(), verifier.toBuffer()]);
 }
@@ -814,6 +834,8 @@ const OUTCOME_NAME: Record<number, string> = {
   2: "MissedAbsent",
   3: "MissedAboveTarget",
   4: "NotObserved",
+  5: "MissedUnaudited",
+  6: "MissedAuditMismatch",
 };
 
 async function assertRates(
@@ -1171,6 +1193,25 @@ async function runDemo(session: Session, args: Args): Promise<void> {
       `KPI tested in period ${OBSERVATION_PERIOD} (quarter ${OBSERVATION_PERIOD + 1})`,
   );
 
+  // The auditor stands for the accounting firm or bond pricing agency that audits the KPI,
+  // the resolver for the bond trustee. Neither is the issuer.
+  const auditor = Keypair.generate();
+  const resolver = Keypair.generate();
+  await program.methods
+    .setAuditPolicy(
+      new BN(BOND_ID),
+      auditor.publicKey,
+      resolver.publicKey,
+      new BN(AUDIT_WINDOW_SECS),
+      new BN(AUDIT_WINDOW_SECS),
+    )
+    .accounts({ admin, bond, firstPeriod: period0 })
+    .rpc();
+  log(
+    `audit policy: auditor=${auditor.publicKey.toBase58()} resolver=${resolver.publicKey.toBase58()} ` +
+      `(a report closes only on an audit of it)`,
+  );
+
   const investor = Keypair.generate();
   const investorToken = investorAta(mint, investor.publicKey);
   await program.methods
@@ -1328,6 +1369,38 @@ async function runDemo(session: Session, args: Args): Promise<void> {
   auditFromChannel(session, bond, OBSERVATION_PERIOD);
   const afterDeadline = await waitUntilClockAfter(session.connection, observed.deadline);
   log(`clock ${afterDeadline} passed period ${OBSERVATION_PERIOD} deadline ${observed.deadline}`);
+
+  // The report is on chain and the deadline has passed, but the period closes only on an audit.
+  let pending = "";
+  try {
+    crank(session, bond, OBSERVATION_PERIOD, OUTCOME_MISSED_ABOVE_TARGET, STEPPED_RATE_BPS);
+  } catch (err) {
+    pending = err instanceof Error ? err.message : String(err);
+  }
+  if (!pending.includes("AuditPending")) {
+    throw new DemoFailure(`a crank before the audit should fail with AuditPending, got: ${pending || "success"}`);
+  }
+  log(`crank of period ${OBSERVATION_PERIOD} refused (AuditPending): the report is not audited yet`);
+  // The channel audit above matched, so the auditor signs a match. The figure is the one it recomputed.
+  await program.methods
+    .submitAudit(
+      new BN(BOND_ID),
+      new BN(OBSERVATION_PERIOD),
+      AUDIT_VERDICT_MATCH,
+      new BN(MISS_ATTAINED_SCALED),
+    )
+    .accounts({
+      payer: admin,
+      auditor: auditor.publicKey,
+      bond,
+      period: periodAddress(program.programId, bond, OBSERVATION_PERIOD),
+      kpiReport: kpiAddress(program.programId, bond, OBSERVATION_PERIOD),
+      audit: auditAddress(program.programId, bond, OBSERVATION_PERIOD),
+      systemProgram: SystemProgram.programId,
+    })
+    .signers([auditor])
+    .rpc();
+  log(`auditor signed verdict=match for period ${OBSERVATION_PERIOD} (recomputed ${MISS_ATTAINED_SCALED})`);
   crank(session, bond, OBSERVATION_PERIOD, OUTCOME_MISSED_ABOVE_TARGET, STEPPED_RATE_BPS);
   await assertRates(
     session,

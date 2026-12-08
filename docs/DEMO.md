@@ -6,7 +6,7 @@ The runner submits `fixtures/bunkering/share-miss-period-11.json`. It also sends
 
 The runner starts `services/channel-stub`, an in-memory fake of a Solana Private Channels gateway, on a free port with an operator token made for that run. The report writes its document and salt there as a memo before the L1 submit, and the runner then audits the period back out of the channel. `--channel-url <gateway>` uses a gateway you run instead, with its token in `SLB_CHANNEL_TOKEN`. The earlier two-period runner was run against a real v1.0.0 gateway on 7 Dec 2026. The 20-quarter flow has not been.
 
-The runner adds no instruction and no account. It calls `initialize_bond`, `set_schedule`, `add_kyc`, `mint_to_investor`, and `open_next_period` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
+The runner adds no instruction and no account. It calls `initialize_bond`, `set_schedule`, `set_audit_policy`, `add_kyc`, `mint_to_investor`, `open_next_period`, and `submit_audit` with the Anchor client. Reports go through `services/verifier`. Cranks go through `services/keeper`.
 
 The runner also pays the cash leg. It creates a payment mint (0 decimals, a stand-in for a KRW stablecoin), gives the issuer `2000000000`, and calls `init_settlement` with face value `1000000` per unit. After each crank it calls `pay_coupon`, which pays every holder in one instruction. At maturity it calls `fund_principal` and `redeem_principal`. The maturity is one period and one report window after the settlement, plus 20 seconds. Only the observation quarter has a live window. The other 19 quarters are opened with a window that is already over, so each can be cranked and paid at once.
 
@@ -57,7 +57,7 @@ It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on e
 
 1. Reset ledger at `target/demo-ledger`, genesis SOL to the throwaway payer, and load `target/deploy/slb_bond.so` at `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` with `solana-test-validator --bpf-program`. No program keypair.
 2. Bond id `0`, supply-series ID `1234567` (account field `vessel_imo`), target scaled `5000000` (labeled **5.000%**), base rate `500` bp, step-up `25` bp. The external verifier is `fixtures/keys/verifier.json`. Period 0 tests nothing, so it is created with a window that is already over.
-3. `set_schedule` with `total_periods = 20`, `coupons_per_year = 4`, `observation_period = 11`.
+3. `set_schedule` with `total_periods = 20`, `coupons_per_year = 4`, `observation_period = 11`. Then `set_audit_policy` with an auditor key and a resolver key made for this run and two 3,600-second windows. The auditor stands for an accounting firm or a bond pricing agency, and the resolver for the bond trustee. Both are throwaway demo keys, and their addresses change every run.
 4. Allowlist a fresh investor and mint `1000` units. The investor account thaws. A second wallet, never allowlisted, gets a token account that the mint's default state freezes at amount 0. `mint_to_investor` for that wallet fails with `AccountNotInitialized`, and the account stays frozen at 0.
 5. `init_settlement`. A `redeem_principal` sent right away fails with `NotMatured`.
 6. The external verifier CLI sends `fixtures/bunkering/share-met.json` (rating `A`, attained scaled `3114000`) to period 0. The program refuses it with `NotObservationPeriod`.
@@ -65,7 +65,7 @@ It pays with a throwaway key at `target/demo-payer.json` and passes `--url` on e
 8. Admin opens period 11 with the durations above and the same target. This is the only live reporting window.
 9. The external verifier CLI submits `fixtures/bunkering/share-miss-period-11.json` with rating `E` and the published demo salt (32 bytes of `0xA5`). The file states the default `clean_fuels`. Attained scaled is `6228000`, shown as **6.228%**. The commitment is `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`.
    The runner then runs `verifier audit` for period 11: the memo fetched from the channel is signed by the verifier, names this bond and period, hashes to that commitment, and yields `6228000`.
-10. Wait until the Clock sysvar is strictly after the deadline. Keeper cranks period 11. Outcome is MissedAboveTarget (`3`). Both rates are `525`. `stepped_up` is true.
+10. Wait until the Clock sysvar is strictly after the deadline. Keeper cranks period 11, and the crank fails with `AuditPending`: the report is on chain and on time, and no audit of it is. The auditor key then signs `submit_audit` with verdict match and the recomputed figure `6228000`, the result of the channel audit in step 9. Keeper cranks period 11 again. Outcome is MissedAboveTarget (`3`). Both rates are `525`. `stepped_up` is true.
 11. `pay_coupon` for period 11 pays at 500 bp. The step applies from the next quarter.
 12. Periods 12 to 19 (quarters 13 to 20): opened with a window that is already over, cranked as NotObserved with both rates still `525`, and paid at 525 bp.
 13. `open_next_period` for period 20 fails with `ScheduleComplete`.
@@ -92,6 +92,7 @@ demo: private channel stub http://127.0.0.1:<port> (in-memory fake, operator tok
 demo: deployed DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
 demo: initialized bond <bond> target_scaled=5000000 rate=500 period_secs=10 report_window_secs=5 deadline=<unix>
 demo: schedule: 20 quarterly coupons, 4 a year, KPI tested in period 11 (quarter 12)
+demo: audit policy: auditor=<auditor> resolver=<resolver> (a report closes only on an audit of it)
 demo: allowlisted investor <investor>
 demo: minted 1000 units to <investor>; amount=1000 thawed
 demo: outsider <outsider> cannot receive (AccountNotInitialized); frozen=true amount=0
@@ -107,6 +108,8 @@ demo: opened period 11, the observation quarter: deadline=<unix> target_scaled=5
 demo: submitted fixtures/bunkering/share-miss-period-11.json attained=6228000 rating=E channel_signature=<signature>
 demo: audited period 11 from the private channel: commitment and attained match
 demo: clock <unix> passed period 11 deadline <unix>
+demo: crank of period 11 refused (AuditPending): the report is not audited yet
+demo: auditor signed verdict=match for period 11 (recomputed 6228000)
 demo: cranked period 11 outcome=MissedAboveTarget current_rate_bps=525 mint_current_rate=525
 demo: paid period 11 coupon at 500 bp: 12500 per unit x 1000 units = 12500000; investor cash=150000000
 demo: cranked period 12 outcome=NotObserved current_rate_bps=525 mint_current_rate=525
@@ -122,6 +125,8 @@ demo: validator stopped
 ```
 
 The `deadline` on the `initialized bond` line is period 0's, which is already in the past.
+
+The runner takes the match path of the audit only. A mismatch, the resolver upholding or overturning it, and both timeouts are in the on-chain tests (`tests/settlement.ts`, `audit policy`), not here. The resolver key signs nothing in this run.
 
 `target/demo-ledger`, `target/demo-payer.json`, and `target/demo-validator.log` are gitignored with the rest of `target/`.
 

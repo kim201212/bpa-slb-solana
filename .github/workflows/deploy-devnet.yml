@@ -18,7 +18,7 @@ env:
   # Filled from scripts/devnet_rent.py for this program binary.
   # Program-data rent + program account rent + base fees + priority fees.
   # See docs/DEPLOY_DEVNET.md.
-  REQUIRED_LAMPORTS: "1250327575"
+  REQUIRED_LAMPORTS: "1391442575"
 
 jobs:
   deploy:

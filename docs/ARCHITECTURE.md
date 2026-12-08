@@ -102,6 +102,7 @@ Derived addresses that are separate accounts:
 | Settlement | `["settlement", bond_pubkey]` | `slb_bond` |
 | Vault | associated token account of the bond PDA for the payment mint | the payment mint's token program |
 | CouponPayment | `["coupon", bond_pubkey, period_index_le_u64]` | `slb_bond` |
+| Audit | `["audit", bond_pubkey, period_index_le_u64]` | `slb_bond` |
 
 The bond PDA is the mint authority, the freeze authority, and the `InterestBearingConfig` rate authority. It is program-owned, so Token-2022 `validate_owner` takes the single-signer path rather than the multisig path (that path requires a token-owned account of multisig size). The program passes the bond account into the CPI and signs with `invoke_signed`.
 
@@ -123,12 +124,19 @@ The bond PDA is the mint authority, the freeze authority, and the `InterestBeari
 | `total_periods` | u64 | `0` at init. Demo `20`. `open_next_period` stops at this count. |
 | `coupons_per_year` | u8 | `1` at init. Demo `4`. One period's coupon is the annual rate divided by this. |
 | `observation_period` | u64 | `0` at init. Demo `11`. The one period whose on-time report decides the step-up. |
+| `audit_set` | bool | false at init, true after `set_audit_policy` |
+| `auditor` | Pubkey | Signs `submit_audit`. In the demo, a demo key. |
+| `resolver` | Pubkey | Signs `resolve_audit`. In the demo, a demo key. |
+| `audit_window_secs` | i64 | Seconds after the report deadline in which the audit is due. Demo `3600`. |
+| `resolve_window_secs` | i64 | Seconds after the audit window in which the resolver may rule on a mismatch. Demo `3600`. |
 
 `base_rate_bps + step_up_bps` must fit in `i16` (Token-2022's rate type). Init checks that. The only rate the program ever writes to the mint is `base + step`.
 
 While `schedule_set` is false the three fields after it are not read for the KPI test or the period count: every period tests the KPI, and a period pays the full stated rate (`coupons_per_year` is `1`). `Bond::observes(period_index)` is `!schedule_set || period_index == observation_period`. `submit_kpi_report` and `crank_period` both call it.
 
-The four schedule fields sit after `bump`, so the earlier fields keep their offsets. There is no migration: a `Bond` written by a build without them is 18 bytes shorter and does not deserialize as this `Bond`.
+While `audit_set` is false the four fields after it are not read, and a period closes on the verifier's signed figure alone. See [Audit on chain](#audit-on-chain).
+
+The four schedule fields and the five audit fields sit after `bump`, in that order, so the earlier fields keep their offsets. There is no migration: a `Bond` written by a build without the audit fields is 81 bytes shorter, one without the schedule fields is 99 bytes shorter, and neither deserializes as this `Bond`.
 
 ### Period
 
@@ -142,7 +150,7 @@ One per `(bond, period_index)`.
 | `period_end` | i64 | unix seconds, `> period_start` |
 | `report_deadline` | i64 | unix seconds, `>= period_end` |
 | `target_scaled` | u64 | Share in percent, times `1_000_000`. Demo `5_000_000` = 5.000%. The account type is unchanged. |
-| `outcome` | u8 | `0` Open, `1` Met, `2` MissedAbsent, `3` MissedAboveTarget, `4` NotObserved (a scheduled bond's period that is not its observation period) |
+| `outcome` | u8 | `0` Open, `1` Met, `2` MissedAbsent, `3` MissedAboveTarget, `4` NotObserved (a scheduled bond's period that is not its observation period), `5` MissedUnaudited (an on-time report that no audit covered by the end of the audit window), `6` MissedAuditMismatch (an on-time report the auditor found not to match its document, upheld by the resolver or left unruled past the resolver's window) |
 | `rate_after_bps` | u16 | the bond's rate after this period's crank |
 | `cranked_at` | i64 | `0` while open |
 | `on_time_attained_scaled` | u64 | copy of the on-time report at crank, `0` if absent |
@@ -193,6 +201,24 @@ Rating is stored because the external verifier signed it. The step-up compares a
 
 Admin creates and deactivates both. Deactivating a verifier blocks later `submit_kpi_report` signatures from that key. It does not delete an on-time report already stored, and the crank does not look at the registry again.
 
+### Audit
+
+One per period that has been audited, on a bond with an audit policy (#128). `submit_audit` creates it and may overwrite it.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `bond`, `period_index` | Pubkey, u64 | |
+| `auditor` | Pubkey | the key that signed the verdict |
+| `verdict` | u8 | `1` match, `2` mismatch |
+| `report_revision` | u32 | `KpiReport.on_time_revision` the verdict was formed on. A later revision makes the verdict stale. |
+| `commitment` | `[u8; 32]` | the commitment of that report, as audited |
+| `reported_attained_scaled` | u64 | the figure of that report, as audited |
+| `recomputed_attained_scaled` | u64 | the figure the auditor computed from the disclosed document. The auditor signed it. The program does not check it. |
+| `submitted_at` | i64 | |
+| `resolution` | u8 | `0` unresolved, `1` upheld, `2` overturned. Only a mismatch is ever resolved. |
+| `resolved_at` | i64 | `0` until the resolver rules |
+| `bump` | u8 | |
+
 ### Settlement and CouponPayment
 
 These two accounts are the cash leg (#118, #120). A bond without a `Settlement` behaves as before.
@@ -212,7 +238,10 @@ These two accounts are the cash leg (#118, #120). A bond without a `Settlement` 
 | `set_schedule` | admin | Once per bond, while period `0` is the only period and is still open. Stores `total_periods`, `coupons_per_year`, and `observation_period`. |
 | `open_next_period` | admin | Previous period must already be cranked. Creates the next `Period` with caller-supplied start, end, deadline, and target. On a bond with a schedule, an index at or past `total_periods` fails with `ScheduleComplete`. |
 | `submit_kpi_report` | registered verifier, via the ed25519 instruction | Writes the on-time slot or the late slot. On a bond with a schedule, only the observation period takes a report. |
-| `crank_period` | none (payer only) | After the deadline, once. Maybe CPI `UpdateRate`. A period that is not observed closes as NotObserved and leaves the rate. |
+| `crank_period` | none (payer only) | After the deadline, once. Maybe CPI `UpdateRate`. A period that is not observed closes as NotObserved and leaves the rate. On a bond with an audit policy, an observed period with an on-time report closes only on an audit of that report. |
+| `set_audit_policy` | admin | Once per bond, while period `0` is the only period and is still open. Stores the auditor, the resolver, and the two windows. |
+| `submit_audit` | auditor | The verdict on a period's on-time report: match or mismatch. Creates or overwrites the `Audit`. |
+| `resolve_audit` | resolver | Once, on a mismatch, after the report deadline: uphold or overturn. Does not touch the rate. |
 | `init_settlement` | admin | Once per bond. Stores the payment mint, `face_value`, and `maturity_ts`, and creates the vault. The payment mint must have no Token-2022 extensions. |
 | `pay_coupon` | admin | The period must be cranked, and periods are paid in order. Pays every holder `per_unit * units held` from the admin's payment account in one instruction and creates the `CouponPayment`. `per_unit` uses `Period.coupon_rate_bps` and `Bond.coupons_per_year`. |
 | `fund_principal` | admin | Tops the vault up to `face_value * outstanding supply`. |
@@ -256,9 +285,75 @@ Demo terms, on the page and in `npm run demo`:
 
 On a miss, period 11 itself still pays 500 bp. Periods 12 to 19 (quarters 13 to 20) pay 525 bp. The investor's cash ends at `1_255_000_000` on the miss path.
 
+### Audit on chain
+
+Added in #128. Before it, `crank_period` closed the observation period on the verifier's signed figure alone. A verifier that signed a met figure over the hash of a miss document got Met. The off-chain audit found the mismatch and changed nothing. With an audit policy, an observed period that holds an on-time report closes only on an audit of that report. A bond with no policy behaves as before.
+
+Three keys, three roles:
+
+| Role | Signs | Stands for | In the demo |
+| --- | --- | --- | --- |
+| Verifier | the KPI report (`submit_kpi_report`), unchanged | the external verifier | `fixtures/keys/verifier.json`, a demo key |
+| Auditor | `submit_audit` | an accounting firm or a bond pricing agency (회계법인 또는 채권평가사), which is who audits an SLB's quantitative KPI in practice | a demo key, not a real institution |
+| Resolver | `resolve_audit` | the bond trustee (사채관리회사) | a demo key, not a real institution |
+
+`set_audit_policy(bond_id, auditor, resolver, audit_window_secs, resolve_window_secs)`. Accounts: admin (signer), bond, period `0`.
+
+- The auditor and the resolver are two different keys, and neither is the admin. The issuer gains from an overturned mismatch. Both windows are positive (`AuditPolicyInvalid`, 6050).
+- Neither is the verifier that signed the report in question. `submit_audit` and `resolve_audit` compare the signer with the report's `on_time_verifier` and fail with `AuditNotIndependent` (6062): a verifier does not audit its own report, or rule on that audit.
+- The bond has no policy yet (`AuditPolicyAlreadySet`, 6051).
+- `bond.next_period_index == 1` and period `0` is still Open (`AuditPolicyTooLate`, 6052).
+- A signer other than `bond.admin` fails with `Unauthorized`.
+
+The audit window runs from the report deadline. The resolver's window runs from the end of the audit window.
+
+`submit_audit(bond_id, period_index, verdict, recomputed_attained_scaled)`. Accounts: payer, auditor (signer), bond, period, kpi report, audit, system program.
+
+- The bond has a policy (`AuditNotConfigured`, 6053), and the signer is `bond.auditor` (`Unauthorized`).
+- `verdict` is `1` (match) or `2` (mismatch) (`AuditVerdictInvalid`, 6054).
+- The period is the observation period (`NotObservationPeriod`), is still Open (`PeriodAlreadyClosed`), and holds an on-time report (`AuditReportMissing`, 6055).
+- The resolver has not ruled (`AuditAlreadyResolved`, 6059). Until then the auditor may sign again, and the new verdict replaces the old one.
+- The `Audit` records the report revision, commitment, and figure it was formed on, and the figure the auditor recomputed. The instruction has no clock check of its own: a verdict counts if it is on chain when the crank runs.
+- A report replaced before the deadline has a higher `on_time_revision`, so the verdict on the earlier one is stale. The crank reads a stale verdict as no audit.
+
+`resolve_audit(bond_id, period_index, uphold)`. Accounts: resolver (signer), bond, period, kpi report, audit.
+
+- The signer is `bond.resolver` (`Unauthorized`), and the period is still Open.
+- The clock is past the report deadline (`DeadlineNotReached`), so the report it rules on can no longer be replaced.
+- The verdict is a mismatch (`AuditNotDisputed`, 6058) with no ruling yet (`AuditAlreadyResolved`).
+- The on-time report is still the revision the auditor read (`AuditStale`, 6060).
+- It writes `resolution` and `resolved_at`. It does not touch the rate.
+
+What `crank_period` does with it, on an observed period that holds an on-time report (`audited_outcome` in `programs/slb_bond/src/period.rs`):
+
+| Audit of the current report | Clock | Result |
+| --- | --- | --- |
+| none, or stale | at or before report deadline + audit window | fails with `AuditPending` (6056). The period stays Open. |
+| none, or stale | after it | outcome MissedUnaudited (`5`) |
+| match | any | the reported figure decides: Met or MissedAboveTarget |
+| mismatch, no ruling | at or before the end of the resolver's window | fails with `AuditDisputed` (6057). This is the provisional miss. |
+| mismatch, no ruling | after it | outcome MissedAuditMismatch (`6`) |
+| mismatch, upheld | any | outcome MissedAuditMismatch (`6`) |
+| mismatch, overturned | any | the reported figure decides |
+
+A period with no on-time report closes as MissedAbsent, as before, and needs no audit. A period that is not observed closes as NotObserved and needs none either.
+
+During a provisional miss the period is still Open, the rate has not moved, and `open_next_period` fails with `PreviousPeriodNotCranked`, so no later coupon is paid. The rate still moves only in `crank_period`. MissedUnaudited and MissedAuditMismatch step the rate the same way the other two misses do, once, and nothing lowers it.
+
+Limits, stated:
+
+- The chain still cannot see the document. It trusts the auditor's signature for the verdict and the resolver's signature for the ruling. Proving a mismatch on chain from the disclosed document is not built.
+- `recomputed_attained_scaled` is a record. The program does not compare it with anything.
+- An auditor who signs nothing turns an on-time report into a miss when the audit window ends. A resolver who signs nothing leaves a mismatch standing when its window ends. Both defaults go against the issuer.
+- The windows bind the crank, not the two signers. A verdict or a ruling that lands after its window still counts if the period has not been cranked yet. The crank is permissionless, so anyone can close the period as soon as a window ends.
+- One auditor key and one resolver key per bond, fixed at `set_audit_policy`. No instruction replaces either.
+- `Audit.commitment` and `Audit.reported_attained_scaled` are copies for the record. Freshness is decided by `report_revision` alone.
+
+The mismatch, uphold, overturn, and timeout paths are covered by the on-chain tests in `tests/settlement.ts` (`describe("audit policy")`). `npm run demo` runs the match path only.
+
 ### Coupon and principal
 
-The four settlement instructions were added after the first nine. Their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029). `set_schedule` came after them, and its five errors run from `ScheduleInvalid` (6045) to `NotObservationPeriod` (6049). No earlier instruction or error number changed. `Bond` and `Period` each grew at the end.
+The four settlement instructions were added after the first nine. Their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029). `set_schedule` came after them, and its five errors run from `ScheduleInvalid` (6045) to `NotObservationPeriod` (6049). The three audit instructions came after that, with thirteen errors from `AuditPolicyInvalid` (6050) to `AuditNotIndependent` (6062). No earlier error number changed. `Bond` and `Period` each grew at the end, and `crank_period` takes one more account, `audit`.
 
 - **Payment token.** An SPL Token mint, or a Token-2022 mint with no extensions, other than the bond mint. `init_settlement` checks that the mint account is 82 bytes and fails with `PaymentMintHasExtensions` otherwise. That keeps out a transfer fee, which would leave a receiver short of the recorded amount, and a transfer hook or permanent delegate, which could move the vault's cash. The demo creates its own mint with 0 decimals as a stand-in for a KRW stablecoin. It is not a stablecoin.
 - **Coupon.** The stated rate is annual, and one period pays an equal share of it: `per_unit = face_value * coupon_rate_bps / (10_000 * coupons_per_year)`, rounded down (`coupon_per_unit` in `programs/slb_bond/src/settlement.rs`). `coupons_per_year` is `1` on a bond with no schedule, so such a bond pays the full stated rate per period. There is no day-count fraction. Period N pays `Period.coupon_rate_bps`, the bond's rate before that period's crank. A period that misses pays its own coupon at the old rate, and the next period pays the stepped one. `pay_coupon` refuses an open period with `PeriodNotCranked`, a period other than `coupons_paid` with `CouponOutOfOrder`, and a second payment for the same period at `init`.
@@ -330,7 +425,7 @@ The met/missed flag is **not** an argument. The crank computes it.
 
 ### crank_period
 
-Accounts: bond (once; it is the rate authority), period, kpi report, mint, token program, payer. Time comes from `Clock::get()` inside the handler. There is no clock account. `Clock` implements `Sysvar`, so `Sysvar<'info, Clock>` would also compile, and an unchecked account passed off as the clock would not. `Clock::get()` removes that account.
+Accounts: bond (once; it is the rate authority), period, kpi report, audit, mint, token program, payer. `audit` is the audit PDA for the period, pinned by seeds like `kpi_report`. It may be empty, which means no audit. A non-empty account there that does not deserialize as `Audit` fails with `AuditAccountInvalid` (6061). Time comes from `Clock::get()` inside the handler. There is no clock account. `Clock` implements `Sysvar`, so `Sysvar<'info, Clock>` would also compile, and an unchecked account passed off as the clock would not. `Clock::get()` removes that account.
 
 A miss is final, so the handler writes `outcome`, `stepped_up`, or the mint rate only after every check below holds. Anchor account constraints reject the instruction before the handler runs. A failed CPI rolls the instruction back; the case these checks exist for is a **successful** crank against the wrong accounts.
 
@@ -357,10 +452,11 @@ Rules, after those checks:
 - `Clock::get()?.unix_timestamp > period.report_deadline`. At the deadline second, submit still counts as on-time and crank fails. One second later, crank runs.
 - `period.outcome == Open`. A second crank returns `PeriodAlreadyClosed`.
 - If `bond.observes(period.index)` is false: outcome `NotObserved`, attained `0`, commitment zeros. The slots are not compared with the target, and the rate does not move. The rules below are for an observed period.
+- If the on-time slot is present and the bond has an audit policy: the audit decides whether the period can close and how. See [Audit on chain](#audit-on-chain). The two rules below then give the outcome only on a match or an overturned mismatch.
 - If the on-time slot is present and `on_time_attained_scaled <= period.target_scaled`: outcome `Met`.
 - If the on-time slot is present and attained is greater than target: outcome `MissedAboveTarget`.
 - If the canonical kpi account is empty: outcome `MissedAbsent`. The late slot is ignored. A non-empty account at that address that does not deserialize as `KpiReport` is an error, not an absent report.
-- On either miss, if `bond.stepped_up` is false: CPI `UpdateRate` to `base_rate_bps + step_up_bps` (525 in the demo) on `bond.mint`, then set `current_rate_bps` and `stepped_up`.
+- On any miss (MissedAbsent, MissedAboveTarget, MissedUnaudited, MissedAuditMismatch), if `bond.stepped_up` is false: CPI `UpdateRate` to `base_rate_bps + step_up_bps` (525 in the demo) on `bond.mint`, then set `current_rate_bps` and `stepped_up`.
 - On a miss when already stepped, or on Met: do not call `UpdateRate`.
 - Copy attained and commitment onto the period (zeros when absent). Set `coupon_rate_bps` to the bond's rate read before any step, `rate_after_bps` to the rate after it, and `cranked_at`. The signature stays on `KpiReport`.
 
@@ -400,7 +496,7 @@ sequenceDiagram
   P->>P: write Period.outcome, coupon_rate_bps, rate_after_bps
 ```
 
-The diagram is an observed period. On a bond with a schedule every other period skips the comparison and the `alt`, and writes NotObserved.
+The diagram is an observed period. On a bond with a schedule every other period skips the comparison and the `alt`, and writes NotObserved. The diagram leaves out the audit: on a bond with an audit policy, `submit_audit` (and `resolve_audit` on a mismatch) comes between the report and a crank that succeeds.
 
 Anchor CPI, from the 1.2.2 helper. Seeds are the bond seeds. The helper's signer list for the token instruction is empty, which marks the bond account itself as the signer; `CpiContext::new_with_signer` supplies the PDA seeds:
 
@@ -731,11 +827,13 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 `fixtures/dcs/container-miss-period-1.json` is the voyage miss document with `period_index` 1. The verifier tests still submit it, on a bond with no schedule. After a met crank on period 0 leaves the coupon at 500, an on-time submit of a `6228000` report and a crank on period 1 step the coupon to 525.
 
-`npm run demo` runs the scheduled bond instead. It calls `set_schedule(0, 20, 4, 11)`, sends `fixtures/bunkering/share-met.json` to period 0 and checks the `NotObservationPeriod` refusal, cranks and pays periods 0 to 10 at 500 bp (outcome NotObserved), opens period 11 with a live window, submits `fixtures/bunkering/share-miss-period-11.json`, audits it from the channel, and cranks it to MissedAboveTarget and 525 bp. It pays period 11 at 500 bp and periods 12 to 19 at 525 bp, checks that opening period 20 fails with `ScheduleComplete`, and redeems the principal. Both files state `clean_fuels`. The set is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the submitted file's commitment is `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`. The step list and the output are in [DEMO.md](DEMO.md).
+`npm run demo` runs the scheduled bond instead. It calls `set_schedule(0, 20, 4, 11)`, sends `fixtures/bunkering/share-met.json` to period 0 and checks the `NotObservationPeriod` refusal, cranks and pays periods 0 to 10 at 500 bp (outcome NotObserved), opens period 11 with a live window, submits `fixtures/bunkering/share-miss-period-11.json`, audits it from the channel, and cranks it to MissedAboveTarget and 525 bp. Before that crank it shows the audit gate: right after `set_schedule` it sent `set_audit_policy` with two keys made for the run and 3,600-second windows, so the first crank of period 11 is refused with `AuditPending`, the auditor key signs `submit_audit` with a match, and the second crank closes the period. It pays period 11 at 500 bp and periods 12 to 19 at 525 bp, checks that opening period 20 fails with `ScheduleComplete`, and redeems the principal. Both files state `clean_fuels`. The set is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the submitted file's commitment is `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`. The step list and the output are in [DEMO.md](DEMO.md).
 
 `services/keeper crank --bond <pubkey> --period <index> [--bond-id <u64>] [--url <rpc>] [--payer <file>] [--idl <file>]` sends `crank_period`. It reads the deadline from the period account and exits non-zero, naming program error `DeadlineNotReached` (6022), when the clock is not past it. A second crank fails with `PeriodAlreadyClosed` (6023).
 
 ## Privacy
+
+On a bond with an audit policy, an observer also learns the auditor's verdict, the figure the auditor recomputed, and the resolver's ruling, each with the key that signed it.
 
 What an observer of the chain learns: the bond exists, the supply-series ID in `vessel_imo`, the period timestamps, the target, the attained integer, the rating letter, who verified it, and whether the crank stepped the rate. That is the disclosure an SLB investor needs.
 
@@ -839,7 +937,8 @@ Arcium's encrypted SPL work is too early to build on, and Elusiv has shut down. 
 ```
 programs/slb_bond/
   src/lib.rs
-  src/state.rs          Bond, Period, KpiReport, VerifierRecord, KycRecord, Settlement, CouponPayment
+  src/state.rs          Bond, Period, KpiReport, VerifierRecord, KycRecord, Settlement, CouponPayment, Audit
+  src/period.rs         deadline test, outcome of a report, outcome under an audit policy
   src/settlement.rs     coupon and principal amounts, integer math
   src/message.rs        161-byte encoder, shared by submit
   src/instructions/     one file per instruction

@@ -9,6 +9,14 @@
 //! other period closes as `OUTCOME_NOT_OBSERVED`: its report slot is not
 //! read and the rate does not move.
 //!
+//! On a bond with an audit policy, an observed period that holds an on-time
+//! report closes only on an audit of that report. A match lets the figure
+//! decide. A mismatch is a miss once the resolver upholds it or stays
+//! silent past its window, and the figure decides if the resolver overturns
+//! it. While the audit or the ruling is still due, this instruction fails
+//! and the period stays open, so the rate does not move on a provisional
+//! result.
+//!
 //! The step takes effect from the next period's coupon. This period's
 //! coupon is paid at the rate the bond had before the crank, which the
 //! period keeps as `coupon_rate_bps`.
@@ -20,8 +28,10 @@ use anchor_spl::token_2022_extensions::{
 };
 
 use crate::error::SlbBondError;
-use crate::period::{classify_on_time_report, clock_after_deadline};
-use crate::state::{Bond, KpiReport, Period, OUTCOME_MET, OUTCOME_NOT_OBSERVED, OUTCOME_OPEN};
+use crate::period::{audited_outcome, classify_on_time_report, clock_after_deadline, AuditState};
+use crate::state::{
+    Audit, Bond, KpiReport, Period, OUTCOME_MET, OUTCOME_NOT_OBSERVED, OUTCOME_OPEN,
+};
 
 pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> Result<()> {
     // Time comes from the sysvar. There is no clock account on this instruction.
@@ -40,11 +50,31 @@ pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> R
     let report = load_kpi_report(&ctx.accounts.kpi_report)?;
     let (outcome, attained, commitment) = match report.as_ref() {
         _ if !observed => (OUTCOME_NOT_OBSERVED, 0, [0u8; 32]),
-        Some(report) if report.on_time_present => (
-            classify_on_time_report(true, report.on_time_attained_scaled, target),
-            report.on_time_attained_scaled,
-            report.on_time_commitment,
-        ),
+        Some(report) if report.on_time_present => {
+            let figure = classify_on_time_report(true, report.on_time_attained_scaled, target);
+            let outcome = if ctx.accounts.bond.audit_set {
+                let audit = load_audit(&ctx.accounts.audit)?.map(|audit| AuditState {
+                    verdict: audit.verdict,
+                    resolution: audit.resolution,
+                    fresh: audit.report_revision == report.on_time_revision,
+                });
+                audited_outcome(
+                    figure,
+                    audit,
+                    now,
+                    ctx.accounts.period.report_deadline,
+                    ctx.accounts.bond.audit_window_secs,
+                    ctx.accounts.bond.resolve_window_secs,
+                )?
+            } else {
+                figure
+            };
+            (
+                outcome,
+                report.on_time_attained_scaled,
+                report.on_time_commitment,
+            )
+        }
         _ => (classify_on_time_report(false, 0, target), 0, [0u8; 32]),
     };
 
@@ -111,6 +141,18 @@ fn load_kpi_report(account: &UncheckedAccount) -> Result<Option<KpiReport>> {
         .map_err(|_| error!(SlbBondError::KpiReportInvalid))
 }
 
+/// Empty data at the audit PDA means no audit. Anything else must be an `Audit`.
+fn load_audit(account: &UncheckedAccount) -> Result<Option<Audit>> {
+    let data = account.try_borrow_data()?;
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let mut slice: &[u8] = &data;
+    Audit::try_deserialize(&mut slice)
+        .map(Some)
+        .map_err(|_| error!(SlbBondError::AuditAccountInvalid))
+}
+
 #[derive(Accounts)]
 #[instruction(bond_id: u64, period_index: u64)]
 pub struct CrankPeriod<'info> {
@@ -149,4 +191,11 @@ pub struct CrankPeriod<'info> {
     pub mint: UncheckedAccount<'info>,
 
     pub token_program: Program<'info, Token2022>,
+
+    /// CHECK: The seeds and canonical bump pin this to the audit PDA, including when its data is empty. Empty data means no audit. The handler deserializes a non-empty account as Audit, and reads it only on a bond with an audit policy.
+    #[account(
+        seeds = [b"audit", bond.key().as_ref(), &period_index.to_le_bytes()],
+        bump,
+    )]
+    pub audit: UncheckedAccount<'info>,
 }

@@ -23,7 +23,7 @@ Four seats, one bond. The issuer is BPA.
 1. **Investor.** A KYC'd wallet holds bond units. New token accounts start frozen, so an unknown wallet cannot receive the bond. The wallet's displayed coupon follows the mint's interest rate.
 2. **BPA admin.** Busan Port Authority allowlists wallets, mints units, registers the external verifier, and opens the next period. **Succession is a multisig**: the pitch presents that admin as BPA's designated signers acting together, so a later change of signers is a multisig membership change. The frozen program stores one admin pubkey and has no multisig account. This build does not add one.
 3. **External verifier.** A demo ed25519 key signs the attained non-clean-fuel share, the rating, and a salted commitment to the off-chain file. The raw file never lands on-chain. The key is not a BPA key.
-4. **Anyone, including a regulator.** After the deadline they crank the period. They can recompute the commitment from the disclosed file and salt, and they can read the verifier registry, the report, and the crank outcome.
+4. **Anyone, including a regulator.** After the deadline they crank the period. Since #128 a bond can name an auditor and a resolver, and the demo bond does: the period that tests the KPI then closes only once the auditor's verdict on the report is on chain. They can recompute the commitment from the disclosed file and salt, and they can read the verifier registry, the report, and the crank outcome.
 
 The coupon step is 25 bp. An on-time share at or under the target leaves **500 bp**. A share above the target, or a missing on-time report, moves the coupon to **525 bp** and leaves it there.
 
@@ -40,7 +40,7 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 | Arctic route | The link is indirect: the bond pays for clean-fuel supply at the port the route's ships leave from, and steps the coupon when the port's mix does not move. It does not fund sailings or measure a route's emissions. The program and the supply file name no route. Recorded 7 Dec 2026 (#110). |
 | LNG | Whether LNG counts as clean was decided 2026-12-04 (#86): LNG is excluded from the default `clean_fuels` set: ammonia, biofuel, hydrogen, methanol. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, that default applies. The share formula does not special-case LNG. |
 | Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo bond now carries a schedule (`set_schedule`): 20 quarterly periods, with the KPI tested once, in period 11 (quarter 12, the end of year three). `npm run demo` gives that one period a live window, by default 2.5 minutes with a deadline one minute after period end, and opens the other 19 with a window that is already over. |
-| Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. The period that missed still pays its own coupon at 500, and the step is paid from the next period's coupon. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
+| Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. On a bond with an audit policy (#128) it also needs the auditor's verdict on that report: a match lets the figure decide, a mismatch that is upheld or left unruled is a miss, and a report nobody audits in the audit window is a miss. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. The period that missed still pays its own coupon at 500, and the step is paid from the next period's coupon. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
 | Subject | One numeric supply-series ID in `vessel_imo` (demo `1234567`). Capacity fields stay; the share does not divide by deadweight. See [Field mapping](#field-mapping-frozen-names). The bulk-carrier file remains a calculator golden test. It is not the demo KPI. |
 | Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
 | Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
@@ -67,11 +67,12 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 ### In the MVP (real on-chain behavior)
 
 - Token-2022 mint. `DefaultAccountState = Frozen`. `InterestBearingConfig` with the bond PDA as rate authority. The program thaws only wallets that have an allowlist account. Transfer hooks stay out.
-- Accounts: `Bond`, `Period`, `KpiReport`, `VerifierRecord`, `KycRecord`. Added later: `Settlement` and `CouponPayment` for the cash leg (#118, #120).
+- Accounts: `Bond`, `Period`, `KpiReport`, `VerifierRecord`, `KycRecord`. Added later: `Settlement` and `CouponPayment` for the cash leg (#118, #120), and `Audit` for the on-chain audit verdict (#128).
 - `submit_kpi_report` checks an ed25519 precompile instruction in the same transaction and stores the commitment.
 - The program computes met/missed from `attained <= target`. The rating is stored and is disclosure, and the comparison ignores it.
 - `crank_period` is permissionless, runs only after the deadline, and is the only instruction that changes the interest rate.
 - One step, 500 → 525, then the rate stays.
+- Added in #128: an audit policy (`set_audit_policy`, `submit_audit`, `resolve_audit`). Before it, the period closed on the verifier's signed figure alone, and the off-chain hash check changed nothing on chain. The program still cannot see the document. It trusts the auditor's and the resolver's signatures.
 - Added after the cash leg: a coupon schedule (`set_schedule`). The demo bond pays 20 quarterly coupons at a quarter of the annual rate and tests the KPI in one of them. A bond with no schedule tests every period, as the build of 1–4 Dec did.
 - A small web UI that polls the rate and shows 500 or 525. The same page has a read-only bond timeline and an off-chain auditor hash check (`auditCommitment`).
 - Verifier CLI and a one-shot keeper.
@@ -90,7 +91,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 
 ### Roadmap (not in the 12.1–12.15 build)
 
-None of the following is implemented. The 5 Dec freeze was on new accounts and instructions. The cash leg (#118, #120) and the coupon schedule (`set_schedule`) were added after it.
+None of the following is implemented. The 5 Dec freeze was on new accounts and instructions. The cash leg (#118, #120), the coupon schedule (`set_schedule`), and the on-chain audit (#128) were added after it.
 
 - **KPI direction flag.** Today met is `attained <= target`, which is the right test for a lower-is-better share. A flag would let a later KPI be higher-is-better. Not built.
 - **Multiple KPIs.** Today one attained integer per period steps the coupon. A later bond could carry more than one signed figure. Not built.

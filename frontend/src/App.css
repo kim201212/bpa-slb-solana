@@ -513,6 +513,11 @@ code {
   color: var(--color-on-navy-2);
 }
 
+/* A provisional miss keeps the neutral ink: the miss colour is for a closed quarter. */
+.verdict-provisional .icon {
+  color: var(--color-brass);
+}
+
 .rail {
   position: relative;
   height: 40px;

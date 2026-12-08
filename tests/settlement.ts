@@ -44,6 +44,10 @@ const CAPACITY_UNIT_DWT = 0;
 const OUTCOME_MET = 1;
 const OUTCOME_MISSED_ABSENT = 2;
 const OUTCOME_NOT_OBSERVED = 4;
+const OUTCOME_MISSED_UNAUDITED = 5;
+const OUTCOME_MISSED_AUDIT_MISMATCH = 6;
+const AUDIT_MATCH = 1;
+const AUDIT_MISMATCH = 2;
 
 /** Payment-token base units repaid per bond unit. */
 const FACE_VALUE = 1_000_000;
@@ -93,6 +97,8 @@ describe("settlement", () => {
   const kycPda = (bond: PublicKey, investor: PublicKey) =>
     pda([Buffer.from("kyc"), bond.toBuffer(), investor.toBuffer()]);
   const settlementPda = (bond: PublicKey) => pda([Buffer.from("settlement"), bond.toBuffer()]);
+  const auditPda = (bond: PublicKey, index: number) =>
+    pda([Buffer.from("audit"), bond.toBuffer(), le(index)]);
   const couponPda = (bond: PublicKey, index: number) =>
     pda([Buffer.from("coupon"), bond.toBuffer(), le(index)]);
   const bondToken = (mint: PublicKey, owner: PublicKey) =>
@@ -469,6 +475,245 @@ describe("settlement", () => {
         .rpc(),
       "ScheduleTooLate",
     );
+  });
+
+  describe("audit policy", () => {
+    interface Audited {
+      opened: Opened;
+      auditor: Keypair;
+      resolver: Keypair;
+    }
+
+    const setPolicy = (
+      opened: Opened,
+      auditor: PublicKey,
+      resolver: PublicKey,
+      auditWindow: number,
+      resolveWindow: number,
+      signer?: Keypair,
+    ) =>
+      program.methods
+        .setAuditPolicy(
+          new anchor.BN(opened.bondId),
+          auditor,
+          resolver,
+          new anchor.BN(auditWindow),
+          new anchor.BN(resolveWindow),
+        )
+        .accounts({
+          admin: signer?.publicKey ?? admin.publicKey,
+          bond: opened.bond,
+          firstPeriod: periodPda(opened.bond, 0),
+        })
+        .signers(signer === undefined ? [] : [signer])
+        .rpc();
+
+    const submitAudit = (opened: Opened, auditor: Keypair, verdict: number, recomputed = MET_ATTAINED_SCALED) =>
+      program.methods
+        .submitAudit(new anchor.BN(opened.bondId), new anchor.BN(0), verdict, new anchor.BN(recomputed))
+        .accounts({
+          payer: admin.publicKey,
+          auditor: auditor.publicKey,
+          bond: opened.bond,
+          period: periodPda(opened.bond, 0),
+          kpiReport: kpiPda(opened.bond, 0),
+          audit: auditPda(opened.bond, 0),
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([auditor])
+        .rpc();
+
+    const resolveAudit = (opened: Opened, resolver: Keypair, uphold: boolean) =>
+      program.methods
+        .resolveAudit(new anchor.BN(opened.bondId), new anchor.BN(0), uphold)
+        .accounts({
+          resolver: resolver.publicKey,
+          bond: opened.bond,
+          period: periodPda(opened.bond, 0),
+          kpiReport: kpiPda(opened.bond, 0),
+          audit: auditPda(opened.bond, 0),
+        })
+        .signers([resolver])
+        .rpc();
+
+    /** A bond with a met on-time report and an audit policy. The windows are in seconds. */
+    async function reported(bondId: number, auditWindow: number, resolveWindow: number): Promise<Audited> {
+      const verifier = Keypair.generate();
+      const opened = await openBond(bondId, verifier.publicKey, "soon");
+      await submitMet(opened, verifier);
+      const auditor = Keypair.generate();
+      const resolver = Keypair.generate();
+      await setPolicy(opened, auditor.publicKey, resolver.publicKey, auditWindow, resolveWindow);
+      return { opened, auditor, resolver };
+    }
+
+    const closed = async (opened: Opened) => ({
+      period: await program.account.period.fetch(periodPda(opened.bond, 0)),
+      bond: await program.account.bond.fetch(opened.bond),
+    });
+
+    it("takes one policy, from the admin, with two outside keys", async () => {
+      const opened = await openBond(207, Keypair.generate().publicKey, "future");
+      const auditor = Keypair.generate().publicKey;
+      const resolver = Keypair.generate().publicKey;
+      // The issuer gains from an overturned mismatch, so it holds neither role.
+      await expectCode(setPolicy(opened, admin.publicKey, resolver, 60, 60), "AuditPolicyInvalid");
+      await expectCode(setPolicy(opened, auditor, admin.publicKey, 60, 60), "AuditPolicyInvalid");
+      await expectCode(setPolicy(opened, auditor, auditor, 60, 60), "AuditPolicyInvalid");
+      await expectCode(setPolicy(opened, auditor, resolver, 0, 60), "AuditPolicyInvalid");
+      await expectCode(setPolicy(opened, auditor, resolver, 60, 0), "AuditPolicyInvalid");
+      const stranger = await fundedInvestor();
+      await expectCode(setPolicy(opened, auditor, resolver, 60, 60, stranger), "Unauthorized");
+
+      await setPolicy(opened, auditor, resolver, 60, 90);
+      const bond = await program.account.bond.fetch(opened.bond);
+      assert.isTrue(bond.auditSet);
+      assert.ok(bond.auditor.equals(auditor));
+      assert.ok(bond.resolver.equals(resolver));
+      assert.equal(bond.auditWindowSecs.toNumber(), 60);
+      assert.equal(bond.resolveWindowSecs.toNumber(), 90);
+      await expectCode(setPolicy(opened, auditor, resolver, 60, 60), "AuditPolicyAlreadySet");
+
+      // A bond whose period 0 is closed takes no policy.
+      const late = await openBond(208, Keypair.generate().publicKey, "past");
+      await crank(late, 0);
+      await expectCode(setPolicy(late, auditor, resolver, 60, 60), "AuditPolicyTooLate");
+    });
+
+    it("closes on a match, and not before the audit", async () => {
+      const { opened, auditor } = await reported(209, 3_600, 3_600);
+      await waitUntilClockAfter(opened.deadline);
+      // The report is on time and met, but nobody has audited it.
+      await expectCode(crank(opened, 0), "AuditPending");
+      assert.equal((await closed(opened)).period.outcome, 0);
+
+      const stranger = await fundedInvestor();
+      await expectCode(submitAudit(opened, stranger, AUDIT_MATCH), "Unauthorized");
+      await expectCode(submitAudit(opened, auditor, 3), "AuditVerdictInvalid");
+      await submitAudit(opened, auditor, AUDIT_MATCH);
+      const audit = await program.account.audit.fetch(auditPda(opened.bond, 0));
+      assert.equal(audit.verdict, AUDIT_MATCH);
+      assert.equal(audit.resolution, 0);
+      assert.ok(audit.auditor.equals(auditor.publicKey));
+      assert.deepEqual(Array.from(audit.commitment), Array.from(MET_COMMITMENT));
+      assert.equal(audit.reportedAttainedScaled.toNumber(), MET_ATTAINED_SCALED);
+
+      await crank(opened, 0);
+      const after = await closed(opened);
+      assert.equal(after.period.outcome, OUTCOME_MET);
+      assert.equal(after.bond.currentRateBps, BASE_RATE_BPS);
+      assert.isFalse(after.bond.steppedUp);
+      // A closed period takes no further verdict.
+      await expectCode(submitAudit(opened, auditor, AUDIT_MISMATCH), "PeriodAlreadyClosed");
+    });
+
+    it("holds a mismatch as a provisional miss until the resolver upholds it", async () => {
+      const { opened, auditor, resolver } = await reported(210, 3_600, 3_600);
+      // The verifier signed a met figure. The auditor's document gives another one.
+      await submitAudit(opened, auditor, AUDIT_MISMATCH, 6_228_000);
+      await expectCode(resolveAudit(opened, resolver, true), "DeadlineNotReached");
+      await waitUntilClockAfter(opened.deadline);
+
+      // The rate does not move on a provisional result: the period stays open.
+      await expectCode(crank(opened, 0), "AuditDisputed");
+      const open = await closed(opened);
+      assert.equal(open.period.outcome, 0);
+      assert.equal(open.bond.currentRateBps, BASE_RATE_BPS);
+      // And the next period cannot open on it.
+      await expectCode(openNextPeriod(opened, 1, "past"), "PreviousPeriodNotCranked");
+
+      await expectCode(resolveAudit(opened, auditor, true), "Unauthorized");
+      await resolveAudit(opened, resolver, true);
+      const audit = await program.account.audit.fetch(auditPda(opened.bond, 0));
+      assert.equal(audit.resolution, 1);
+      assert.equal(audit.recomputedAttainedScaled.toNumber(), 6_228_000);
+      await expectCode(resolveAudit(opened, resolver, false), "AuditAlreadyResolved");
+
+      await crank(opened, 0);
+      const after = await closed(opened);
+      assert.equal(after.period.outcome, OUTCOME_MISSED_AUDIT_MISMATCH);
+      assert.equal(after.period.couponRateBps, BASE_RATE_BPS);
+      assert.equal(after.period.rateAfterBps, STEPPED_RATE_BPS);
+      assert.equal(after.period.onTimeAttainedScaled.toNumber(), MET_ATTAINED_SCALED);
+      assert.isTrue(after.bond.steppedUp);
+      assert.equal(after.bond.currentRateBps, STEPPED_RATE_BPS);
+    });
+
+    it("lets the reported figure decide when the resolver overturns the mismatch", async () => {
+      const { opened, auditor, resolver } = await reported(211, 3_600, 3_600);
+      await waitUntilClockAfter(opened.deadline);
+      await submitAudit(opened, auditor, AUDIT_MISMATCH);
+      // A match cannot be resolved; only a mismatch is in dispute.
+      await resolveAudit(opened, resolver, false);
+      // The ruling is final for the auditor too.
+      await expectCode(submitAudit(opened, auditor, AUDIT_MISMATCH), "AuditAlreadyResolved");
+      await crank(opened, 0);
+      const after = await closed(opened);
+      assert.equal(after.period.outcome, OUTCOME_MET);
+      assert.isFalse(after.bond.steppedUp);
+    });
+
+    it("refuses to resolve a match", async () => {
+      const { opened, auditor, resolver } = await reported(212, 3_600, 3_600);
+      await submitAudit(opened, auditor, AUDIT_MATCH);
+      await waitUntilClockAfter(opened.deadline);
+      await expectCode(resolveAudit(opened, resolver, true), "AuditNotDisputed");
+    });
+
+    it("misses a report nobody audited, once the audit window is over", async () => {
+      const { opened } = await reported(213, 2, 3_600);
+      await waitUntilClockAfter(opened.deadline);
+      await expectCode(crank(opened, 0), "AuditPending");
+      await waitUntilClockAfter(opened.deadline + 2);
+      await crank(opened, 0);
+      const after = await closed(opened);
+      assert.equal(after.period.outcome, OUTCOME_MISSED_UNAUDITED);
+      assert.equal(after.bond.currentRateBps, STEPPED_RATE_BPS);
+    });
+
+    it("lets a mismatch stand when the resolver stays silent past its window", async () => {
+      const { opened, auditor } = await reported(214, 2, 2);
+      await submitAudit(opened, auditor, AUDIT_MISMATCH);
+      await waitUntilClockAfter(opened.deadline);
+      await expectCode(crank(opened, 0), "AuditDisputed");
+      await waitUntilClockAfter(opened.deadline + 4);
+      await crank(opened, 0);
+      const after = await closed(opened);
+      assert.equal(after.period.outcome, OUTCOME_MISSED_AUDIT_MISMATCH);
+      assert.isTrue(after.bond.steppedUp);
+    });
+
+    it("refuses the report's own verifier as auditor or as resolver", async () => {
+      // The verifier that signed the report is named auditor: it cannot audit its own report.
+      const verifier = Keypair.generate();
+      const selfAudited = await openBond(216, verifier.publicKey, "future");
+      await submitMet(selfAudited, verifier);
+      await setPolicy(selfAudited, verifier.publicKey, Keypair.generate().publicKey, 3_600, 3_600);
+      await provider.sendAndConfirm(
+        new Transaction().add(
+          SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: verifier.publicKey, lamports: 10_000_000 }),
+        ),
+      );
+      await expectCode(submitAudit(selfAudited, verifier, AUDIT_MATCH), "AuditNotIndependent");
+
+      // Nor can it rule on the audit of its own report.
+      const judge = Keypair.generate();
+      const selfRuled = await openBond(217, judge.publicKey, "soon");
+      await submitMet(selfRuled, judge);
+      const auditor = Keypair.generate();
+      await setPolicy(selfRuled, auditor.publicKey, judge.publicKey, 3_600, 3_600);
+      await submitAudit(selfRuled, auditor, AUDIT_MISMATCH);
+      await waitUntilClockAfter(selfRuled.deadline);
+      await expectCode(resolveAudit(selfRuled, judge, false), "AuditNotIndependent");
+    });
+
+    it("needs no audit when there is no on-time report", async () => {
+      const opened = await openBond(215, Keypair.generate().publicKey, "soon");
+      await setPolicy(opened, Keypair.generate().publicKey, Keypair.generate().publicKey, 3_600, 3_600);
+      await waitUntilClockAfter(opened.deadline);
+      await crank(opened, 0);
+      assert.equal((await closed(opened)).period.outcome, OUTCOME_MISSED_ABSENT);
+    });
   });
 
   async function openBond(bondId: number, verifier: PublicKey, when: When): Promise<Opened> {

@@ -47,7 +47,10 @@ use instructions::mint_to_investor::MintToInvestor;
 use instructions::open_next_period::OpenNextPeriod;
 use instructions::pay_coupon::PayCoupon;
 use instructions::redeem_principal::RedeemPrincipal;
+use instructions::resolve_audit::ResolveAudit;
+use instructions::set_audit_policy::SetAuditPolicy;
 use instructions::set_schedule::SetSchedule;
+use instructions::submit_audit::SubmitAudit;
 use instructions::submit_kpi_report::SubmitKpiReport;
 
 // `#[program]` re-exports these from the crate root. `#[derive(Accounts)]`
@@ -101,9 +104,21 @@ pub use instructions::redeem_principal::__client_accounts_redeem_principal;
 #[doc(hidden)]
 pub use instructions::redeem_principal::__cpi_client_accounts_redeem_principal;
 #[doc(hidden)]
+pub use instructions::resolve_audit::__client_accounts_resolve_audit;
+#[doc(hidden)]
+pub use instructions::resolve_audit::__cpi_client_accounts_resolve_audit;
+#[doc(hidden)]
+pub use instructions::set_audit_policy::__client_accounts_set_audit_policy;
+#[doc(hidden)]
+pub use instructions::set_audit_policy::__cpi_client_accounts_set_audit_policy;
+#[doc(hidden)]
 pub use instructions::set_schedule::__client_accounts_set_schedule;
 #[doc(hidden)]
 pub use instructions::set_schedule::__cpi_client_accounts_set_schedule;
+#[doc(hidden)]
+pub use instructions::submit_audit::__client_accounts_submit_audit;
+#[doc(hidden)]
+pub use instructions::submit_audit::__cpi_client_accounts_submit_audit;
 #[doc(hidden)]
 pub use instructions::submit_kpi_report::__client_accounts_submit_kpi_report;
 #[doc(hidden)]
@@ -257,6 +272,59 @@ pub mod slb_bond {
             coupons_per_year,
             observation_period,
         )
+    }
+
+    /// Name the auditor and the resolver, and the two windows. Admin only,
+    /// once, while period 0 is the only period and open. From then on an
+    /// observed period with an on-time report closes only on an audit of it.
+    pub fn set_audit_policy(
+        ctx: Context<SetAuditPolicy>,
+        bond_id: u64,
+        auditor: Pubkey,
+        resolver: Pubkey,
+        audit_window_secs: i64,
+        resolve_window_secs: i64,
+    ) -> Result<()> {
+        instructions::set_audit_policy::handler(
+            ctx,
+            bond_id,
+            auditor,
+            resolver,
+            audit_window_secs,
+            resolve_window_secs,
+        )
+    }
+
+    /// The auditor's verdict on a period's on-time report: `1` match, `2`
+    /// mismatch. The auditor may sign again until the resolver rules.
+    ///
+    /// Seeds: audit `["audit", bond, period_index_le]`.
+    pub fn submit_audit(
+        ctx: Context<SubmitAudit>,
+        bond_id: u64,
+        period_index: u64,
+        verdict: u8,
+        recomputed_attained_scaled: u64,
+    ) -> Result<()> {
+        instructions::submit_audit::handler(
+            ctx,
+            bond_id,
+            period_index,
+            verdict,
+            recomputed_attained_scaled,
+        )
+    }
+
+    /// The resolver's ruling on a mismatch verdict, after the report
+    /// deadline: uphold it (the period is a miss) or overturn it (the
+    /// reported figure decides). Once.
+    pub fn resolve_audit(
+        ctx: Context<ResolveAudit>,
+        bond_id: u64,
+        period_index: u64,
+        uphold: bool,
+    ) -> Result<()> {
+        instructions::resolve_audit::handler(ctx, bond_id, period_index, uphold)
     }
 
     /// Attach the payment token, the face value of one unit, and the

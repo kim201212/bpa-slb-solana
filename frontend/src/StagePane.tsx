@@ -168,7 +168,8 @@ function RateStair({
   );
 }
 
-type Verdict = { tone: "met" | "miss" | "none"; word: string; note: string };
+/** `provisional`: an audit mismatch with no ruling. A miss that is not final, so it is not drawn as one. */
+type Verdict = { tone: "met" | "miss" | "provisional" | "none"; word: string; note: string };
 
 /** What the chain holds for the KPI quarter, read against the target. */
 function verdictOf(observation: ObservationView, pastDeadline: boolean): Verdict {
@@ -180,6 +181,7 @@ function verdictOf(observation: ObservationView, pastDeadline: boolean): Verdict
     if (observation.outcome === OUTCOME_MET) {
       return { tone: "met", word: "달성", note: `${quarter} 확정` };
     }
+    // Above target, no audit in the audit window, or an upheld audit mismatch: each is a miss.
     return {
       tone: "miss",
       word: observation.outcome === OUTCOME_MISSED_ABSENT ? "미제출" : "미달",
@@ -190,6 +192,18 @@ function verdictOf(observation: ObservationView, pastDeadline: boolean): Verdict
     return pastDeadline
       ? { tone: "miss", word: "미제출", note: "확정 전" }
       : { tone: "none", word: "보고 대기", note: "기한 전" };
+  }
+  if (observation.crankBlock === "audit-disputed") {
+    // The coupon has not moved. The resolver's ruling makes it a miss or sets it aside.
+    return { tone: "provisional", word: "잠정 미달", note: "확정 대기" };
+  }
+  if (observation.crankBlock === "audit-pending" && pastDeadline) {
+    return { tone: "none", word: "감사 대기", note: "확정 전" };
+  }
+  const { standing } = observation;
+  if (observation.auditRequired && pastDeadline && standing !== "match" && standing !== "overturned") {
+    // An upheld mismatch, or a report no audit covered in the audit window.
+    return { tone: "miss", word: "미달", note: "확정 전" };
   }
   return observation.onTime.attainedScaled <= observation.targetScaled
     ? { tone: "met", word: "달성", note: "확정 전" }
@@ -264,7 +278,9 @@ function ShareRead({
           <b>{formatKpi(targetScaled)}</b>
         </p>
         <p className={`verdict verdict-${verdict.tone}`} role="status">
-          {verdict.tone === "none" ? null : <Icon name={verdict.tone === "met" ? "check" : "cross"} />}
+          {verdict.tone === "none" ? null : (
+            <Icon name={verdict.tone === "met" ? "check" : verdict.tone === "miss" ? "cross" : "mark"} />
+          )}
           <b>{verdict.word}</b>
           <span>{verdict.note}</span>
         </p>

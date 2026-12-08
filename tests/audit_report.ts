@@ -95,9 +95,23 @@ describe("auditor: hash and number", () => {
     // The buttons live on the step panels.
     const steps = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
     assert.include(steps, 'onSubmit("misreport")');
-    for (const label of ["달성 제출", "미달 제출", "잘못된 보고 제출", "KPI 확정", "이자 지급", "만기 상환"]) {
+    for (const label of [
+      "달성 제출",
+      "미달 제출",
+      "잘못된 보고 제출",
+      "감사 인정 · 미달 확정",
+      "감사 기각 · 보고 수치로 판정",
+      "KPI 확정",
+      "이자 지급",
+      "만기 상환",
+    ]) {
       assert.include(steps, label);
     }
+    // The audit verdict is sent from the panel that made the comparison.
+    const panel = fs.readFileSync(path.join(ROOT, "frontend/src/AuditorPanel.tsx"), "utf8");
+    assert.include(panel, '감사 결과 제출 · {sendVerdict === "match" ? "일치" : "불일치"}');
+    assert.include(app, "submitAudit(demoConnection(), verdict, recomputedScaled)");
+    assert.include(app, "resolveAudit(demoConnection(), uphold)");
   });
 
   it("wires both comparisons into the panel", () => {

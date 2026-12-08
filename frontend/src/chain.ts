@@ -109,7 +109,28 @@ const BPS_DENOMINATOR = 10_000;
 const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
 const OUTCOME_OPEN = 0;
 
-const OUTCOME_LABELS = ["Open", "Met", "MissedAbsent", "MissedAboveTarget", "NotObserved"] as const;
+const OUTCOME_LABELS = [
+  "Open",
+  "Met",
+  "MissedAbsent",
+  "MissedAboveTarget",
+  "NotObserved",
+  "MissedUnaudited",
+  "MissedAuditMismatch",
+] as const;
+/** `Period.outcome` of a report no audit covered in the audit window. */
+export const OUTCOME_MISSED_UNAUDITED = 5;
+/** `Period.outcome` of a report whose mismatch verdict stood. */
+export const OUTCOME_MISSED_AUDIT_MISMATCH = 6;
+const AUDIT_VERDICT_MATCH = 1;
+const AUDIT_VERDICT_MISMATCH = 2;
+const AUDIT_UPHELD = 1;
+const AUDIT_OVERTURNED = 2;
+/**
+ * Both audit windows on the demo bond, in seconds. Long, so the page never
+ * waits on them: the audit and the ruling move the flow, not a clock.
+ */
+export const DEMO_AUDIT_WINDOW_SECONDS = 3_600;
 const RATING_LETTERS = ["", "A", "B", "C", "D", "E"] as const;
 
 /** One transaction a demo action sent: an L1 instruction or the private-channel memo. */
@@ -207,6 +228,42 @@ export interface DemoView {
   settlement: SettlementView | null;
   /** `null` on a bond with no schedule: every period then tests the KPI. */
   schedule: ScheduleView | null;
+  /** `null` on a bond with no audit policy: a period then closes on the reported figure alone. */
+  auditPolicy: AuditPolicyView | null;
+  /** The audit of the observation period's report. `null` while there is none. */
+  audit: AuditView | null;
+  /**
+   * Why `crank_period` would be refused although the deadline has passed:
+   * the report has no audit yet, or its mismatch verdict has no ruling yet.
+   */
+  crankBlock: "audit-pending" | "audit-disputed" | null;
+}
+
+/** The audit policy `set_audit_policy` stored on the bond. */
+export interface AuditPolicyView {
+  /** Signs `submit_audit`. The accounting firm's or the bond pricing agency's role. */
+  auditor: string;
+  /** Signs `resolve_audit`. The bond trustee's role. Never the issuer. */
+  resolver: string;
+  auditWindowSecs: number;
+  resolveWindowSecs: number;
+}
+
+/** One period's `Audit` account. */
+export interface AuditView {
+  periodIndex: number;
+  verdict: "match" | "mismatch";
+  /** The resolver's ruling on a mismatch. `none` on a match, and on a mismatch not ruled on yet. */
+  resolution: "none" | "upheld" | "overturned";
+  /** The verdict is of the report revision the period holds now. A stale one counts as no audit. */
+  fresh: boolean;
+  /** The figure of the report the auditor read. */
+  reportedScaled: number;
+  /** The figure the auditor computed from the disclosed document. */
+  recomputedScaled: number;
+  auditor: string;
+  submittedAt: number;
+  resolvedAt: number;
 }
 
 /** The coupon schedule `set_schedule` stored on the bond. */
@@ -235,6 +292,23 @@ interface BondAccount {
   totalPeriods: BN;
   couponsPerYear: number;
   observationPeriod: BN;
+  auditSet: boolean;
+  auditor: PublicKey;
+  resolver: PublicKey;
+  auditWindowSecs: BN;
+  resolveWindowSecs: BN;
+}
+
+interface AuditAccount {
+  periodIndex: BN;
+  auditor: PublicKey;
+  verdict: number;
+  reportRevision: number;
+  reportedAttainedScaled: BN;
+  recomputedAttainedScaled: BN;
+  submittedAt: BN;
+  resolution: number;
+  resolvedAt: BN;
 }
 
 interface PeriodAccount {
@@ -271,6 +345,7 @@ interface KpiAccount {
   onTimeCommitment: number[];
   onTimeChannelSignature: number[];
   onTimeSubmittedAt: BN;
+  onTimeRevision: number;
   latePresent: boolean;
   lateVerifier: PublicKey;
   lateAttainedScaled: BN;
@@ -295,6 +370,15 @@ interface SlbMethods {
   ): Builder;
   addKyc(bondId: BN): Builder;
   setSchedule(bondId: BN, totalPeriods: BN, couponsPerYear: number, observationPeriod: BN): Builder;
+  setAuditPolicy(
+    bondId: BN,
+    auditor: PublicKey,
+    resolver: PublicKey,
+    auditWindowSecs: BN,
+    resolveWindowSecs: BN,
+  ): Builder;
+  submitAudit(bondId: BN, periodIndex: BN, verdict: number, recomputedAttainedScaled: BN): Builder;
+  resolveAudit(bondId: BN, periodIndex: BN, uphold: boolean): Builder;
   mintToInvestor(bondId: BN, amount: BN): Builder;
   submitKpiReport(
     vesselImo: BN,
@@ -326,6 +410,7 @@ interface SlbProgram {
     bond: { fetch: (address: PublicKey) => Promise<BondAccount> };
     period: { fetch: (address: PublicKey) => Promise<PeriodAccount> };
     kpiReport: { fetch: (address: PublicKey) => Promise<KpiAccount> };
+    audit: { fetch: (address: PublicKey) => Promise<AuditAccount> };
     settlement: { fetch: (address: PublicKey) => Promise<SettlementAccount> };
     couponPayment: { fetch: (address: PublicKey) => Promise<CouponPaymentAccount> };
   };
@@ -341,6 +426,16 @@ export function demoInvestor(): Keypair {
 
 export function demoOutsider(): Keypair {
   return seedKey("slb-demo-outsider");
+}
+
+/** The demo auditor. It stands for the accounting firm or bond pricing agency that audits the KPI. */
+export function demoAuditor(): Keypair {
+  return seedKey("slb-demo-auditor");
+}
+
+/** The demo resolver. It stands for the bond trustee that settles a disputed audit. */
+export function demoResolver(): Keypair {
+  return seedKey("slb-demo-resolver");
 }
 
 export function demoVerifier(): Keypair {
@@ -423,6 +518,30 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     investor,
     investorUnits: Number(investorWallet.amount),
   });
+  const observed = bondAccount.scheduleSet ? bondAccount.observationPeriod.toNumber() : periodIndex;
+  const auditPolicy: AuditPolicyView | null = bondAccount.auditSet
+    ? {
+        auditor: bondAccount.auditor.toBase58(),
+        resolver: bondAccount.resolver.toBase58(),
+        auditWindowSecs: bondAccount.auditWindowSecs.toNumber(),
+        resolveWindowSecs: bondAccount.resolveWindowSecs.toNumber(),
+      }
+    : null;
+  const observedKpi =
+    observed === periodIndex ? kpi : observed < periodIndex ? await readKpi(connection, program, kpiPda(program.programId, bond, observed)) : null;
+  const audit =
+    auditPolicy === null || observed > periodIndex
+      ? null
+      : await readAudit(connection, program, auditPda(program.programId, bond, observed), observedKpi);
+  const crankBlock = crankBlockOf({
+    onObserved: observed === periodIndex,
+    open: outcome === OUTCOME_OPEN,
+    clock,
+    deadline,
+    reported: kpi?.onTimePresent === true,
+    policy: auditPolicy,
+    audit,
+  });
   return {
     bond: bond.toBase58(),
     mint: bondAccount.mint.toBase58(),
@@ -438,7 +557,7 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     targetLabel: formatKpi(target),
     targetScaled: target,
     clock,
-    crankEnabled: crankAllowed(clock, deadline, outcome),
+    crankEnabled: crankAllowed(clock, deadline, outcome) && crankBlock === null,
     onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
     late: kpi?.latePresent ? slotFrom(kpi, "late") : null,
     investor: investorWallet,
@@ -451,7 +570,37 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
           observationPeriod: bondAccount.observationPeriod.toNumber(),
         }
       : null,
+    auditPolicy,
+    audit,
+    crankBlock,
   };
+}
+
+/**
+ * The program's audit gate, for the page: what stops the crank of an observed
+ * period that holds an on-time report. Same rule as `audited_outcome`.
+ */
+export function crankBlockOf(input: {
+  onObserved: boolean;
+  open: boolean;
+  clock: number;
+  deadline: number;
+  reported: boolean;
+  policy: Pick<AuditPolicyView, "auditWindowSecs" | "resolveWindowSecs"> | null;
+  audit: Pick<AuditView, "verdict" | "resolution" | "fresh"> | null;
+}): "audit-pending" | "audit-disputed" | null {
+  const { policy, audit } = input;
+  if (policy === null || !input.onObserved || !input.open || !input.reported) {
+    return null;
+  }
+  const auditDeadline = input.deadline + policy.auditWindowSecs;
+  if (audit === null || !audit.fresh) {
+    return input.clock > auditDeadline ? null : "audit-pending";
+  }
+  if (audit.verdict === "mismatch" && audit.resolution === "none") {
+    return input.clock > auditDeadline + policy.resolveWindowSecs ? null : "audit-disputed";
+  }
+  return null;
 }
 
 /** The report slots of one period of the demo bond. */
@@ -542,6 +691,22 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
     })
     .rpc();
   sent("set_schedule", scheduled);
+
+  const audited = await program.methods
+    .setAuditPolicy(
+      new BN(activeBondId),
+      demoAuditor().publicKey,
+      demoResolver().publicKey,
+      new BN(DEMO_AUDIT_WINDOW_SECONDS),
+      new BN(DEMO_AUDIT_WINDOW_SECONDS),
+    )
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      firstPeriod: periodPda(program.programId, bond, 0),
+    })
+    .rpc();
+  sent("set_audit_policy", audited);
 
   const investor = demoInvestor().publicKey;
   const kyc = kycPda(program.programId, bond, investor);
@@ -726,8 +891,66 @@ export async function crankPeriod(connection: Connection): Promise<string> {
       kpiReport: kpiPda(program.programId, bond, view.periodIndex),
       mint: new PublicKey(view.mint),
       tokenProgram: TOKEN_2022_PROGRAM_ID,
+      audit: auditPda(program.programId, bond, view.periodIndex),
     })
     .rpc();
+}
+
+/**
+ * The auditor's verdict on the on-time report of the period on screen. The
+ * demo auditor signs it; the demo admin pays the fee and the account's rent.
+ */
+export async function submitAudit(
+  connection: Connection,
+  verdict: "match" | "mismatch",
+  recomputedScaled: number,
+): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const auditor = demoAuditor();
+  const view = await requireDemo(connection);
+  const bond = new PublicKey(view.bond);
+  const instruction = await program.methods
+    .submitAudit(
+      new BN(activeBondId),
+      new BN(view.periodIndex),
+      verdict === "match" ? AUDIT_VERDICT_MATCH : AUDIT_VERDICT_MISMATCH,
+      new BN(recomputedScaled),
+    )
+    .accounts({
+      payer: admin.publicKey,
+      auditor: auditor.publicKey,
+      bond,
+      period: periodPda(program.programId, bond, view.periodIndex),
+      kpiReport: kpiPda(program.programId, bond, view.periodIndex),
+      audit: auditPda(program.programId, bond, view.periodIndex),
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+  return send(connection, admin, [instruction], [auditor]);
+}
+
+/**
+ * The resolver's ruling on a mismatch verdict: uphold it, and the period is a
+ * miss, or overturn it, and the reported figure decides. The demo resolver signs.
+ */
+export async function resolveAudit(connection: Connection, uphold: boolean): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  const resolver = demoResolver();
+  const view = await requireDemo(connection);
+  const bond = new PublicKey(view.bond);
+  const instruction = await program.methods
+    .resolveAudit(new BN(activeBondId), new BN(view.periodIndex), uphold)
+    .accounts({
+      resolver: resolver.publicKey,
+      bond,
+      period: periodPda(program.programId, bond, view.periodIndex),
+      kpiReport: kpiPda(program.programId, bond, view.periodIndex),
+      audit: auditPda(program.programId, bond, view.periodIndex),
+    })
+    .instruction();
+  return send(connection, admin, [instruction], [resolver]);
 }
 
 export async function openNextPeriod(connection: Connection): Promise<string> {
@@ -882,6 +1105,7 @@ export async function payQuarters(connection: Connection, report?: TxReport): Pr
               kpiReport: kpiPda(program.programId, bond, current),
               mint: new PublicKey(view.mint),
               tokenProgram: TOKEN_2022_PROGRAM_ID,
+              audit: auditPda(program.programId, bond, current),
             })
             .instruction(),
         );
@@ -1148,6 +1372,30 @@ async function readMintRate(connection: Connection, mint: PublicKey): Promise<nu
   return interest.currentRate;
 }
 
+async function readAudit(
+  connection: Connection,
+  program: SlbProgram,
+  address: PublicKey,
+  kpi: KpiAccount | null,
+): Promise<AuditView | null> {
+  if ((await connection.getAccountInfo(address)) === null) {
+    return null;
+  }
+  const audit = await program.account.audit.fetch(address);
+  return {
+    periodIndex: audit.periodIndex.toNumber(),
+    verdict: audit.verdict === AUDIT_VERDICT_MATCH ? "match" : "mismatch",
+    resolution:
+      audit.resolution === AUDIT_UPHELD ? "upheld" : audit.resolution === AUDIT_OVERTURNED ? "overturned" : "none",
+    fresh: kpi !== null && kpi.onTimePresent && kpi.onTimeRevision === audit.reportRevision,
+    reportedScaled: audit.reportedAttainedScaled.toNumber(),
+    recomputedScaled: audit.recomputedAttainedScaled.toNumber(),
+    auditor: audit.auditor.toBase58(),
+    submittedAt: audit.submittedAt.toNumber(),
+    resolvedAt: audit.resolvedAt.toNumber(),
+  };
+}
+
 async function readKpi(
   connection: Connection,
   program: SlbProgram,
@@ -1248,6 +1496,13 @@ function verifierPda(programId: PublicKey, bond: PublicKey, verifier: PublicKey)
 function kpiPda(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
   return PublicKey.findProgramAddressSync(
     [Buffer.from("kpi"), bond.toBuffer(), new BN(index).toArrayLike(Buffer, "le", 8)],
+    programId,
+  )[0];
+}
+
+function auditPda(programId: PublicKey, bond: PublicKey, index: number): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("audit"), bond.toBuffer(), new BN(index).toArrayLike(Buffer, "le", 8)],
     programId,
   )[0];
 }

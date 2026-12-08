@@ -21,6 +21,23 @@ pub const OUTCOME_MISSED_ABSENT: u8 = 2;
 pub const OUTCOME_MISSED_ABOVE_TARGET: u8 = 3;
 /// Closed with no KPI test: a scheduled bond's period that is not its observation period.
 pub const OUTCOME_NOT_OBSERVED: u8 = 4;
+/// An on-time report that no audit covered by the end of the audit window.
+pub const OUTCOME_MISSED_UNAUDITED: u8 = 5;
+/// An on-time report the auditor found not to match its document, upheld by
+/// the resolver or left unresolved past the resolver's window.
+pub const OUTCOME_MISSED_AUDIT_MISMATCH: u8 = 6;
+
+/// `Audit.verdict`: the disclosed document hashes to the commitment and yields the reported figure.
+pub const AUDIT_VERDICT_MATCH: u8 = 1;
+/// `Audit.verdict`: the hash or the figure differs from the report.
+pub const AUDIT_VERDICT_MISMATCH: u8 = 2;
+
+/// `Audit.resolution` until the resolver rules. Only a mismatch is ever resolved.
+pub const AUDIT_UNRESOLVED: u8 = 0;
+/// The resolver agreed with the mismatch. The period is a miss.
+pub const AUDIT_UPHELD: u8 = 1;
+/// The resolver set the mismatch aside. The reported figure decides.
+pub const AUDIT_OVERTURNED: u8 = 2;
 
 /// One sustainability-linked bond.
 ///
@@ -51,6 +68,17 @@ pub struct Bond {
     pub coupons_per_year: u8,
     /// The one period whose on-time report decides the step-up.
     pub observation_period: u64,
+    /// `set_audit_policy` ran. While false the four fields below are not
+    /// read and a period closes on the verifier's figure alone.
+    pub audit_set: bool,
+    /// Signs `submit_audit`.
+    pub auditor: Pubkey,
+    /// Signs `resolve_audit`. Never the admin.
+    pub resolver: Pubkey,
+    /// Seconds after the report deadline in which the audit is due.
+    pub audit_window_secs: i64,
+    /// Seconds after the audit window in which the resolver may rule on a mismatch.
+    pub resolve_window_secs: i64,
 }
 
 impl Bond {
@@ -121,6 +149,33 @@ pub struct KpiReport {
     /// document behind `on_time_commitment`. The verifier signed it.
     pub on_time_channel_signature: [u8; 64],
     pub late_channel_signature: [u8; 64],
+}
+
+/// The auditor's verdict on one period's on-time report, and the resolver's
+/// ruling when that verdict is a mismatch. `submit_audit` creates it.
+#[account]
+#[derive(InitSpace)]
+pub struct Audit {
+    pub bond: Pubkey,
+    pub period_index: u64,
+    pub auditor: Pubkey,
+    /// `AUDIT_VERDICT_MATCH` or `AUDIT_VERDICT_MISMATCH`.
+    pub verdict: u8,
+    /// `KpiReport.on_time_revision` the verdict was formed on. A later
+    /// revision makes the verdict stale, and the crank reads it as no audit.
+    pub report_revision: u32,
+    /// The commitment and the figure of that report, as audited.
+    pub commitment: [u8; 32],
+    pub reported_attained_scaled: u64,
+    /// The figure the auditor computed from the disclosed document. The
+    /// auditor signed it; the program does not check it.
+    pub recomputed_attained_scaled: u64,
+    pub submitted_at: i64,
+    /// `AUDIT_UNRESOLVED`, `AUDIT_UPHELD`, or `AUDIT_OVERTURNED`.
+    pub resolution: u8,
+    /// `0` until the resolver rules.
+    pub resolved_at: i64,
+    pub bump: u8,
 }
 
 /// An external verifier key allowed to sign KPI reports for this bond.

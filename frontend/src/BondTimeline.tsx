@@ -264,6 +264,16 @@ function ScheduleKey({ terms, observation }: { terms: BondTerms; observation: Ob
   const quarter = quarterName(observation.index);
   const following = quarterName(observation.index + 1);
   const stepped = terms.baseRateBps + terms.stepUpBps;
+  if (observation.crankBlock === "audit-disputed") {
+    return (
+      <p className="schedule-key">
+        <Icon name="mark" />
+        <span>
+          {quarter} KPI 잠정 미달 · 확정 대기 · 인정 시 {following}부터 {annualPercent(stepped)}
+        </span>
+      </p>
+    );
+  }
   if (observation.phase !== "closed") {
     return (
       <p className="schedule-key">

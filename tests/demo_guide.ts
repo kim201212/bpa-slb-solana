@@ -20,7 +20,9 @@ import {
   scheduleCells,
   type ScheduleInput,
 } from "../frontend/src/bondTerms";
+import { auditFigures, auditStanding } from "../frontend/src/observation";
 import { demoDocument } from "../frontend/src/periodCommitment";
+import { buildTimeline, isMissOutcome, outcomeLabel } from "../frontend/src/timelineModel";
 import { scaledToPercent, supplyBreakdown } from "../frontend/src/supplyBreakdown";
 import { MET_ATTAINED_SCALED, MISS_ATTAINED_SCALED } from "../services/verifier/src/message";
 
@@ -172,7 +174,9 @@ describe("demo guide: flow", () => {
     clock: 100,
     reportDeadline: 0,
     hasOnTimeReport: false,
+    auditRequired: false,
     audited: false,
+    crankBlock: null,
     totalPeriods: 20,
     observationPeriod: 11,
     observationOutcome: null,
@@ -214,7 +218,7 @@ describe("demo guide: flow", () => {
     assert.isNull(demoFlow(midway).wait);
   });
 
-  it("walks the observation quarter: report, audit in the wait, then the crank", () => {
+  it("walks the observation quarter of a bond with no audit policy: report, check in the wait, crank", () => {
     assert.deepEqual(states(observing), ["done", "done", "current", "todo", "todo", "todo", "todo"]);
     assert.equal(demoFlow(observing).current, "report");
 
@@ -223,23 +227,112 @@ describe("demo guide: flow", () => {
     assert.deepEqual(states(reported), ["done", "done", "done", "current", "todo", "todo", "todo"]);
     assert.equal(demoFlow(reported).current, "audit");
     assert.equal(demoFlow(reported).wait, "deadline");
+    assert.isFalse(demoFlow(reported).provisional);
 
-    // After the check the flow waits at the crank, still on the deadline.
-    const audited = { ...reported, audited: true };
-    assert.deepEqual(states(audited), ["done", "done", "done", "done", "current", "todo", "todo"]);
-    assert.equal(demoFlow(audited).current, "crank");
-    assert.equal(demoFlow(audited).wait, "deadline");
-
-    // At the deadline second the report is still on time and the crank is still off.
-    assert.equal(demoFlow({ ...audited, clock: 140 }).wait, "deadline");
-    const past = { ...audited, clock: 141 };
-    assert.equal(demoFlow(past).current, "crank");
-    assert.isNull(demoFlow(past).wait);
-    // A presenter who skipped the check is taken to the crank when the deadline passes.
+    // Nothing holds the crank on such a bond: the deadline takes the flow there, past the check.
     assert.deepEqual(
       states({ ...reported, clock: 141 }),
       ["done", "done", "done", "skipped", "current", "todo", "todo"],
     );
+    assert.isNull(demoFlow({ ...reported, clock: 141 }).wait);
+  });
+
+  it("holds the flow on the audit until a verdict on the current report is on chain", () => {
+    const policy = { ...observing, auditRequired: true };
+    // No report yet: the report is the step, as on any bond.
+    assert.equal(demoFlow(policy).current, "report");
+
+    const reported: FlowInput = { ...policy, hasOnTimeReport: true, crankBlock: "audit-pending" };
+    assert.deepEqual(states(reported), ["done", "done", "done", "current", "todo", "todo", "todo"]);
+    assert.equal(demoFlow(reported).current, "audit");
+    // The verdict can be sent before the deadline, so the step waits on no clock.
+    assert.isNull(demoFlow(reported).wait);
+    // The deadline does not move the flow past the audit: the chain would refuse the crank.
+    const late = { ...reported, clock: 141 };
+    assert.deepEqual(states(late), ["done", "done", "done", "current", "todo", "todo", "todo"]);
+    assert.equal(demoFlow(late).current, "audit");
+    // A replaced report leaves the verdict stale, which is no audit.
+    assert.equal(demoFlow({ ...late, audited: false }).current, "audit");
+
+    // A match: the flow waits at the crank for the deadline, then the crank can be pressed.
+    const matched: FlowInput = { ...reported, audited: true, crankBlock: null };
+    assert.deepEqual(states(matched), ["done", "done", "done", "done", "current", "todo", "todo"]);
+    assert.equal(demoFlow(matched).wait, "deadline");
+    // At the deadline second the report is still on time and the crank is still off.
+    assert.equal(demoFlow({ ...matched, clock: 140 }).wait, "deadline");
+    assert.isNull(demoFlow({ ...matched, clock: 141 }).wait);
+    assert.isFalse(demoFlow({ ...matched, clock: 141 }).provisional);
+  });
+
+  it("makes a mismatch with no ruling a provisional miss on the crank step", () => {
+    const disputed: FlowInput = {
+      ...observing,
+      auditRequired: true,
+      hasOnTimeReport: true,
+      audited: true,
+      crankBlock: "audit-disputed",
+    };
+    assert.deepEqual(states(disputed), ["done", "done", "done", "done", "current", "todo", "todo"]);
+    assert.equal(demoFlow(disputed).current, "crank");
+    assert.isTrue(demoFlow(disputed).provisional);
+    // The ruling is only accepted after the report deadline.
+    assert.equal(demoFlow(disputed).wait, "deadline");
+    const past = demoFlow({ ...disputed, clock: 141 });
+    assert.isNull(past.wait);
+    assert.isTrue(past.provisional);
+    // After the ruling the crank is the next thing to press.
+    const ruled = demoFlow({ ...disputed, clock: 141, crankBlock: null });
+    assert.equal(ruled.current, "crank");
+    assert.isFalse(ruled.provisional);
+
+    // The audit window ran out with no verdict: the crank closes it as a miss, and the audit was passed over.
+    assert.deepEqual(
+      states({ ...disputed, clock: 9_999, audited: false, crankBlock: null }),
+      ["done", "done", "done", "skipped", "current", "todo", "todo"],
+    );
+  });
+
+  it("reads the audit standing and its two figures from the chain", () => {
+    assert.equal(auditStanding(null), "none");
+    assert.equal(auditStanding({ verdict: "match", resolution: "none", fresh: false }), "stale");
+    assert.equal(auditStanding({ verdict: "match", resolution: "none", fresh: true }), "match");
+    assert.equal(auditStanding({ verdict: "mismatch", resolution: "none", fresh: true }), "disputed");
+    assert.equal(auditStanding({ verdict: "mismatch", resolution: "upheld", fresh: true }), "upheld");
+    assert.equal(auditStanding({ verdict: "mismatch", resolution: "overturned", fresh: true }), "overturned");
+
+    assert.equal(
+      auditFigures({ reportedScaled: MET_ATTAINED_SCALED, recomputedScaled: MISS_ATTAINED_SCALED }),
+      "보고 3.114% ≠ 감사 재계산 6.228%",
+    );
+    assert.equal(
+      auditFigures({ reportedScaled: MET_ATTAINED_SCALED, recomputedScaled: MET_ATTAINED_SCALED }),
+      "보고 3.114% = 감사 재계산 3.114%",
+    );
+    // A document that does not hash to the report gives no figure to set beside it.
+    assert.equal(auditFigures({ reportedScaled: MET_ATTAINED_SCALED, recomputedScaled: 0 }), "보고 3.114% · 감사 재계산 수치 없음");
+  });
+
+  it("counts a report with no audit and an upheld mismatch as misses", () => {
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map(isMissOutcome), [false, true, true, false, true, true]);
+    assert.isFalse(isMissOutcome(null));
+    assert.equal(outcomeLabel(5), "MissedUnaudited");
+    assert.equal(outcomeLabel(6), "MissedAuditMismatch");
+    const snapshot = (outcome: number, rateAfterBps: number) => ({
+      index: 0,
+      targetScaled: 5_000_000,
+      outcome,
+      rateAfterBps,
+      crankedAt: 1,
+      onTimeAttainedScaled: MET_ATTAINED_SCALED,
+      commitment: new Uint8Array(32),
+      liveOnTimeAttainedScaled: null,
+      liveLateAttainedScaled: null,
+    });
+    for (const outcome of [5, 6]) {
+      const row = buildTimeline(500, 1, [snapshot(outcome, 525)]).rows[0];
+      assert.equal(row.metOrMissed, "missed", `outcome ${outcome}`);
+      assert.equal(row.rateAfterBps, 525);
+    }
   });
 
   it("marks the report steps skipped when the deadline passes with no on-time report", () => {
@@ -259,7 +352,7 @@ describe("demo guide: flow", () => {
   });
 
   it("pays the observation quarter and the rest, then waits for maturity and redeems", () => {
-    const cranked = { ...observing, clock: 141, hasOnTimeReport: true, audited: true, outcome: 3 };
+    const cranked = { ...observing, clock: 141, hasOnTimeReport: true, auditRequired: true, audited: true, outcome: 6 };
     assert.deepEqual(states(cranked), ["done", "done", "done", "done", "done", "current", "todo"]);
     assert.equal(demoFlow(cranked).current, "late");
     assert.isNull(demoFlow(cranked).wait);
@@ -270,7 +363,7 @@ describe("demo guide: flow", () => {
       periodIndex: 16,
       outcome: 4,
       hasOnTimeReport: false,
-      observationOutcome: 3,
+      observationOutcome: 6,
       cash: { couponsPaid: 16, matured: false, redeemed: false },
     };
     assert.deepEqual(states(later), ["done", "done", "done", "done", "done", "current", "todo"]);
@@ -325,6 +418,31 @@ describe("demo guide: flow", () => {
     assert.include(app, "period: tx.actsOn ?? quarter");
     // The suggested report is the miss.
     assert.match(app, /case "report":[\s\S]{0,80}return "miss";/);
+    // The audit mark is the chain's, so a reload keeps it. Nothing in the tab remembers a hash check.
+    assert.notInclude(app, "auditedReport");
+    assert.include(app, "audited: view.audit !== null && view.audit.fresh");
+    assert.include(app, "crankBlock: view.crankBlock");
+    // The verdict and the ruling go through the same runner as every other click, on the quarter on screen.
+    assert.include(app, 'run("audit", "audit", "submit_audit"');
+    assert.include(app, 'run(uphold ? "uphold" : "overturn", "crank", "resolve_audit"');
+    assert.include(app, 'step === "report" || step === "audit" || step === "crank"');
+    // With a mismatch and no ruling, the ruling is the filled button, not the crank.
+    assert.include(app, 'return flow.provisional ? "uphold" : "crank";');
+    const panel = fs.readFileSync(path.join(ROOT, "frontend/src/AuditorPanel.tsx"), "utf8");
+    assert.notInclude(panel, "onAudited");
+    assert.include(panel, "감사 결과 제출 · ");
+    assert.include(panel, "재감사 필요");
+    assert.include(panel, "<TxList entries={txs} />");
+    // A provisional miss is said in words on both halves, and the two rulings wait for the deadline.
+    for (const text of ["잠정 미달", "감사 대기", "감사 인정 · 미달 확정", "감사 기각 · 보고 수치로 판정", "감사 불일치 인정", "감사 불일치 기각", "감사 일치"]) {
+      assert.include(steps, text);
+    }
+    assert.equal(steps.split("disabled={busy || !pastDeadline}").length - 1, 2);
+    assert.include(steps, 'export const AUDITOR_ROLE = "회계법인·채권평가사 역할";');
+    assert.include(steps, 'export const RESOLVER_ROLE = "사채관리회사 역할";');
+    const stage = fs.readFileSync(path.join(ROOT, "frontend/src/StagePane.tsx"), "utf8");
+    assert.include(stage, '{ tone: "provisional", word: "잠정 미달", note: "확정 대기" }');
+    assert.include(stage, '{ tone: "none", word: "감사 대기", note: "확정 전" }');
     assert.include(app, '{behind ? "다음" : "현재 단계"}: {titles[flow.current]}');
     // Every transaction a click sends reaches the log, and the log is on every step.
     assert.include(app, "record({ label, signature, layer: \"l1\" })");

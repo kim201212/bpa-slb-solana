@@ -1,6 +1,8 @@
 // Drives the production preview (vite preview) through the 20-quarter demo, one step panel at a time:
-// issue, quarters 1 to 11 in one click, the missed KPI report of quarter 12, the hash check, the crank
-// that steps the coupon from quarter 13, quarters 12 to 20 in one click, and the principal at maturity.
+// issue, quarters 1 to 11 in one click, the missed KPI report of quarter 12, the hash check and the
+// auditor's on-chain verdict, the crank that steps the coupon from quarter 13, quarters 12 to 20 in one
+// click, and the principal at maturity. The bond has an audit policy, so the crank is refused until the
+// verdict is on chain.
 // After a click the page stays on that step; the "다음: …" button in the step heading leads to the next
 // one. The first coupon run is the exception: it ends on the report step, with the 20-second window open.
 // Requires a fresh local validator on :8899 and `vite preview` on :4173.
@@ -350,14 +352,14 @@ try {
   await send("Page.enable");
   await waitFor(send, "start button", `Boolean([...document.querySelectorAll("button")].find((node) => node.textContent.trim() === "로컬 데모 시작"))`, 20_000);
 
-  // 1. 발행. The page stays on the step: the wallets and the seven transactions are on it.
+  // 1. 발행. The page stays on the step: the wallets, the audit policy and its transactions are on it.
   await clickButton(send, "로컬 데모 시작");
   await waitFor(
     send,
     "demo bond",
     `(() => {
       const text = document.body.textContent;
-      return text.includes("잔액 1000") && text.includes("해제") && text.includes("잔액 0") && text.includes("동결") && text.includes("set_schedule") && text.includes("init_settlement") && text.includes("분기 1.25% · 500 bp") && text.includes("0/20회");
+      return text.includes("잔액 1000") && text.includes("해제") && text.includes("잔액 0") && text.includes("동결") && text.includes("set_schedule") && text.includes("init_settlement") && text.includes("set_audit_policy") && text.includes("회계법인·채권평가사 역할 · 데모 키") && text.includes("사채관리회사 역할 · 데모 키") && text.includes("분기 1.25% · 500 bp") && text.includes("0/20회");
     })()`,
     60_000,
   );
@@ -432,6 +434,15 @@ try {
     `document.querySelector("p.match")?.textContent.trim() === "일치"`,
     10_000,
   );
+  // The verdict goes on chain. Until it does, the flow stays on this step and the crank is refused.
+  await clickButton(send, "감사 결과 제출 · 일치");
+  await waitFor(
+    send,
+    "audit verdict on chain",
+    `document.querySelector("[data-audit='on-chain']")?.textContent.includes("일치 · 보고 6.228% = 감사 재계산 6.228%") && ${stepStatusIs("감사 일치")} && ${VISIBLE_STEP}?.textContent.includes("submit_audit")`,
+    30_000,
+  );
+  console.log("auditor: match verdict on chain, 6.228% = 6.228%");
   await shot(send, "submit_miss_audited");
 
   // 5. KPI 확정, after the deadline. The coupon steps once; quarter 12 itself still pays the base rate.
@@ -443,7 +454,7 @@ try {
     "miss crank at 5.25%",
     `(() => {
       const text = document.body.textContent;
-      return ${stepStatusIs("미달")} && text.includes("crank_period") && text.includes("연 5.00% → 연 5.25%") && text.includes("13분기부터") && text.includes("연 5.25% (분기 1.3125%) · 13,125,000원") && text.includes("연 5.00% (분기 1.25%) · 12,500,000원") && text.includes("분기 1.3125% · 525 bp") && text.includes("12분기 KPI 미달");
+      return ${stepStatusIs("미달")} && text.includes("crank_period") && text.includes("연 5.00% → 연 5.25%") && text.includes("13분기부터") && text.includes("연 5.25% (분기 1.3125%) · 13,125,000원") && text.includes("연 5.00% (분기 1.25%) · 12,500,000원") && text.includes("분기 1.3125% · 525 bp") && text.includes("12분기 KPI 미달") && text.includes("감사 일치");
     })()`,
     30_000,
   );
