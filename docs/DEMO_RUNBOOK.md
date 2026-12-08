@@ -46,8 +46,8 @@ The `Bond` address is the first bond of a stage. A bond issued after **새 채�
 From a clean checkout, on a machine that already has Solana CLI 4.1.2, Anchor CLI 1.2.2, Node.js 22, and rustc 1.89.0:
 
 ```bash
-git clone https://github.com/kim201212/busan-hackathon-2026.git
-cd busan-hackathon-2026
+git clone https://github.com/kim201212/bpa-slb-solana.git
+cd bpa-slb-solana
 npm ci
 cd frontend && npm ci && cd ..
 anchor build --ignore-keys
