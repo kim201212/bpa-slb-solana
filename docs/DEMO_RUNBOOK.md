@@ -35,6 +35,8 @@ The UI admin, the investor, and the outsider are fixed seeds. These addresses ar
 
 On the page, the `발행` step lists the bond as `GtomheLy…BiApQxGX`, the allowlisted wallet as `4f4Zqmmh…c9WZLpH3`, and the second wallet as `JB6L2Cyg…AnWYsPe2`. The `KPI 보고` step shows the verifier as `CvW3jokv…UQqqCBJA`. The payment token is a new mint on every run. The copy button beside a shortened value copies the full value.
 
+The `Bond` address is the first bond of a stage. A bond issued after **새 채권으로 다시 시작** has another address.
+
 `npm run demo` uses a new payer every run. Its bond address changes. The rehearsal log is the place those addresses appear.
 
 ## Before the slot
@@ -293,7 +295,7 @@ Click **만기 상환**. One transaction funds the principal and redeems it; the
 
 - The heading reads `상환 완료 · 채권 소각`. `투자자 누적 수령액` reads `1,255,000,000원`, with `원금 1,000,000,000원 + 이자 255,000,000원` beside it. `원금` reads `1,000,000,000원 · 상환 완료`, and `보유 단위` reads `0 · 소각`. One transaction, `fund_principal + redeem_principal`.
 - Stage: `투자자 누적 수령액` `1,255,000,000원`, and the `원금` row reads `상환 완료 · 채권 소각`. On the `발행` step, the allowlisted wallet's balance is `0`: the units were burned.
-- No button has the navy fill. The redemption is the last click. The bar reads `TX 로그 31`; click it for the whole list, newest first, each line named by its step and quarter.
+- No button has the navy fill. The redemption is the last click of this bond. One plain button is left, **새 채권으로 다시 시작** (see [Both paths in one sitting](#both-paths-in-one-sitting)). The bar reads `TX 로그 31`; click it for the whole list, newest first, each line named by its step and quarter.
 
 The 5,000,000원 between the two paths is the step: eight quarters at 625,000원 more.
 
@@ -309,6 +311,16 @@ What differs from the miss path:
 - After the redemption: `이자 합계 (20회)` `250,000,000원` and `투자자 누적 수령액` `1,250,000,000원`.
 
 The recorded met run skipped the audit. The rail then shows `감사` as a dashed circle, and the rest of the run is unaffected. The audit on a met report was not clicked in that run.
+
+## Both paths in one sitting
+
+After the redemption, **새 채권으로 다시 시작** moves the page to the next bond number that is not on chain yet. It sends nothing. The page shows `발행` again with an empty `TX 로그`, and **로컬 데모 시작** issues that bond. The validator and the page keep running; `scripts/stage.sh` is not run again.
+
+- The first bond stays on chain as it was. The page no longer shows it.
+- The new bond has a new address, a new bond mint, and a new payment token. The `Bond` row in [Addresses that stay put](#addresses-that-stay-put) is the first bond only. The wallets and the verifier are the same.
+- The tab keeps the bond number, so a reload stays on the new bond. A new tab, or a tab opened in another window, starts on the first bond again.
+
+A scripted run on one stage did this twice in one tab: a met run that ended at `1,250,000,000원`, the button, then a miss run that ended at `1,255,000,000원`, with no console errors. Each run has its own 60-second maturity from its own **로컬 데모 시작** click.
 
 ## Not exercised in a real render
 

@@ -149,7 +149,7 @@ The browser demo starts with one command, from the repository root:
 npm run stage
 ```
 
-`scripts/stage.sh` builds the program when `target/deploy/slb_bond.so` is missing, starts a fresh `solana-test-validator` on port 8899 with the program at its declared id, starts the page on `http://127.0.0.1:5173`, and opens it. Ctrl-C stops both. The chain is empty on every run. `npm run stage -- --build` rebuilds first, and `--no-open` leaves the browser alone. It stops with a message when either port is already in use. Logs are in `target/stage-logs/`.
+`scripts/stage.sh` builds the program when `target/deploy/slb_bond.so` is missing, starts a fresh `solana-test-validator` on port 8899 with the program at its declared id, starts the page on `http://127.0.0.1:5173`, and opens it. Ctrl-C stops both. The chain is empty on every run. After a redemption, 새 채권으로 다시 시작 on the page issues the next bond on the same validator, so the met path and the miss path can be shown one after the other. `npm run stage -- --build` rebuilds first, and `--no-open` leaves the browser alone. It stops with a message when either port is already in use. Logs are in `target/stage-logs/`.
 
 With a real Solana Private Channels gateway instead of the in-memory stub (Docker must be running):
 

@@ -63,7 +63,26 @@ export function channelClient(token?: string): ChannelClient {
   return new ChannelClient(CHANNEL_URL, token);
 }
 export const POLL_MS = 2_000;
-export const BOND_ID = 0;
+/** The first bond the page issues on a fresh validator. */
+export const FIRST_BOND_ID = 0;
+const BOND_ID_KEY = "slb-demo-bond-id";
+/**
+ * The bond this tab works on. One run of the demo is one bond; a second run
+ * issues the next number. The number is kept for the tab, so a reload stays on it.
+ */
+let activeBondId = storedBondId();
+
+function storedBondId(): number {
+  if (typeof window === "undefined") {
+    return FIRST_BOND_ID;
+  }
+  const raw = Number(window.sessionStorage.getItem(BOND_ID_KEY));
+  return Number.isSafeInteger(raw) && raw >= FIRST_BOND_ID ? raw : FIRST_BOND_ID;
+}
+
+export function currentBondId(): number {
+  return activeBondId;
+}
 export const VESSEL_IMO = 1_234_567;
 export const TARGET_SCALED = 5_000_000;
 export const BASE_RATE_BPS = 500;
@@ -364,7 +383,7 @@ export async function readClock(connection: Connection): Promise<number> {
 export async function loadDemo(connection: Connection): Promise<DemoView | null> {
   const program = client(connection);
   const admin = demoAdmin();
-  const bond = bondPda(program.programId, admin.publicKey, BOND_ID);
+  const bond = bondPda(program.programId, admin.publicKey, activeBondId);
   const bondInfo = await connection.getAccountInfo(bond);
   if (bondInfo === null) {
     return null;
@@ -436,13 +455,31 @@ export interface PeriodReport {
  */
 export async function loadPeriodReport(connection: Connection, periodIndex: number): Promise<PeriodReport> {
   const program = client(connection);
-  const bond = bondPda(program.programId, demoAdmin().publicKey, BOND_ID);
+  const bond = bondPda(program.programId, demoAdmin().publicKey, activeBondId);
   const kpi = await readKpi(connection, program, kpiPda(program.programId, bond, periodIndex));
   return {
     periodIndex,
     onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
     late: kpi?.latePresent ? slotFrom(kpi, "late") : null,
   };
+}
+
+/**
+ * Move this tab to the next bond number that is not on chain yet. Nothing is
+ * sent: `startDemo` issues the bond. The earlier bonds stay as they are.
+ */
+export async function moveToNextBond(connection: Connection): Promise<number> {
+  const program = client(connection);
+  const admin = demoAdmin().publicKey;
+  let next = activeBondId + 1;
+  while ((await connection.getAccountInfo(bondPda(program.programId, admin, next))) !== null) {
+    next += 1;
+  }
+  activeBondId = next;
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(BOND_ID_KEY, String(next));
+  }
+  return next;
 }
 
 export async function startDemo(connection: Connection, report?: TxReport): Promise<string> {
@@ -452,7 +489,7 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   const program = client(connection);
   const admin = demoAdmin();
   await airdrop(connection, admin.publicKey);
-  const bond = bondPda(program.programId, admin.publicKey, BOND_ID);
+  const bond = bondPda(program.programId, admin.publicKey, activeBondId);
   if ((await connection.getAccountInfo(bond)) !== null) {
     throw new Error("demo bond already exists on this validator");
   }
@@ -463,7 +500,7 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   const mint = mintPda(program.programId, bond);
   const initialized = await program.methods
     .initializeBond(
-      new BN(BOND_ID),
+      new BN(activeBondId),
       new BN(VESSEL_IMO),
       0,
       verifier,
@@ -487,7 +524,7 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   sent("initialize_bond", initialized);
 
   const scheduled = await program.methods
-    .setSchedule(new BN(BOND_ID), new BN(TOTAL_PERIODS), COUPONS_PER_YEAR, new BN(OBSERVATION_PERIOD))
+    .setSchedule(new BN(activeBondId), new BN(TOTAL_PERIODS), COUPONS_PER_YEAR, new BN(OBSERVATION_PERIOD))
     .accounts({
       admin: admin.publicKey,
       bond,
@@ -499,7 +536,7 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   const investor = demoInvestor().publicKey;
   const kyc = kycPda(program.programId, bond, investor);
   const allowlisted = await program.methods
-    .addKyc(new BN(BOND_ID))
+    .addKyc(new BN(activeBondId))
     .accounts({
       admin: admin.publicKey,
       bond,
@@ -512,7 +549,7 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
 
   const investorToken = tokenAccount(mint, investor);
   const minted = await program.methods
-    .mintToInvestor(new BN(BOND_ID), new BN(MINT_AMOUNT))
+    .mintToInvestor(new BN(activeBondId), new BN(MINT_AMOUNT))
     .accounts({
       admin: admin.publicKey,
       bond,
@@ -569,7 +606,7 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   );
   sent("create payment mint", paymentMinted);
   const settled = await program.methods
-    .initSettlement(new BN(BOND_ID), new BN(FACE_VALUE), new BN(clock + DEMO_MATURITY_SECONDS))
+    .initSettlement(new BN(activeBondId), new BN(FACE_VALUE), new BN(clock + DEMO_MATURITY_SECONDS))
     .accounts({
       admin: admin.publicKey,
       bond,
@@ -671,7 +708,7 @@ export async function crankPeriod(connection: Connection): Promise<string> {
   }
   const bond = new PublicKey(view.bond);
   return program.methods
-    .crankPeriod(new BN(BOND_ID), new BN(view.periodIndex))
+    .crankPeriod(new BN(activeBondId), new BN(view.periodIndex))
     .accounts({
       payer: admin.publicKey,
       bond,
@@ -693,7 +730,7 @@ export async function openNextPeriod(connection: Connection): Promise<string> {
   const nextIndex = view.periodIndex + 1;
   return program.methods
     .openNextPeriod(
-      new BN(BOND_ID),
+      new BN(activeBondId),
       new BN(nextIndex),
       new BN(start),
       new BN(end),
@@ -753,7 +790,7 @@ function couponInstruction(
   const paymentMint = new PublicKey(settlement.paymentMint);
   const investor = demoInvestor().publicKey;
   return program.methods
-    .payCoupon(new BN(BOND_ID), new BN(index))
+    .payCoupon(new BN(activeBondId), new BN(index))
     .accounts({
       admin,
       bond,
@@ -827,7 +864,7 @@ export async function payQuarters(connection: Connection, report?: TxReport): Pr
       if (open) {
         instructions.push(
           await program.methods
-            .crankPeriod(new BN(BOND_ID), new BN(current))
+            .crankPeriod(new BN(activeBondId), new BN(current))
             .accounts({
               payer: admin.publicKey,
               bond,
@@ -851,7 +888,7 @@ export async function payQuarters(connection: Connection, report?: TxReport): Pr
         instructions.push(
           await program.methods
             .openNextPeriod(
-              new BN(BOND_ID),
+              new BN(activeBondId),
               new BN(next),
               new BN(window.start),
               new BN(window.end),
@@ -904,7 +941,7 @@ export async function redeemPrincipal(connection: Connection, report?: TxReport)
   if (funds) {
     instructions.push(
       await program.methods
-        .fundPrincipal(new BN(BOND_ID))
+        .fundPrincipal(new BN(activeBondId))
         .accounts({
           admin: admin.publicKey,
           bond,
@@ -920,7 +957,7 @@ export async function redeemPrincipal(connection: Connection, report?: TxReport)
   }
   instructions.push(
     await program.methods
-      .redeemPrincipal(new BN(BOND_ID))
+      .redeemPrincipal(new BN(activeBondId))
       .accounts({
         investor: investor.publicKey,
         bond,

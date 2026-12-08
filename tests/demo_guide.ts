@@ -334,4 +334,24 @@ describe("demo guide: flow", () => {
     assert.include(steps, '<Countdown id="crank-wait" label="보고 기한까지"');
     assert.include(steps, '<Countdown id="maturity-wait" label="만기까지"');
   });
+
+  it("issues the next bond for a second run, on the same validator", () => {
+    const chain = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
+    const app = fs.readFileSync(path.join(ROOT, "frontend/src/App.tsx"), "utf8");
+    const steps = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
+    // The button is on the redemption step, and only after the redemption.
+    assert.match(steps, /settlement\.redeemed \? \([\s\S]{0,400}새 채권으로 다시 시작/);
+    assert.include(app, "await moveToNextBond(demoConnection())");
+    // It takes the first number with no bond account, and sends nothing itself.
+    const body = chain.slice(chain.indexOf("export async function moveToNextBond"), chain.indexOf("export async function startDemo"));
+    assert.include(body, "let next = activeBondId + 1;");
+    assert.include(body, "!== null) {\n    next += 1;");
+    assert.notInclude(body, ".rpc(");
+    assert.notInclude(body, "sendTransaction");
+    // No instruction is built with a fixed bond number any more.
+    assert.notMatch(chain, /\bBOND_ID\b/);
+    assert.isAtLeast(chain.split("new BN(activeBondId)").length - 1, 10);
+    const runbook = fs.readFileSync(path.join(ROOT, "docs/DEMO_RUNBOOK.md"), "utf8");
+    assert.include(runbook, "## Both paths in one sitting");
+  });
 });

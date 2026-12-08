@@ -39,7 +39,7 @@ import type { DemoReportKind } from "./periodCommitment";
 import { demoDocument, disclosedDocumentFor } from "./periodCommitment";
 import { scaledToPercent, supplyBreakdown } from "./supplyBreakdown";
 
-export type ActionId = "start" | "early" | "met" | "miss" | "misreport" | "crank" | "late" | "redeem";
+export type ActionId = "start" | "early" | "met" | "miss" | "misreport" | "crank" | "late" | "redeem" | "again";
 
 const OUTCOME_MET = 1;
 const OUTCOME_MISSED_ABSENT = 2;
@@ -849,10 +849,13 @@ export function CloseStep({
   nav,
   now,
   onRedeem,
+  onAgain,
 }: StepProps & {
   view: DemoView;
   now: number | null;
   onRedeem: () => void;
+  /** Leave this bond as it is and issue the next one. */
+  onAgain: () => void;
 }) {
   const settlement = view.settlement;
   if (settlement === null) {
@@ -881,7 +884,22 @@ export function CloseStep({
       {waitingMaturity && toMaturity !== null ? (
         <Countdown id="maturity-wait" label="만기까지" remaining={toMaturity} total={DEMO_MATURITY_SECONDS} />
       ) : null}
-      {settlement.redeemed ? null : (
+      {settlement.redeemed ? (
+        <div className="actions">
+          <button
+            type="button"
+            disabled={busy}
+            aria-busy={pending === "again"}
+            aria-describedby="again-note"
+            onClick={onAgain}
+          >
+            새 채권으로 다시 시작
+          </button>
+          <p id="again-note" className="hint">
+            이 채권은 체인에 그대로 남고, 다음 번호의 채권을 새로 발행합니다.
+          </p>
+        </div>
+      ) : (
         <div className="actions">
           <button
             type="button"

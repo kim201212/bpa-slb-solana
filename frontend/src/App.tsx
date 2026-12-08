@@ -20,6 +20,7 @@ import {
   loadDemo,
   loadPeriodReport,
   payQuarters,
+  moveToNextBond,
   redeemPrincipal,
   startDemo,
   submitReport,
@@ -136,6 +137,24 @@ export function App() {
   const flow = demoFlow(flowInput(view, terms, observation, audited));
   const shown = pinned ?? flow.current;
   const cells = view === null || observation === null ? [] : cellsOf(view, terms, observation, txs);
+
+  /** Leave the redeemed bond and show 발행 for the next bond number. Nothing is sent. */
+  async function again() {
+    setBusy(true);
+    setPending("again");
+    setActionError(null);
+    try {
+      await moveToNextBond(demoConnection());
+      await refresh();
+      setPulse((value) => value + 1);
+      setPinned(null);
+    } catch (err) {
+      setActionError(errorText(err));
+    } finally {
+      setBusy(false);
+      setPending(null);
+    }
+  }
 
   async function run(
     id: ActionId,
@@ -308,6 +327,7 @@ export function App() {
               view={view}
               now={now}
               txs={stepTxs("close")}
+              onAgain={() => void again()}
               onRedeem={() =>
                 // It funds the vault only when the vault is short, so it names its own transaction.
                 void run("redeem", "close", null, (report) => redeemPrincipal(demoConnection(), report))
