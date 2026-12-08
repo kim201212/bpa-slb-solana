@@ -1,20 +1,14 @@
 /**
- * The demo as six steps, and which one the page opens on.
+ * The demo as seven steps, and which one the page opens on.
  * Pure: it reads the polled bond view and returns states. No chain calls.
  *
- * One pass through the steps is one reporting period. `start` happens once;
- * the last step opens the next period until the demo's last one, and
- * redeems the principal from then on.
+ * The bond pays a coupon every quarter and tests its KPI once, in the
+ * observation quarter. The quarters before it are one step, the observation
+ * quarter is three (report, audit, crank), and its coupon and every quarter
+ * after it are one more. The principal is the last.
  */
 
-/**
- * The period the demo redeems after. A miss steps the coupon from the next
- * period, so three periods show a met one, a missed one, and a coupon paid
- * at the stepped rate.
- */
-export const DEMO_LAST_PERIOD = 2;
-
-export type FlowStepId = "start" | "report" | "audit" | "crank" | "coupon" | "close";
+export type FlowStepId = "start" | "early" | "report" | "audit" | "crank" | "late" | "close";
 export type FlowStepState = "done" | "current" | "todo" | "skipped";
 
 export interface FlowStep {
@@ -24,9 +18,6 @@ export interface FlowStep {
   title: string;
 }
 
-/** What the last step does: open the next period, or redeem the principal. */
-export type CloseAction = "next" | "redeem";
-
 /** The clock the current step is waiting on. `null` when its button can be pressed now. */
 export type FlowWait = "deadline" | "maturity" | null;
 
@@ -34,7 +25,6 @@ export interface FlowView {
   steps: FlowStep[];
   /** The step the presenter acts on next. */
   current: FlowStepId;
-  closeAction: CloseAction;
   wait: FlowWait;
   /** The principal is redeemed. Nothing is left to press. */
   finished: boolean;
@@ -43,22 +33,29 @@ export interface FlowView {
 /** The fields of the polled bond view this needs. `null` is "no bond yet". */
 export interface FlowInput {
   periodIndex: number;
-  /** `0` is open. Anything else is a cranked period. */
+  /** Outcome of the current period. `0` is open. */
   outcome: number;
   clock: number;
   reportDeadline: number;
   hasOnTimeReport: boolean;
-  /** The hash check ran against this period's report. The chain does not record it. */
+  /** The hash check ran against the observation quarter's report. The chain does not record it. */
   audited: boolean;
-  /** The cash leg. `null` on a bond with no settlement: the flow then skips the coupon. */
+  /** Quarters to maturity. */
+  totalPeriods: number;
+  /** Zero-based index of the one quarter that tests the KPI. */
+  observationPeriod: number;
+  /**
+   * Outcome of the observation quarter once it is closed, for the steps behind
+   * the flow. `null` while it is open, not reached, or not loaded yet.
+   */
+  observationOutcome: number | null;
+  /** The cash leg. `null` on a bond with no settlement. */
   cash: FlowCash | null;
 }
 
 export interface FlowCash {
-  /** This period's coupon reached the investor. */
-  couponPaid: boolean;
-  /** The period 이자 지급 pays next: the oldest cranked period still unpaid. `null` when nothing is due. */
-  couponDuePeriod: number | null;
+  /** Coupons paid so far. They go in quarter order. */
+  couponsPaid: number;
   /** The clock is at or past maturity. */
   matured: boolean;
   /** The investor's units were burned for the principal. */
@@ -66,74 +63,78 @@ export interface FlowCash {
 }
 
 const OUTCOME_OPEN = 0;
+const OUTCOME_MISSED_ABSENT = 2;
 
-const TITLES: Record<Exclude<FlowStepId, "close">, string> = {
-  start: "시작",
-  report: "보고",
-  audit: "감사",
-  crank: "기간 확정",
-  coupon: "이자 지급",
-};
-
-const CLOSE_TITLES: Record<CloseAction, string> = {
-  next: "다음 기간",
-  redeem: "만기 상환",
-};
-
-const ORDER: FlowStepId[] = ["start", "report", "audit", "crank", "coupon", "close"];
+const ORDER: FlowStepId[] = ["start", "early", "report", "audit", "crank", "late", "close"];
 
 type States = Partial<Record<FlowStepId, FlowStepState>>;
 
+/** `1~11분기 이자`, `12~20분기 이자`: the quarters each coupon step pays, counted from one. */
+export function flowTitles(totalPeriods: number, observationPeriod: number): Record<FlowStepId, string> {
+  const range = (from: number, to: number) => (from === to ? `${from}분기` : `${from}~${to}분기`);
+  return {
+    start: "발행",
+    early: observationPeriod === 0 ? "이자" : `${range(1, observationPeriod)} 이자`,
+    report: "KPI 보고",
+    audit: "감사",
+    crank: "KPI 확정",
+    late: `${range(observationPeriod + 1, totalPeriods)} 이자`,
+    close: "만기 상환",
+  };
+}
+
 export function demoFlow(input: FlowInput | null): FlowView {
   if (input === null) {
-    return view({ start: "current" }, "start", "next", null, false);
+    // No bond yet. The default schedule only names the steps.
+    return view(flowTitles(20, 11), { start: "current" }, "start", null, false);
   }
-  // The early periods always lead to the next one, so the demo pays a coupon at
-  // the stepped rate before the principal. A bond with no settlement has no principal to redeem.
-  const closeAction: CloseAction =
-    input.periodIndex < DEMO_LAST_PERIOD || input.cash === null ? "next" : "redeem";
-  const report: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
-  const audit: FlowStepState = input.audited ? "done" : "skipped";
+  const titles = flowTitles(input.totalPeriods, input.observationPeriod);
+  const build = (states: States, current: FlowStepId, wait: FlowWait, finished = false) =>
+    view(titles, states, current, wait, finished);
 
-  if (input.outcome === OUTCOME_OPEN) {
+  if (input.periodIndex < input.observationPeriod) {
+    return build({ start: "done", early: "current" }, "early", null);
+  }
+
+  const observing = input.periodIndex === input.observationPeriod && input.outcome === OUTCOME_OPEN;
+  if (observing) {
+    const before: States = { start: "done", early: "done" };
+    const report: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
+    const audit: FlowStepState = input.audited ? "done" : "skipped";
     if (input.clock > input.reportDeadline) {
-      return view({ start: "done", report, audit, crank: "current" }, "crank", closeAction, null, false);
+      return build({ ...before, report, audit, crank: "current" }, "crank", null);
     }
     if (!input.hasOnTimeReport) {
-      return view({ start: "done", report: "current" }, "report", closeAction, null, false);
+      return build({ ...before, report: "current" }, "report", null);
     }
     if (!input.audited) {
       // The report is in and the deadline is still ahead: the check fits in the wait.
-      return view({ start: "done", report: "done", audit: "current" }, "audit", closeAction, "deadline", false);
+      return build({ ...before, report: "done", audit: "current" }, "audit", "deadline");
     }
-    return view(
-      { start: "done", report: "done", audit: "done", crank: "current" },
-      "crank",
-      closeAction,
-      "deadline",
-      false,
-    );
+    return build({ ...before, report: "done", audit: "done", crank: "current" }, "crank", "deadline");
   }
 
-  const closed: States = { start: "done", report, audit, crank: "done" };
+  // The observation quarter is closed. A quarter closed with no on-time report had no report step.
+  const observed =
+    input.periodIndex === input.observationPeriod ? input.outcome : input.observationOutcome;
+  const closed: States = {
+    start: "done",
+    early: "done",
+    report: observed === OUTCOME_MISSED_ABSENT ? "skipped" : "done",
+    audit: input.audited ? "done" : "skipped",
+    crank: "done",
+  };
   const cash = input.cash;
-  if (cash === null) {
-    return view({ ...closed, coupon: "skipped", close: "current" }, "close", closeAction, null, false);
+  if (cash === null || cash.couponsPaid < input.totalPeriods) {
+    return build({ ...closed, late: "current" }, "late", null);
   }
-  if (cash.couponDuePeriod !== null) {
-    // An earlier period may still be unpaid. The button pays the oldest first.
-    return view({ ...closed, coupon: "current" }, "coupon", closeAction, null, false);
-  }
-  // No coupon is due. Unpaid here means no units are left to earn one.
-  const coupon: FlowStepState = cash.couponPaid ? "done" : "skipped";
   if (cash.redeemed) {
-    return view({ ...closed, coupon, close: "done" }, "close", "redeem", null, true);
+    return build({ ...closed, late: "done", close: "done" }, "close", null, true);
   }
-  const wait: FlowWait = closeAction === "redeem" && !cash.matured ? "maturity" : null;
-  return view({ ...closed, coupon, close: "current" }, "close", closeAction, wait, false);
+  return build({ ...closed, late: "done", close: "current" }, "close", cash.matured ? null : "maturity");
 }
 
-/** What a share does to the coupon at crank. A step is paid from the next period's coupon. */
+/** What a share does to the coupon at crank. A step is paid from the next quarter's coupon. */
 export interface CouponEffect {
   met: boolean;
   fromBps: number;
@@ -157,29 +158,29 @@ export function couponEffect(
   return { met, fromBps: baseBps, toBps: met ? baseBps : stepped };
 }
 
-/** `달성 · 500 bp 유지` or `미달 · 다음 기간부터 525 bp`. */
+/** `연 5.25%` for 525 bp. The page states the coupon as an annual percentage. */
+export function annualPercent(bps: number): string {
+  return `연 ${(bps / 100).toFixed(2)}%`;
+}
+
+/** `달성 · 연 5.00% 유지` or `미달 · 다음 분기부터 연 5.25%`. */
 export function couponEffectLabel(effect: CouponEffect): string {
   const outcome = effect.met ? "달성" : "미달";
   return effect.fromBps === effect.toBps
-    ? `${outcome} · ${effect.toBps} bp 유지`
-    : `${outcome} · 다음 기간부터 ${effect.toBps} bp`;
+    ? `${outcome} · ${annualPercent(effect.toBps)} 유지`
+    : `${outcome} · 다음 분기부터 ${annualPercent(effect.toBps)}`;
 }
 
 function view(
+  titles: Record<FlowStepId, string>,
   states: States,
   current: FlowStepId,
-  closeAction: CloseAction,
   wait: FlowWait,
   finished: boolean,
 ): FlowView {
   return {
-    steps: ORDER.map((id) => ({
-      id,
-      state: states[id] ?? "todo",
-      title: id === "close" ? CLOSE_TITLES[closeAction] : TITLES[id],
-    })),
+    steps: ORDER.map((id) => ({ id, state: states[id] ?? "todo", title: titles[id] })),
     current,
-    closeAction,
     wait,
     finished,
   };

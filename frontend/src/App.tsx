@@ -1,28 +1,38 @@
 import { useCallback, useEffect, useState } from "react";
 import { AuditorPanel } from "./AuditorPanel";
 import { useBondTimelines } from "./BondTimeline";
+import { quarterName, scheduleCells, type BondTerms, type QuarterCell } from "./bondTerms";
 import { Icon, TxLog, formatRemaining, useChainNow, type TxEntry } from "./Ledger";
 import { StagePane } from "./StagePane";
-import { CloseStep, CouponStep, CrankStep, ReportStep, StartStep, StepRail, type ActionId } from "./Steps";
+import { CloseStep, CouponRunStep, CrankStep, ReportStep, StartStep, StepRail, type ActionId } from "./Steps";
 import {
+  BASE_RATE_BPS,
+  COUPONS_PER_YEAR,
+  FACE_VALUE,
+  OBSERVATION_PERIOD,
   POLL_MS,
+  STEP_UP_BPS,
+  TOTAL_PERIODS,
+  couponPerUnit,
   crankPeriod,
   demoConnection,
   errorText,
   loadDemo,
-  openNextPeriod,
-  payCoupon,
+  loadPeriodReport,
+  payQuarters,
   redeemPrincipal,
   startDemo,
   submitReport,
   type DemoView,
+  type PeriodReport,
   type TxReport,
 } from "./chain";
 import { demoFlow, type FlowInput, type FlowStepId, type FlowView } from "./demoFlow";
+import { observationOf, type ObservationView } from "./observation";
 import "./Desk.css";
 
 const TX_LOG_KEY = "slb-demo-tx-log";
-const STEP_ORDER: FlowStepId[] = ["start", "report", "audit", "crank", "coupon", "close"];
+const STEP_ORDER: FlowStepId[] = ["start", "early", "report", "audit", "crank", "late", "close"];
 
 export function App() {
   const [view, setView] = useState<DemoView | null>(null);
@@ -37,7 +47,7 @@ export function App() {
   const [auditedReport, setAuditedReport] = useState<string | null>(null);
   /** The run the log and the two marks above belong to. */
   const [logRun, setLogRun] = useState<string | null>(null);
-  /** Bumped after each action, so the period rows reload with the click. */
+  /** Bumped after each action, so the period records reload with the click. */
   const [pulse, setPulse] = useState(0);
 
   const refresh = useCallback(async (): Promise<DemoView | null | undefined> => {
@@ -109,25 +119,35 @@ export function App() {
     }
   }, [logRun, txs]);
 
-  const flow = demoFlow(flowInput(view, auditedReport));
-  const shown = pinned ?? flow.current;
+  const terms = termsOf(view);
   const timelines = useBondTimelines(pulse);
   const now = useChainNow(view?.clock ?? null);
+  const observedReport = useObservationReport(view, terms.observationPeriod, runId, pulse);
+  const observedRow =
+    view === null
+      ? null
+      : (timelines.bonds
+          ?.find((bond) => bond.address === view.bond)
+          ?.periods.find((period) => period.index === terms.observationPeriod) ?? null);
+  const observation =
+    view === null ? null : observationOf(view, terms.observationPeriod, terms.baseRateBps, observedReport, observedRow);
+  const audited = auditedReport !== null && auditedReport === reportKey(view, observedReport);
+
+  const flow = demoFlow(flowInput(view, terms, observation, audited));
+  const shown = pinned ?? flow.current;
+  const cells = view === null || observation === null ? [] : cellsOf(view, terms, observation, txs);
 
   async function run(
     id: ActionId,
     step: FlowStepId,
     label: string | null,
     action: (report: TxReport) => Promise<string>,
-    /** The period the transaction acts on, when that is not the one on screen. */
-    actsOn?: number | null,
   ) {
-    const period = step === "start" ? null : (actsOn ?? view?.periodIndex ?? null);
-    // The last step is named for what it does this period. The click knows which it was.
-    const stepTitle =
-      id === "next" ? "다음 기간" : id === "redeem" ? "만기 상환" : (flow.steps.find((item) => item.id === step)?.title ?? step);
+    // A report and a crank act on the quarter on screen. A coupon names its own quarter.
+    const quarter = step === "report" || step === "crank" ? (view?.periodIndex ?? null) : null;
+    const stepTitle = flow.steps.find((item) => item.id === step)?.title ?? step;
     const record: TxReport = (tx) => {
-      setTxs((list) => [...list, { ...tx, id: list.length + 1, step, stepTitle, period }]);
+      setTxs((list) => [...list, { ...tx, id: list.length + 1, step, stepTitle, period: tx.actsOn ?? quarter }]);
     };
     setBusy(true);
     setPending(id);
@@ -140,8 +160,8 @@ export function App() {
       const next = await refresh();
       setPulse((value) => value + 1);
       // Stay on the step that just ran, so its result and its TX are on screen.
-      // A new period has nothing to show for this step: go to its first one.
-      setPinned(next !== undefined && id !== "next" ? step : null);
+      // The first coupon run ends with the report window already open: follow the flow to the report.
+      setPinned(next !== undefined && id !== "early" ? step : null);
     } catch (err) {
       setActionError(errorText(err));
     } finally {
@@ -152,16 +172,7 @@ export function App() {
 
   const next = busy ? pending : nextAction(view, flow);
   const titles = Object.fromEntries(flow.steps.map((step) => [step.id, step.title])) as Record<FlowStepId, string>;
-  // A coupon can be paid for an earlier period. It still shows on the step that paid it.
-  const stepTxs = (step: FlowStepId) =>
-    txs.filter(
-      (entry) =>
-        entry.step === step &&
-        (step === "start" ||
-          (step === "coupon" && entry.period !== null && view !== null
-            ? entry.period <= view.periodIndex
-            : entry.period === (view?.periodIndex ?? null))),
-    );
+  const stepTxs = (step: FlowStepId) => txs.filter((entry) => entry.step === step);
   // Behind the flow, the way forward is the filled button. At the end there is no forward.
   const behind = !flow.finished && STEP_ORDER.indexOf(shown) < STEP_ORDER.indexOf(flow.current);
   const nav =
@@ -180,18 +191,21 @@ export function App() {
       </button>
     );
   // One filled button per view: the step's own action, or the way forward.
-  const common = { busy, pending, next: behind ? null : next, nav };
-  const slot = view?.onTime ?? view?.late ?? null;
-  const row =
-    view === null
-      ? null
-      : (timelines.bonds
-          ?.find((bond) => bond.address === view.bond)
-          ?.periods.find((period) => period.index === view.periodIndex) ?? null);
+  const common = { terms, busy, pending, next: behind ? null : next, nav };
+  const slot = observation?.onTime ?? observation?.late ?? null;
+  const observationIndex = terms.observationPeriod;
 
   return (
     <main className="screen" lang="ko" aria-busy={busy}>
-      <StagePane view={view} now={now} timelines={timelines} />
+      <StagePane
+        runId={runId}
+        view={view}
+        now={now}
+        timelines={timelines}
+        terms={terms}
+        observation={observation}
+        cells={cells}
+      />
 
       <section className="desk" aria-label="데모 조작과 기록">
         <StepRail
@@ -212,16 +226,32 @@ export function App() {
           {shown === "start" || view === null ? (
             <StartStep
               {...common}
+              title={titles.start}
               view={view}
               txs={stepTxs("start")}
               onStart={() => void run("start", "start", null, (report) => startDemo(demoConnection(), report))}
             />
           ) : null}
-          {view !== null && shown === "report" ? (
+          {view !== null && shown === "early" ? (
+            <CouponRunStep
+              {...common}
+              id="early"
+              title={titles.early}
+              first={0}
+              last={observationIndex - 1}
+              cells={cells}
+              blocked={view.schedule === null ? "이자 일정 없음" : null}
+              txs={stepTxs("early")}
+              // One transaction per quarter. Each reports itself, with its quarter.
+              onPay={() => void run("early", "early", null, (report) => payQuarters(demoConnection(), report))}
+            />
+          ) : null}
+          {view !== null && observation !== null && shown === "report" ? (
             <ReportStep
               {...common}
-              view={view}
-              row={row}
+              title={titles.report}
+              observation={observation}
+              now={now}
               txs={stepTxs("report")}
               onSubmit={(kind) =>
                 void run(kind, "report", "submit_kpi_report", (report) =>
@@ -233,52 +263,51 @@ export function App() {
           <div hidden={view === null || shown !== "audit"}>
             <AuditorPanel
               bond={view?.bond ?? null}
-              periodIndex={view?.periodIndex ?? null}
-              onTimeHex={view?.onTime?.commitmentHex ?? null}
-              lateHex={view?.late?.commitmentHex ?? null}
-              onTimeAttained={view?.onTime?.attainedScaled ?? null}
-              lateAttained={view?.late?.attainedScaled ?? null}
+              periodIndex={view === null ? null : observationIndex}
+              onTimeHex={observation?.onTime?.commitmentHex ?? null}
+              lateHex={observation?.late?.commitmentHex ?? null}
+              onTimeAttained={observation?.onTime?.attainedScaled ?? null}
+              lateAttained={observation?.late?.attainedScaled ?? null}
               channelSignatureHex={slot?.channelSignatureHex ?? null}
               slotVerifier={slot?.verifier ?? null}
+              lead={flow.current === "audit"}
               onInteract={() => setPinned("audit")}
-              onAudited={() => setAuditedReport(reportKey(view))}
+              onAudited={() => setAuditedReport(reportKey(view, observedReport))}
               nav={nav}
             />
           </div>
-          {view !== null && shown === "crank" ? (
+          {view !== null && observation !== null && shown === "crank" ? (
             <CrankStep
               {...common}
+              title={titles.crank}
               view={view}
+              observation={observation}
+              cells={cells}
               now={now}
-              row={row}
               txs={stepTxs("crank")}
               onCrank={() => void run("crank", "crank", "crank_period", () => crankPeriod(demoConnection()))}
             />
           ) : null}
-          {view !== null && shown === "coupon" ? (
-            <CouponStep
+          {view !== null && observation !== null && shown === "late" ? (
+            <CouponRunStep
               {...common}
-              view={view}
-              txs={stepTxs("coupon")}
-              onPay={() =>
-                void run(
-                  "coupon",
-                  "coupon",
-                  "pay_coupon",
-                  () => payCoupon(demoConnection()),
-                  view.settlement?.couponDue,
-                )
-              }
+              id="late"
+              title={titles.late}
+              first={observationIndex}
+              last={terms.totalPeriods - 1}
+              cells={cells}
+              blocked={observation.phase === "closed" ? null : `${quarterName(observationIndex)} KPI 확정 후`}
+              txs={stepTxs("late")}
+              onPay={() => void run("late", "late", null, (report) => payQuarters(demoConnection(), report))}
             />
           ) : null}
           {view !== null && shown === "close" ? (
             <CloseStep
               {...common}
+              title={titles.close}
               view={view}
               now={now}
-              flow={flow}
               txs={stepTxs("close")}
-              onNext={() => void run("next", "close", "open_next_period", () => openNextPeriod(demoConnection()))}
               onRedeem={() =>
                 // It funds the vault only when the vault is short, so it names its own transaction.
                 void run("redeem", "close", null, (report) => redeemPrincipal(demoConnection(), report))
@@ -299,20 +328,83 @@ export function App() {
   );
 }
 
-/**
- * Names one report: the period, the slot's commitment, its channel transaction
- * and the signed number. A report sent over an earlier one gets a new name.
- */
-function reportKey(view: DemoView | null): string | null {
-  const slot = view?.onTime ?? view?.late ?? null;
-  if (view === null || slot === null) {
-    return null;
-  }
-  return [view.bond, view.periodIndex, slot.commitmentHex, slot.channelSignatureHex, slot.attainedScaled].join(":");
+/** The schedule the bond stores. Before the bond exists, the one the start click will set. */
+function termsOf(view: DemoView | null): BondTerms {
+  return {
+    totalPeriods: view?.schedule?.totalPeriods ?? TOTAL_PERIODS,
+    couponsPerYear: view?.schedule?.couponsPerYear ?? COUPONS_PER_YEAR,
+    observationPeriod: view?.schedule?.observationPeriod ?? OBSERVATION_PERIOD,
+    baseRateBps: BASE_RATE_BPS,
+    stepUpBps: STEP_UP_BPS,
+  };
 }
 
-function flowInput(view: DemoView | null | undefined, auditedReport: string | null): FlowInput | null {
-  if (view === null || view === undefined) {
+/**
+ * The report slots of the KPI quarter. The polled view has them while the bond
+ * is on that quarter. Later quarters hold no report, so the last slots seen
+ * are kept, and read once from the chain after a reload.
+ */
+function useObservationReport(
+  view: DemoView | null,
+  observationPeriod: number,
+  runId: string | null,
+  pulse: number,
+): PeriodReport | null {
+  const [held, setHeld] = useState<{ run: string; report: PeriodReport } | null>(null);
+  const onQuarter = view !== null && view.periodIndex === observationPeriod;
+  const live: PeriodReport | null = onQuarter
+    ? { periodIndex: observationPeriod, onTime: view.onTime, late: view.late }
+    : null;
+  const liveKey = live === null ? null : JSON.stringify(live);
+  useEffect(() => {
+    if (runId !== null && liveKey !== null) {
+      setHeld({ run: runId, report: JSON.parse(liveKey) as PeriodReport });
+    }
+  }, [runId, liveKey]);
+
+  const past = view !== null && view.periodIndex > observationPeriod;
+  const have = held !== null && held.run === runId;
+  useEffect(() => {
+    if (!past || have || runId === null) {
+      return undefined;
+    }
+    let cancelled = false;
+    loadPeriodReport(demoConnection(), observationPeriod)
+      .then((report) => {
+        if (!cancelled) {
+          setHeld({ run: runId, report });
+        }
+      })
+      .catch(() => {
+        // The next action bumps `pulse` and this reads again. The steps show no report until then.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [past, have, runId, observationPeriod, pulse]);
+
+  return live ?? (have ? held.report : null);
+}
+
+/**
+ * Names one report: the quarter, the slot's commitment, its channel transaction
+ * and the signed number. A report sent over an earlier one gets a new name.
+ */
+function reportKey(view: DemoView | null, report: PeriodReport | null): string | null {
+  const slot = report?.onTime ?? report?.late ?? null;
+  if (view === null || report === null || slot === null) {
+    return null;
+  }
+  return [view.bond, report.periodIndex, slot.commitmentHex, slot.channelSignatureHex, slot.attainedScaled].join(":");
+}
+
+function flowInput(
+  view: DemoView | null,
+  terms: BondTerms,
+  observation: ObservationView | null,
+  audited: boolean,
+): FlowInput | null {
+  if (view === null) {
     return null;
   }
   return {
@@ -321,17 +413,47 @@ function flowInput(view: DemoView | null | undefined, auditedReport: string | nu
     clock: view.clock,
     reportDeadline: view.reportDeadline,
     hasOnTimeReport: view.onTime !== null,
-    audited: auditedReport !== null && auditedReport === reportKey(view),
+    audited,
+    totalPeriods: terms.totalPeriods,
+    observationPeriod: terms.observationPeriod,
+    observationOutcome: view.periodIndex > terms.observationPeriod ? (observation?.outcome ?? null) : null,
     cash:
       view.settlement === null
         ? null
         : {
-            couponPaid: view.settlement.currentCouponPaid,
-            couponDuePeriod: view.settlement.couponDue,
+            couponsPaid: view.settlement.coupons.length,
             matured: view.settlement.matured,
             redeemed: view.settlement.redeemed,
           },
   };
+}
+
+/**
+ * One cell per quarter. While a coupon run is sending, the polled view stands
+ * still, so the count of confirmed `pay_coupon` transactions runs ahead of it.
+ */
+function cellsOf(
+  view: DemoView,
+  terms: BondTerms,
+  observation: ObservationView,
+  txs: readonly TxEntry[],
+): QuarterCell[] {
+  const faceValue = view.settlement?.faceValue ?? FACE_VALUE;
+  const confirmed = txs.reduce(
+    (count, tx) => (tx.period !== null && tx.label.includes("pay_coupon") ? Math.max(count, tx.period + 1) : count),
+    0,
+  );
+  return scheduleCells({
+    totalPeriods: terms.totalPeriods,
+    observationPeriod: terms.observationPeriod,
+    baseRateBps: terms.baseRateBps,
+    currentRateBps: view.currentRateBps,
+    observationClosed: observation.phase === "closed",
+    units: Number(view.investor.amount),
+    coupons: view.settlement?.coupons ?? [],
+    paidCount: view.settlement === null ? 0 : confirmed,
+    perUnit: (rateBps) => couponPerUnit(faceValue, rateBps, terms.couponsPerYear),
+  });
 }
 
 /** The button the flow asks for. `null` while it waits on the clock, or at the end. */
@@ -343,18 +465,20 @@ function nextAction(view: DemoView | null, flow: FlowView): ActionId | null {
     return null;
   }
   switch (flow.current) {
+    case "early":
+      return "early";
     case "report":
-      // Met, missed, then met again at the stepped rate.
-      return view.periodIndex === 1 ? "miss" : "met";
-    case "audit":
+      // The miss is the story the demo tells.
+      return "miss";
     case "crank":
       return "crank";
-    case "coupon":
-      return "coupon";
+    case "late":
+      return "late";
     case "close":
       // Before maturity the redeem button is disabled. Nothing is the next thing to press.
-      return flow.wait === null ? flow.closeAction : null;
+      return flow.wait === null ? "redeem" : null;
     default:
+      // The audit panel fills its own buttons.
       return null;
   }
 }

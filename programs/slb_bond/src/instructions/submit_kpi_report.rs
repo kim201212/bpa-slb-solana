@@ -37,6 +37,10 @@ pub fn handler(
     if channel_signature == [0u8; 64] {
         return err!(SlbBondError::ChannelSignatureMissing);
     }
+    // A scheduled bond tests one period. A report anywhere else would decide nothing.
+    if !ctx.accounts.bond.observes(period_index) {
+        return err!(SlbBondError::NotObservationPeriod);
+    }
 
     // The call is spelled out so the source matches the issue text.
     let prev = solana_instructions_sysvar::get_instruction_relative(

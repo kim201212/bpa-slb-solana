@@ -19,6 +19,9 @@ pub fn handler(
     target_scaled: u64,
 ) -> Result<()> {
     require_period_window(period_start, period_end, report_deadline)?;
+    if ctx.accounts.bond.schedule_set && period_index >= ctx.accounts.bond.total_periods {
+        return err!(SlbBondError::ScheduleComplete);
+    }
 
     let bump = ctx.bumps.period;
     let bond_key = ctx.accounts.bond.key();

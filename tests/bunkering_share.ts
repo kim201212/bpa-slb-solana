@@ -401,7 +401,8 @@ describe("bunkering supply CLI", () => {
 
   it("signs the demo share files at 3114000 and 6228000 under the default clean set", () => {
     const metPath = "fixtures/bunkering/share-met.json";
-    const missPath = "fixtures/bunkering/share-miss-period-1.json";
+    // The observation quarter is period 11: the miss document `npm run demo` submits names it.
+    const missPath = "fixtures/bunkering/share-miss-period-11.json";
     const metText = fs.readFileSync(path.join(ROOT, metPath), "utf8").trim();
     const missText = fs.readFileSync(path.join(ROOT, missPath), "utf8").trim();
     const metDoc = JSON.parse(metText) as { schema: string; period_index: number; clean_fuels?: unknown };
@@ -409,7 +410,7 @@ describe("bunkering supply CLI", () => {
     assert.equal(metDoc.schema, BUNKERING_SCHEMA);
     assert.equal(missDoc.schema, BUNKERING_SCHEMA);
     assert.equal(metDoc.period_index, 0);
-    assert.equal(missDoc.period_index, 1);
+    assert.equal(missDoc.period_index, 11);
     // The files state the set, so the commitment covers the definition of "clean".
     assert.deepEqual(metDoc.clean_fuels, DEFAULT_CLEAN_FUELS);
     assert.deepEqual(missDoc.clean_fuels, DEFAULT_CLEAN_FUELS);
@@ -417,7 +418,7 @@ describe("bunkering supply CLI", () => {
     const metCommitment = commitDocument(JSON.parse(metText), parseSalt(DEMO_SALT)).commitment.toString("hex");
     const missCommitment = commitDocument(JSON.parse(missText), parseSalt(DEMO_SALT)).commitment.toString("hex");
     assert.equal(metCommitment, "13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574");
-    assert.equal(missCommitment, "db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d");
+    assert.equal(missCommitment, "a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033");
     // The DCS voyage vector stays the 1,000 t HFO commitment. The demo no longer submits it.
     assert.notEqual(metCommitment, "3dcaa9a655dbf97e34fedb0f8b7eb58274641f1586fb690b8c53ab421757c43b");
 
@@ -429,7 +430,7 @@ describe("bunkering supply CLI", () => {
 
     const missSigned = run(signArgs([], missPath));
     assert.equal(missSigned.status, 0, missSigned.stderr);
-    assert.equal(readU64(messageHex(missSigned.stdout), 48), 1);
+    assert.equal(readU64(messageHex(missSigned.stdout), 48), 11);
     assert.equal(readU64(messageHex(missSigned.stdout), 56), 6_228_000);
     assert.equal(messageHex(missSigned.stdout).slice(65 * 2, 97 * 2), missCommitment);
 
@@ -446,17 +447,22 @@ describe("bunkering supply CLI", () => {
     const plan = fs.readFileSync(path.join(ROOT, "docs/PLAN.md"), "utf8");
     assert.include(plan, "Whether LNG counts as clean was decided 2026-12-04 (#86)");
     assert.notInclude(plan, "Still open, and not decided by this document");
-    assert.include(runbook, "demo: submitted fixtures/bunkering/share-met.json attained=3114000 rating=A");
+    // The met document is sent to a quarter that tests nothing, and the program refuses it.
+    assert.include(runbook, "demo: report on period 0 refused (NotObservationPeriod)");
+    assert.include(demo, "NotObservationPeriod");
     assert.include(
       runbook,
-      "demo: submitted fixtures/bunkering/share-miss-period-1.json attained=6228000 rating=E",
+      "demo: submitted fixtures/bunkering/share-miss-period-11.json attained=6228000 rating=E",
     );
     assert.notInclude(runbook, "demo: submitted fixtures/dcs/");
 
-    // The report step names the fixture file a demo document is.
+    // The report step names the fixture file a demo document takes its supply rows from.
+    // The page reports on the KPI quarter, so it sets period_index itself and names the
+    // base miss file, not the period-1 copy.
     const timeline = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
     assert.include(timeline, metPath);
-    assert.include(timeline, missPath);
+    assert.include(timeline, "fixtures/bunkering/share-miss.json");
+    assert.notInclude(timeline, missPath);
     assert.notInclude(timeline, "fixtures/dcs/container-met.json");
   });
 

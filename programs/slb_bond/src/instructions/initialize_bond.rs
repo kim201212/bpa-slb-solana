@@ -66,6 +66,10 @@ pub fn handler(
     bond.stepped_up = false;
     bond.next_period_index = INITIAL_PERIOD_INDEX + 1;
     bond.bump = ctx.bumps.bond;
+    bond.schedule_set = false;
+    bond.total_periods = 0;
+    bond.coupons_per_year = 1;
+    bond.observation_period = 0;
 
     let period = &mut ctx.accounts.period;
     period.bond = ctx.accounts.bond.key();

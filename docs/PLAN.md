@@ -39,8 +39,8 @@ These are in force. Strategy items (a)–(d) are closed, and (a) is confirmed.
 | Use of proceeds | Pitch framing, not program behavior. Proceeds go first to the low- and zero-carbon fuel supply infrastructure at Busan New Port (부산신항 친환경 복합에너지 터미널): proceeds → infrastructure → lower non-clean share. This is an intended allocation with disclosure, because an SLB is a general-purpose instrument; the coupon depends on the KPI only. The program takes no payment for the units. Recorded 7 Dec 2026 (#110). The coupon and principal payments added in #118 run from the issuer to the investor and do not change this. |
 | Arctic route | The link is indirect: the bond pays for clean-fuel supply at the port the route's ships leave from, and steps the coupon when the port's mix does not move. It does not fund sailings or measure a route's emissions. The program and the supply file name no route. Recorded 7 Dec 2026 (#110). |
 | LNG | Whether LNG counts as clean was decided 2026-12-04 (#86): LNG is excluded from the default `clean_fuels` set: ammonia, biofuel, hydrogen, methanol. When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, that default applies. The share formula does not special-case LNG. |
-| Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo passes a period of about 2.5 minutes and a deadline one minute after period end, so both outcomes run live on the same code. |
-| Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
+| Period | Production shape is a calendar year, with the verified report due 30 Jun of Y+1. `period_start`, `period_end`, and `report_deadline` are arguments. The demo bond now carries a schedule (`set_schedule`): 20 quarterly periods, with the KPI tested once, in period 11 (quarter 12, the end of year three). `npm run demo` gives that one period a live window, by default 2.5 minutes with a deadline one minute after period end, and opens the other 19 with a window that is already over. |
+| Cure | Crank is allowed only once `clock > report_deadline`. The crank reads the on-time report only. A miss or a missing on-time report steps 500 → 525 and the higher rate stays for later periods. The period that missed still pays its own coupon at 500, and the step is paid from the next period's coupon. A later Met leaves the rate at 525. A second miss leaves it at 525. A report submitted after the deadline is stored and leaves the rate and the crank outcome alone. Before the deadline, a newer report from the same verifier replaces that verifier's stored on-time report. A different registered key cannot overwrite it. |
 | Subject | One numeric supply-series ID in `vessel_imo` (demo `1234567`). Capacity fields stay; the share does not divide by deadweight. See [Field mapping](#field-mapping-frozen-names). The bulk-carrier file remains a calculator golden test. It is not the demo KPI. |
 | Authorities | The bond PDA is the mint authority, the freeze authority, and the interest-rate authority. One seed array. |
 | Privacy for the MVP | Salted SHA-256 commitment on-chain. Confidential Balances and Groth16 are follow-on work, on a different mint. |
@@ -52,7 +52,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 - Met: **3.114%** (`attained_scaled = 3_114_000`). Coupon stays **500 bp**.
 - Miss: **6.228%** (`attained_scaled = 6_228_000`). Coupon steps to **525 bp**.
 
-`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With the default `clean_fuels` stated, `verifier sign` writes `3114000` and `6228000`. `npm run demo` submits `fixtures/bunkering/share-met.json` and `fixtures/bunkering/share-miss-period-1.json` on that path and does not pass `--clean-fuels`. Voyage files with no `schema` key still go through `compute_cii`, which yields the same attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Those voyage files stay in the verifier tests. Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
+`fixtures/bunkering/share-met.json` and `share-miss.json` are `busan-port-bunkering-supply/v1` example data. With the default `clean_fuels` stated, `verifier sign` writes `3114000` and `6228000`. `npm run demo` submits `fixtures/bunkering/share-miss-period-11.json` (the same miss with `period_index` 11) on that path and does not pass `--clean-fuels`. It sends `fixtures/bunkering/share-met.json` to period 0 only to show the program refuse it. Voyage files with no `schema` key still go through `compute_cii`, which yields the same attained scaled `3114000` (shown as 3.114%, coupon stays 500 bp) and `6228000` (shown as 6.228%, coupon steps to 525 bp). Those voyage files stay in the verifier tests. Separately, `fixtures/bunkering/busan-supply.example.json` signs `95000000` (95%) under the default. Those are different numbers. The CII calculator's regulatory reference line stays in the architecture doc and is not the bond target.
 
 ## Field mapping (frozen names)
 
@@ -67,11 +67,12 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 ### In the MVP (real on-chain behavior)
 
 - Token-2022 mint. `DefaultAccountState = Frozen`. `InterestBearingConfig` with the bond PDA as rate authority. The program thaws only wallets that have an allowlist account. Transfer hooks stay out.
-- Accounts: `Bond`, `Period`, `KpiReport`, `VerifierRecord`, `KycRecord`.
+- Accounts: `Bond`, `Period`, `KpiReport`, `VerifierRecord`, `KycRecord`. Added later: `Settlement` and `CouponPayment` for the cash leg (#118, #120).
 - `submit_kpi_report` checks an ed25519 precompile instruction in the same transaction and stores the commitment.
 - The program computes met/missed from `attained <= target`. The rating is stored and is disclosure, and the comparison ignores it.
 - `crank_period` is permissionless, runs only after the deadline, and is the only instruction that changes the interest rate.
 - One step, 500 → 525, then the rate stays.
+- Added after the cash leg: a coupon schedule (`set_schedule`). The demo bond pays 20 quarterly coupons at a quarter of the annual rate and tests the KPI in one of them. A bond with no schedule tests every period, as the build of 1–4 Dec did.
 - A small web UI that polls the rate and shows 500 or 525. The same page has a read-only bond timeline and an off-chain auditor hash check (`auditCommitment`).
 - Verifier CLI and a one-shot keeper.
 - Offline CII calculator and a cached THETIS-MRV snapshot, as cross-checks. Voyage files with no `schema` key still go through `compute_cii`. They are public data tools. They are not the bunkering-share KPI.
@@ -79,7 +80,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 ### Fakes, labeled as fakes in the UI and the README
 
 - The external verifier is a demo keypair in `fixtures/keys/`. It is not a BPA key and not a class-society API.
-- `fixtures/bunkering/busan-supply.example.json` is example data and not a BPA statistic. `share-met.json`, `share-miss.json`, and `share-miss-period-1.json` are the same schema and are also example data. `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, not the synthetic DCS voyage JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
+- `fixtures/bunkering/busan-supply.example.json` is example data and not a BPA statistic. `share-met.json`, `share-miss.json`, `share-miss-period-1.json`, and `share-miss-period-11.json` are the same schema and are also example data. `npm run demo` submits `share-miss-period-11.json`, not the synthetic DCS voyage JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
 - KYC is the admin writing an allowlist account. There is no identity provider. Admin succession in the pitch is a multisig; the program still stores one admin pubkey.
 - Proceeds are a story. No instruction takes a payment for the bond units, and nothing on chain records an allocation to the fuel-supply terminal.
 - Coupon and principal are paid in a token the demo mints for itself (#118), a stand-in for a KRW stablecoin and not money. `InterestBearingConfig` is separate: it changes the Token-2022 UI amount over time, mints nothing, and pays nothing. The headline number is the basis-point field.
@@ -89,7 +90,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 
 ### Roadmap (not in the 12.1–12.15 build)
 
-None of the following is implemented. The 5 Dec freeze still means no new account or instruction.
+None of the following is implemented. The 5 Dec freeze was on new accounts and instructions. The cash leg (#118, #120) and the coupon schedule (`set_schedule`) were added after it.
 
 - **KPI direction flag.** Today met is `attained <= target`, which is the right test for a lower-is-better share. A flag would let a later KPI be higher-is-better. Not built.
 - **Multiple KPIs.** Today one attained integer per period steps the coupon. A later bond could carry more than one signed figure. Not built.
@@ -119,6 +120,8 @@ Dev days are 1–4 Dec 2026. Online prelim is 9 Dec. Demo day is 15 Dec.
 
 Times are the demo arguments, not constants in the program.
 
+This list is the two-period script the build was planned around, and it still describes a bond with no schedule. The demo bond now has a 20-quarter schedule, so the runner and the page no longer follow it: no report is accepted in period 0, the KPI is tested once in period 11, and `npm run demo` runs the miss path only. The current runner is in [DEMO.md](DEMO.md) and the current stage script is in [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md).
+
 1. Start a clean local validator and run init. Period length **150 seconds**. Report window **60 seconds**. Deadline = period end + 60 seconds. Target scaled `5_000_000`. Rate **500**.
 2. Allowlist the investor wallet, mint units, show the frozen-by-default behavior with a second wallet that was never allowlisted.
 3. **Met path.** The external verifier submits the on-time report. The UI shows attained **3.114%** and still shows 500, because the rate moves at crank time. The runner submits `fixtures/bunkering/share-met.json`. The file states the default `clean_fuels`, which yields attained scaled `3_114_000`.
@@ -127,7 +130,7 @@ Times are the demo arguments, not constants in the program.
 6. **Miss path.** Either submit the miss report, or submit nothing. After the deadline, crank. UI moves to **525** and the mint's `current_rate` is 525. The runner's miss file is `fixtures/bunkering/share-miss-period-1.json` (attained scaled `6_228_000`, shown as **6.228%**).
 7. Optional beat: submit a late report and crank again. The late report is visible. The rate stays 525. The second crank fails as already closed.
 
-Wall clock for both paths is about eight minutes plus clicks. If the slot is shorter, use the already-submitted laptop in [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) and spend the stage time on the miss. The page hardcodes that deadline at 40 seconds (`DEMO_WINDOW_SECONDS` inside `windowFrom` in `frontend/src/chain.ts`). There is no field that sets a different window. `npm run demo` defaults to a 150-second period and a 60-second report window.
+Wall clock for both paths of that script was about eight minutes plus clicks. The 20-quarter runner waits for one window. The page hardcodes the observation quarter's deadline at 20 seconds (`DEMO_WINDOW_SECONDS` inside `windowFrom` in `frontend/src/chain.ts`). There is no field that sets a different window. `npm run demo` defaults to a 150-second period and a 60-second report window, for the observation quarter only.
 
 ## Day-by-day build order
 

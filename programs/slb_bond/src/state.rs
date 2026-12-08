@@ -19,6 +19,8 @@ pub const OUTCOME_MET: u8 = 1;
 pub const OUTCOME_MISSED_ABSENT: u8 = 2;
 /// On-time attained KPI was above the period target.
 pub const OUTCOME_MISSED_ABOVE_TARGET: u8 = 3;
+/// Closed with no KPI test: a scheduled bond's period that is not its observation period.
+pub const OUTCOME_NOT_OBSERVED: u8 = 4;
 
 /// One sustainability-linked bond.
 ///
@@ -40,6 +42,22 @@ pub struct Bond {
     /// `1` after init creates period `0`. `open_next_period` advances it.
     pub next_period_index: u64,
     pub bump: u8,
+    /// `set_schedule` ran. While false the three fields below are not read:
+    /// every period tests the KPI and pays the full stated rate.
+    pub schedule_set: bool,
+    /// Coupon periods to maturity. `open_next_period` stops at this count.
+    pub total_periods: u64,
+    /// One period's coupon is the annual rate divided by this. `1` until a schedule is set.
+    pub coupons_per_year: u8,
+    /// The one period whose on-time report decides the step-up.
+    pub observation_period: u64,
+}
+
+impl Bond {
+    /// Whether `period_index` tests the KPI.
+    pub fn observes(&self, period_index: u64) -> bool {
+        !self.schedule_set || period_index == self.observation_period
+    }
 }
 
 /// One reporting window for a bond.
@@ -156,9 +174,9 @@ pub struct Settlement {
 pub struct CouponPayment {
     pub bond: Pubkey,
     pub period_index: u64,
-    /// `Period.rate_after_bps` of that period.
+    /// `Period.coupon_rate_bps` of that period: the annual rate it pays.
     pub rate_bps: u16,
-    /// `face_value * rate_bps / 10_000`, rounded down.
+    /// `face_value * rate_bps / (10_000 * coupons_per_year)`, rounded down.
     pub per_unit: u64,
     /// Bond mint supply when paid. `amount` is `per_unit * units`.
     pub units: u64,

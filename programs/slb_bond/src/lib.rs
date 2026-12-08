@@ -47,6 +47,7 @@ use instructions::mint_to_investor::MintToInvestor;
 use instructions::open_next_period::OpenNextPeriod;
 use instructions::pay_coupon::PayCoupon;
 use instructions::redeem_principal::RedeemPrincipal;
+use instructions::set_schedule::SetSchedule;
 use instructions::submit_kpi_report::SubmitKpiReport;
 
 // `#[program]` re-exports these from the crate root. `#[derive(Accounts)]`
@@ -99,6 +100,10 @@ pub use instructions::pay_coupon::__cpi_client_accounts_pay_coupon;
 pub use instructions::redeem_principal::__client_accounts_redeem_principal;
 #[doc(hidden)]
 pub use instructions::redeem_principal::__cpi_client_accounts_redeem_principal;
+#[doc(hidden)]
+pub use instructions::set_schedule::__client_accounts_set_schedule;
+#[doc(hidden)]
+pub use instructions::set_schedule::__cpi_client_accounts_set_schedule;
 #[doc(hidden)]
 pub use instructions::submit_kpi_report::__client_accounts_submit_kpi_report;
 #[doc(hidden)]
@@ -232,6 +237,25 @@ pub mod slb_bond {
             period_end,
             report_deadline,
             target_scaled,
+        )
+    }
+
+    /// Give the bond a coupon schedule: how many periods to maturity, how
+    /// many coupons a year, and the one period whose report decides the
+    /// step-up. Admin only, once, while period 0 is the only period and open.
+    pub fn set_schedule(
+        ctx: Context<SetSchedule>,
+        bond_id: u64,
+        total_periods: u64,
+        coupons_per_year: u8,
+        observation_period: u64,
+    ) -> Result<()> {
+        instructions::set_schedule::handler(
+            ctx,
+            bond_id,
+            total_periods,
+            coupons_per_year,
+            observation_period,
         )
     }
 

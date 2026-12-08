@@ -1,39 +1,49 @@
 import { type CSSProperties } from "react";
-import { PeriodLedger, type BondTimelines } from "./BondTimeline";
-import {
-  BASE_RATE_BPS,
-  DEMO_WINDOW_SECONDS,
-  STEP_UP_BPS,
-  TARGET_SCALED,
-  formatKpi,
-  type DemoView,
-} from "./chain";
+import { CouponSchedule, type BondTimelines } from "./BondTimeline";
+import { periodPercent, quarterInYear, quarterName, type BondTerms, type QuarterCell } from "./bondTerms";
+import { DEMO_WINDOW_SECONDS, TARGET_SCALED, formatCash, formatKpi, type DemoView } from "./chain";
+import { annualPercent } from "./demoFlow";
 import { Icon, formatRemaining } from "./Ledger";
+import type { ObservationView } from "./observation";
 import { COUNT_UP_MS } from "./rateMotion";
 import { useCouponMotion } from "./useCouponMotion";
 
-const PERIOD_OPEN = 0;
 const OUTCOME_MET = 1;
 const OUTCOME_MISSED_ABSENT = 2;
 
 /**
  * The left half. It stays put while the steps change on the right: the coupon
- * and its one step, the submitted share against the target, and one row per
- * period.
+ * as an annual rate and its one step, the KPI quarter's share against the
+ * target, and the schedule of every quarter's coupon.
  */
 export function StagePane({
+  runId,
   view,
   now,
   timelines,
+  terms,
+  observation,
+  cells,
 }: {
+  /** Names one run of the demo. The schedule starts over with it. */
+  runId: string | null;
   view: DemoView | null;
   /** The chain clock, ticking between polls. */
   now: number | null;
   timelines: BondTimelines;
+  terms: BondTerms;
+  /** The KPI quarter. `null` before the bond exists. */
+  observation: ObservationView | null;
+  cells: readonly QuarterCell[];
 }) {
   const coupon = useCouponMotion(view?.currentRateBps ?? null);
   const bond = view === null ? null : (timelines.bonds?.find((row) => row.address === view.bond) ?? null);
-  const rate = view?.currentRateBps ?? BASE_RATE_BPS;
+  const rate = view?.currentRateBps ?? terms.baseRateBps;
+  const stepped = terms.baseRateBps + terms.stepUpBps;
+  const following = quarterName(terms.observationPeriod + 1);
+  const perUnit = cells.find((cell) => cell.rateBps === rate)?.perUnit ?? null;
+  // The KPI quarter closed without a step: the one chance to step up has passed.
+  const held = observation?.phase === "closed" && view?.steppedUp === false;
 
   return (
     <section className="stage" aria-label="채권 요약">
@@ -49,42 +59,50 @@ export function StagePane({
             {view === null ? "쿠폰 · 발행 조건" : "쿠폰"}
           </p>
           <p className="rate-live" aria-live="polite">
-            {coupon.announcement}
+            {coupon.announcement === "" ? "" : `쿠폰 ${annualPercent(rate)}`}
           </p>
           <p
             className={coupon.stepping ? "figure figure-step" : "figure"}
             aria-describedby="coupon-label"
             style={coupon.stepping ? ({ "--count-ms": `${COUNT_UP_MS}ms` } as CSSProperties) : undefined}
           >
-            <span className="digits">{coupon.display ?? rate}</span>
-            <span className="unit">bp</span>
+            <span className="unit">연</span>
+            <span className="digits">{((coupon.display ?? rate) / 100).toFixed(2)}</span>
+            <span className="unit">%</span>
           </p>
         </div>
-        <RateStair steppedUp={view?.steppedUp ?? false} />
-        {view === null ? null : (
-          <p className="mono-caption">
-            채권 쿠폰 {view.currentRateBps} bp · 토큰 표시 금리 {view.mintRate} bp
-            {view.steppedUp ? " · 스텝업은 다음 기간 이자부터" : ""}
-          </p>
-        )}
+        <RateStair terms={terms} steppedUp={view?.steppedUp ?? false} held={held} />
+        <p className="rate-caption">
+          분기 {periodPercent(rate, terms.couponsPerYear)} · {rate} bp
+          {perUnit === null ? "" : ` · 단위당 ${formatCash(perUnit)}`}
+          {view?.steppedUp
+            ? ` · ${following} 이자부터 적용`
+            : held
+              ? ` · ${quarterName(terms.observationPeriod)} 달성 · 만기까지 유지`
+              : ` · 미달 시 ${following}부터 ${annualPercent(stepped)}`}
+        </p>
         {view?.ratesDiffer ? (
           <p className="error" role="alert">
-            채권 쿠폰 ≠ 토큰 표시 금리
+            채권 쿠폰 {annualPercent(view.currentRateBps)} ≠ 토큰 표시 금리 {annualPercent(view.mintRate)}
           </p>
         ) : null}
       </div>
 
-      <ShareRead view={view} now={now} />
+      <ShareRead view={view} terms={terms} observation={observation} now={now} />
 
-      {view === null ? (
+      {view === null || observation === null ? (
         <p className="empty-lead">이 검증기에는 아직 데모 채권이 없습니다.</p>
       ) : (
-        <PeriodLedger
+        <CouponSchedule
+          key={runId ?? "none"}
           bond={bond}
           entering={timelines.entering}
           settlement={view.settlement}
           investorUnits={Number(view.investor.amount)}
           now={now}
+          terms={terms}
+          cells={cells}
+          observation={observation}
         />
       )}
       {timelines.error !== null && view !== null ? (
@@ -102,14 +120,26 @@ export function StagePane({
  * The coupon rule as a stair: a tread at the base rate, one riser, a tread at
  * the stepped rate. The tread the bond stands on is solid.
  */
-function RateStair({ steppedUp }: { steppedUp: boolean }) {
-  const stepped = BASE_RATE_BPS + STEP_UP_BPS;
+function RateStair({
+  terms,
+  steppedUp,
+  held,
+}: {
+  terms: BondTerms;
+  steppedUp: boolean;
+  /** The KPI was met, so the upper tread will not be taken. */
+  held: boolean;
+}) {
+  const base = annualPercent(terms.baseRateBps);
+  const stepped = annualPercent(terms.baseRateBps + terms.stepUpBps);
   const label = steppedUp
-    ? `쿠폰 단계: 기본 ${BASE_RATE_BPS} bp에서 ${stepped} bp로 한 번 올랐습니다.`
-    : `쿠폰 단계: 지금 기본 ${BASE_RATE_BPS} bp. 목표 초과나 미제출이면 ${stepped} bp로 한 번 오릅니다.`;
+    ? `쿠폰 단계: 기본 ${base}에서 ${stepped}로 한 번 올랐습니다.`
+    : held
+      ? `쿠폰 단계: 기본 ${base} 유지. KPI를 달성해 ${stepped}로 오르지 않습니다.`
+      : `쿠폰 단계: 지금 기본 ${base}. 목표 초과나 미제출이면 다음 분기부터 ${stepped}로 한 번 오릅니다.`;
   return (
     <svg
-      className={steppedUp ? "stair stair-up" : "stair"}
+      className={steppedUp ? "stair stair-up" : held ? "stair stair-held" : "stair"}
       viewBox="0 0 264 116"
       width="264"
       height="116"
@@ -120,19 +150,19 @@ function RateStair({ steppedUp }: { steppedUp: boolean }) {
       <path className="stair-base" d="M4 84H104" />
       <circle className="stair-mark" cx="54" cy="84" r="6" />
       <text x="4" y="108">
-        <tspan className="stair-rate">{BASE_RATE_BPS} bp</tspan>
+        <tspan className="stair-rate">{base}</tspan>
         <tspan className="stair-note" dx="8">
           기본
         </tspan>
       </text>
       <text x="116" y="28">
-        <tspan className="stair-rate stair-rate-up">{stepped} bp</tspan>
+        <tspan className="stair-rate stair-rate-up">{stepped}</tspan>
         <tspan className="stair-note" dx="8">
-          초과 · 미제출
+          한 번만
         </tspan>
       </text>
       <text className="stair-note" x="116" y="62">
-        +{STEP_UP_BPS} bp · 한 번만
+        미달 · 미제출 시 +{terms.stepUpBps} bp
       </text>
     </svg>
   );
@@ -140,36 +170,59 @@ function RateStair({ steppedUp }: { steppedUp: boolean }) {
 
 type Verdict = { tone: "met" | "miss" | "none"; word: string; note: string };
 
-/** What the chain holds for this period, read against the target. */
-function verdictOf(view: DemoView, pastDeadline: boolean): Verdict {
-  if (view.outcome !== PERIOD_OPEN) {
-    if (view.outcome === OUTCOME_MET) {
-      return { tone: "met", word: "달성", note: "확정" };
+/** What the chain holds for the KPI quarter, read against the target. */
+function verdictOf(observation: ObservationView, pastDeadline: boolean): Verdict {
+  const quarter = quarterName(observation.index);
+  if (observation.phase === "ahead") {
+    return { tone: "none", word: `${quarter}에 판정`, note: "판정 전" };
+  }
+  if (observation.phase === "closed") {
+    if (observation.outcome === OUTCOME_MET) {
+      return { tone: "met", word: "달성", note: `${quarter} 확정` };
     }
     return {
       tone: "miss",
-      word: view.outcome === OUTCOME_MISSED_ABSENT ? "미제출" : "미달",
-      note: "확정",
+      word: observation.outcome === OUTCOME_MISSED_ABSENT ? "미제출" : "미달",
+      note: `${quarter} 확정`,
     };
   }
-  if (view.onTime === null) {
+  if (observation.onTime === null) {
     return pastDeadline
       ? { tone: "miss", word: "미제출", note: "확정 전" }
-      : { tone: "none", word: "보고 없음", note: "기한 전" };
+      : { tone: "none", word: "보고 대기", note: "기한 전" };
   }
-  return view.onTime.attainedScaled <= view.targetScaled
+  return observation.onTime.attainedScaled <= observation.targetScaled
     ? { tone: "met", word: "달성", note: "확정 전" }
     : { tone: "miss", word: "미달", note: "확정 전" };
 }
 
-/** The submitted share beside the target, the verdict, and both on one track. */
-function ShareRead({ view, now }: { view: DemoView | null; now: number | null }) {
-  const targetScaled = view?.targetScaled ?? TARGET_SCALED;
-  const attainedScaled = view?.onTime?.attainedScaled ?? null;
-  const remaining = view === null || now === null ? null : view.reportDeadline - now;
-  const pastDeadline = view !== null && (view.clock > view.reportDeadline || (remaining !== null && remaining < 0));
+/**
+ * The KPI is tested once. Before that quarter the block says when; during it,
+ * the submitted share beside the target and the deadline; after it, the result.
+ */
+function ShareRead({
+  view,
+  terms,
+  observation,
+  now,
+}: {
+  view: DemoView | null;
+  terms: BondTerms;
+  observation: ObservationView | null;
+  now: number | null;
+}) {
+  const targetScaled = observation?.targetScaled ?? TARGET_SCALED;
+  const ahead = observation === null || observation.phase === "ahead";
+  const attainedScaled = observation?.attainedScaled ?? null;
+  const deadline = observation?.phase === "open" ? observation.reportDeadline : null;
+  const remaining = deadline === null || now === null ? null : deadline - now;
+  const pastDeadline =
+    view !== null && deadline !== null && (view.clock > deadline || (remaining !== null && remaining < 0));
+  const index = terms.observationPeriod;
   const verdict: Verdict =
-    view === null ? { tone: "none", word: "보고 없음", note: "발행 전" } : verdictOf(view, pastDeadline);
+    observation === null
+      ? { tone: "none", word: `${quarterName(index)}에 판정`, note: "발행 전" }
+      : verdictOf(observation, pastDeadline);
   const over = attainedScaled !== null && attainedScaled > targetScaled;
 
   return (
@@ -177,9 +230,11 @@ function ShareRead({ view, now }: { view: DemoView | null; now: number | null })
       <div className="kpi-head">
         <p className="label">
           비청정 연료 비중
-          {view === null ? null : <span className="kpi-period">기간 {view.periodIndex}</span>}
+          <span className="kpi-period">
+            KPI 판정 {quarterName(index)} · {quarterInYear(index, terms.couponsPerYear)} 1회
+          </span>
         </p>
-        {view === null || remaining === null || view.outcome !== PERIOD_OPEN ? null : (
+        {remaining === null ? null : (
           <p className="kpi-clock" role="timer" aria-label="보고 기한">
             <span className="k">보고 기한</span>
             <b>{remaining >= 0 ? formatRemaining(remaining) : "경과"}</b>
@@ -190,16 +245,20 @@ function ShareRead({ view, now }: { view: DemoView | null; now: number | null })
         )}
       </div>
 
-      <div className="kpi-read">
-        <p className="read">
-          <span className="k">제출</span>
-          <b className={attainedScaled === null ? "read-none" : over ? "read-over" : "read-met"}>
-            {attainedScaled === null ? "—" : formatKpi(attainedScaled)}
-          </b>
-        </p>
-        <p className="read-cmp" aria-hidden="true">
-          {attainedScaled === null ? "" : over ? ">" : "≤"}
-        </p>
+      <div className={ahead ? "kpi-read kpi-read-ahead" : "kpi-read"}>
+        {ahead ? null : (
+          <>
+            <p className="read">
+              <span className="k">제출</span>
+              <b className={attainedScaled === null ? "read-none" : over ? "read-over" : "read-met"}>
+                {attainedScaled === null ? "—" : formatKpi(attainedScaled)}
+              </b>
+            </p>
+            <p className="read-cmp" aria-hidden="true">
+              {attainedScaled === null ? "" : over ? ">" : "≤"}
+            </p>
+          </>
+        )}
         <p className="read">
           <span className="k">목표 · 이하</span>
           <b>{formatKpi(targetScaled)}</b>
@@ -211,9 +270,9 @@ function ShareRead({ view, now }: { view: DemoView | null; now: number | null })
         </p>
       </div>
 
-      <ShareRail targetScaled={targetScaled} attainedScaled={attainedScaled} />
-      {view !== null && view.onTime === null && view.late !== null ? (
-        <p className="kpi-late">지연 보고 {view.late.attainedLabel} · 판정 제외</p>
+      <ShareRail targetScaled={targetScaled} attainedScaled={ahead ? null : attainedScaled} />
+      {observation !== null && observation.onTime === null && observation.late !== null ? (
+        <p className="kpi-late">지연 보고 {observation.late.attainedLabel} · 판정 제외</p>
       ) : null}
     </div>
   );

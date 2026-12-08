@@ -2,7 +2,8 @@
 //! instruction. Admin only, once per period, periods in order.
 //!
 //! The rate is `Period.coupon_rate_bps`: the bond's rate before that
-//! period's crank. A period that misses still pays its own coupon at the
+//! period's crank. It is an annual rate. One period pays it divided by
+//! `Bond.coupons_per_year`, which is `1` on a bond with no schedule. A period that misses still pays its own coupon at the
 //! old rate, and the next period pays the stepped one.
 //!
 //! The remaining accounts are pairs: a holder's bond token account, then
@@ -38,7 +39,11 @@ pub fn handler<'info>(
         return err!(SlbBondError::CouponOutOfOrder);
     }
     let rate_bps = ctx.accounts.period.coupon_rate_bps;
-    let per_unit = coupon_per_unit(ctx.accounts.settlement.face_value, rate_bps)?;
+    let per_unit = coupon_per_unit(
+        ctx.accounts.settlement.face_value,
+        rate_bps,
+        ctx.accounts.bond.coupons_per_year,
+    )?;
 
     if ctx.remaining_accounts.len() % 2 != 0 {
         return err!(SlbBondError::HolderAccountInvalid);

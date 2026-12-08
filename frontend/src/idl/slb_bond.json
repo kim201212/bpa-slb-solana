@@ -1577,6 +1577,112 @@
       ]
     },
     {
+      "name": "set_schedule",
+      "docs": [
+        "Give the bond a coupon schedule: how many periods to maturity, how",
+        "many coupons a year, and the one period whose report decides the",
+        "step-up. Admin only, once, while period 0 is the only period and open."
+      ],
+      "discriminator": [
+        224,
+        44,
+        153,
+        248,
+        237,
+        182,
+        26,
+        154
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "first_period",
+          "docs": [
+            "Period 0. The schedule decides how it is cranked, so it must not be closed yet."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  105,
+                  111,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        },
+        {
+          "name": "total_periods",
+          "type": "u64"
+        },
+        {
+          "name": "coupons_per_year",
+          "type": "u8"
+        },
+        {
+          "name": "observation_period",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "submit_kpi_report",
       "docs": [
         "Write the on-time slot, or the late slot after the deadline.",
@@ -2052,6 +2158,31 @@
       "code": 6044,
       "name": "PaymentMintHasExtensions",
       "msg": "payment mint must have no Token-2022 extensions"
+    },
+    {
+      "code": 6045,
+      "name": "ScheduleInvalid",
+      "msg": "schedule needs at least one period and one coupon a year, and an observation period inside it"
+    },
+    {
+      "code": 6046,
+      "name": "ScheduleAlreadySet",
+      "msg": "the bond already has a schedule"
+    },
+    {
+      "code": 6047,
+      "name": "ScheduleTooLate",
+      "msg": "a schedule can only be set while period 0 is the only period and is open"
+    },
+    {
+      "code": 6048,
+      "name": "ScheduleComplete",
+      "msg": "the schedule has no period after its last one"
+    },
+    {
+      "code": 6049,
+      "name": "NotObservationPeriod",
+      "msg": "this period is not the bond's observation period and takes no report"
     }
   ],
   "types": [
@@ -2114,6 +2245,35 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "schedule_set",
+            "docs": [
+              "`set_schedule` ran. While false the three fields below are not read:",
+              "every period tests the KPI and pays the full stated rate."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "total_periods",
+            "docs": [
+              "Coupon periods to maturity. `open_next_period` stops at this count."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "coupons_per_year",
+            "docs": [
+              "One period's coupon is the annual rate divided by this. `1` until a schedule is set."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "observation_period",
+            "docs": [
+              "The one period whose on-time report decides the step-up."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -2138,14 +2298,14 @@
           {
             "name": "rate_bps",
             "docs": [
-              "`Period.rate_after_bps` of that period."
+              "`Period.coupon_rate_bps` of that period: the annual rate it pays."
             ],
             "type": "u16"
           },
           {
             "name": "per_unit",
             "docs": [
-              "`face_value * rate_bps / 10_000`, rounded down."
+              "`face_value * rate_bps / (10_000 * coupons_per_year)`, rounded down."
             ],
             "type": "u64"
           },

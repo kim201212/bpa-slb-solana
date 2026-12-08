@@ -5,6 +5,7 @@ import { canonicalJson } from "../../services/verifier/src/canonical";
 import { fetchDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
 import { auditReport, type AuditKind } from "./auditReport";
+import { quarterName } from "./bondTerms";
 import { channelClient, signatureBase58 } from "./chain";
 import { Kv, KvRow, Sig } from "./Ledger";
 import { disclosedDocumentFor } from "./periodCommitment";
@@ -48,6 +49,7 @@ export function AuditorPanel({
   lateAttained,
   channelSignatureHex,
   slotVerifier,
+  lead,
   onInteract,
   onAudited,
   nav,
@@ -65,6 +67,8 @@ export function AuditorPanel({
   channelSignatureHex: string | null;
   /** Verifier pubkey of that slot. */
   slotVerifier: string | null;
+  /** The audit is the flow's current step, so this panel's next button is the filled one. */
+  lead: boolean;
   /** The presenter touched this panel. The page then stays on it when the clock moves the flow on. */
   onInteract: () => void;
   /** A document was compared with the on-chain commitment of the report on screen. */
@@ -127,7 +131,7 @@ export function AuditorPanel({
           : !sameBond
             ? `채널 문서의 채권 ${fetched.disclosure.bond} ≠ 이 채권`
             : !samePeriod
-              ? `채널 문서의 기간 ${fetched.disclosure.periodIndex} ≠ 이 기간`
+              ? `채널 문서 ${quarterName(fetched.disclosure.periodIndex)} ≠ 이 보고의 분기`
               : "채널에서 불러옴 · 검증기관 서명 확인",
       });
     } catch (err) {
@@ -179,7 +183,7 @@ export function AuditorPanel({
       <header className="step-head">
         <h2>
           감사 · 해시 대조
-          {periodIndex === null ? null : <span className="step-period">기간 {periodIndex}</span>}
+          {periodIndex === null ? null : <span className="step-period">{quarterName(periodIndex)}</span>}
         </h2>
         <div className="step-side">
           <p className="step-status">{onChainHex === null || slot === null ? "대조할 보고 없음" : `${slotLabel} 보고`}</p>
@@ -190,7 +194,7 @@ export function AuditorPanel({
       <div className="actions">
         <button
           type="button"
-          className={!hasText && channelSignatureHex !== null ? "next-action" : undefined}
+          className={lead && !hasText && channelSignatureHex !== null ? "next-action" : undefined}
           disabled={channelSignatureHex === null}
           onClick={() => {
             onInteract();
@@ -201,7 +205,7 @@ export function AuditorPanel({
         </button>
         <button
           type="button"
-          className={hasText && verdict === null ? "next-action" : undefined}
+          className={lead && hasText && verdict === null ? "next-action" : undefined}
           onClick={() => {
             onInteract();
             check();
@@ -314,7 +318,7 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
   if (verdict.kind === "absent") {
     return (
       <Kv label="재계산" stacked>
-        <KvRow k="체인">이 기간에 보고된 원문 해시 없음</KvRow>
+        <KvRow k="체인">보고된 원문 해시 없음</KvRow>
         <KvRow k="재계산">
           <Sig value={verdict.recomputed} name="재계산 해시" full />
         </KvRow>
@@ -350,13 +354,13 @@ function NumberLine({
   }
   const attained = `${scaledToPercent(verdict.attainedScaled)}%`;
   if (!verdict.numberChecked || verdict.computedScaled === null) {
-    return <p className="auditor-number">해시 = · 비중 재계산 불가 · 체인 attained {attained}</p>;
+    return <p className="auditor-number">해시 = · 비중 재계산 불가 · 보고 수치 {attained}</p>;
   }
   const computed = `${scaledToPercent(verdict.computedScaled)}%`;
   const relation = verdict.kind === "match" ? "=" : "≠";
   return (
     <p className="auditor-number">
-      해시 = · 문서 비중 <b>{computed}</b> {relation} 체인 attained <b>{attained}</b>
+      해시 = · 문서 비중 <b>{computed}</b> {relation} 보고 수치 <b>{attained}</b>
     </p>
   );
 }

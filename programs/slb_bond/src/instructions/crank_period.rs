@@ -5,6 +5,10 @@
 //! first time. Later periods leave that rate where it is. Met does not call
 //! `UpdateRate`. The late slot is ignored.
 //!
+//! On a bond with a schedule, only the observation period is tested. Every
+//! other period closes as `OUTCOME_NOT_OBSERVED`: its report slot is not
+//! read and the rate does not move.
+//!
 //! The step takes effect from the next period's coupon. This period's
 //! coupon is paid at the rate the bond had before the crank, which the
 //! period keeps as `coupon_rate_bps`.
@@ -17,7 +21,7 @@ use anchor_spl::token_2022_extensions::{
 
 use crate::error::SlbBondError;
 use crate::period::{classify_on_time_report, clock_after_deadline};
-use crate::state::{Bond, KpiReport, Period, OUTCOME_MET, OUTCOME_OPEN};
+use crate::state::{Bond, KpiReport, Period, OUTCOME_MET, OUTCOME_NOT_OBSERVED, OUTCOME_OPEN};
 
 pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> Result<()> {
     // Time comes from the sysvar. There is no clock account on this instruction.
@@ -32,8 +36,10 @@ pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> R
     let target = ctx.accounts.period.target_scaled;
     // Read before any step: this period's own coupon does not carry it.
     let coupon_rate = ctx.accounts.bond.current_rate_bps;
+    let observed = ctx.accounts.bond.observes(ctx.accounts.period.index);
     let report = load_kpi_report(&ctx.accounts.kpi_report)?;
     let (outcome, attained, commitment) = match report.as_ref() {
+        _ if !observed => (OUTCOME_NOT_OBSERVED, 0, [0u8; 32]),
         Some(report) if report.on_time_present => (
             classify_on_time_report(true, report.on_time_attained_scaled, target),
             report.on_time_attained_scaled,
@@ -44,7 +50,8 @@ pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> R
 
     // A miss is final. Write the bond and the period only after the CPI, so a
     // rejected mint or token program leaves both rates at the pre-crank value.
-    if outcome != OUTCOME_MET && !ctx.accounts.bond.stepped_up {
+    let missed = outcome != OUTCOME_MET && outcome != OUTCOME_NOT_OBSERVED;
+    if missed && !ctx.accounts.bond.stepped_up {
         let stepped = stepped_rate(
             ctx.accounts.bond.base_rate_bps,
             ctx.accounts.bond.step_up_bps,

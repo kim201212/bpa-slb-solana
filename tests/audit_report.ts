@@ -95,7 +95,7 @@ describe("auditor: hash and number", () => {
     // The buttons live on the step panels.
     const steps = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
     assert.include(steps, 'onSubmit("misreport")');
-    for (const label of ["달성 제출", "미달 제출", "잘못된 보고 제출", "Crank", "이자 지급", "다음 기간 열기", "만기 상환"]) {
+    for (const label of ["달성 제출", "미달 제출", "잘못된 보고 제출", "KPI 확정", "이자 지급", "만기 상환"]) {
       assert.include(steps, label);
     }
   });

@@ -38,6 +38,15 @@ describe("demo miss commitment", () => {
     assert.notEqual(period1, MISS_COMMITMENT_HEX);
 
     assert.equal(Buffer.from(await demoDataCommitment("miss", 1)).toString("hex"), period1);
+
+    // The observation quarter, period 11: the file `npm run demo` submits and the page's miss document.
+    const period11File = fs
+      .readFileSync(path.join(ROOT, "fixtures/bunkering/share-miss-period-11.json"), "utf8")
+      .trim();
+    assert.equal(canonicalJson(missVoyage(11)), period11File);
+    const period11 = Buffer.from(await missCommitmentForPeriod(11)).toString("hex");
+    assert.equal(period11, "a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033");
+    assert.equal(period11, commitDocument(JSON.parse(period11File) as unknown, parseSalt(DEMO_SALT)).commitment.toString("hex"));
     const matching = JSON.parse(
       fs.readFileSync(path.join(ROOT, "fixtures/auditor/matching.json"), "utf8"),
     ) as unknown;

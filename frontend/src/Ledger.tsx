@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { quarterName } from "./bondTerms";
 import type { SentTx } from "./chain";
 import type { FlowStepId } from "./demoFlow";
 
-/** A transaction the page sent, with the step and period it belongs to. */
+/** A transaction the page sent, with the step and quarter it belongs to. */
 export interface TxEntry extends SentTx {
   id: number;
   step: FlowStepId;
-  /** The step's name on the rail when this was sent. The last step is renamed per period. */
+  /** The step's name on the rail when this was sent. */
   stepTitle: string;
-  /** `null` for the start step, which runs before any period is on screen. */
+  /** Zero-based quarter the transaction acts on. `null` for the issue and the redemption. */
   period: number | null;
 }
 
-type IconName = "check" | "cross" | "dash" | "copy" | "up" | "chevron" | "arrow";
+type IconName = "check" | "cross" | "dash" | "copy" | "up" | "chevron" | "arrow" | "mark";
 
 const ICON_PATHS: Record<IconName, string> = {
   check: "M3.5 8.5l3 3 6-7",
@@ -22,6 +23,7 @@ const ICON_PATHS: Record<IconName, string> = {
   up: "M8 13V3M4 7l4-4 4 4",
   chevron: "M4 6l4 4 4-4",
   arrow: "M3 8h10M9 4l4 4-4 4",
+  mark: "M8 2.5l5.5 5.5L8 13.5 2.5 8z",
 };
 
 /** One stroke family, drawn in the text colour. Decorative: the text beside it carries the meaning. */
@@ -74,7 +76,18 @@ async function copyText(value: string): Promise<boolean> {
  * value in the tooltip and on the copy button. `full` keeps every character,
  * for the two hashes an auditor compares by eye.
  */
-export function Sig({ value, name, full = false }: { value: string; name: string; full?: boolean }) {
+export function Sig({
+  value,
+  name,
+  full = false,
+  keep = 8,
+}: {
+  value: string;
+  name: string;
+  full?: boolean;
+  /** Characters kept at each end of the shortened value. */
+  keep?: number;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
 
@@ -100,7 +113,7 @@ export function Sig({ value, name, full = false }: { value: string; name: string
 
   return (
     <span className={full ? "sig sig-full" : "sig"}>
-      <code title={value}>{full ? value : middle(value)}</code>
+      <code title={value}>{full ? value : middle(value, keep)}</code>
       <button type="button" className="copy" aria-label={`${name} 복사`} onClick={() => void copy()}>
         <Icon name={copied ? "check" : "copy"} />
       </button>
@@ -140,25 +153,47 @@ export function KvRow({ k, children, tone }: { k: ReactNode; children: ReactNode
 
 const LAYER_LABEL: Record<SentTx["layer"], string> = { l1: "L1", channel: "채널" };
 
-/** The transactions one step sent. */
+/** The transactions one step sent. Steps that act on quarters name the quarter on each row. */
 export function TxList({ entries }: { entries: TxEntry[] }) {
   if (entries.length === 0) {
     return null;
   }
+  const quartered = entries.some((entry) => entry.period !== null);
   return (
     <section className="tx" aria-label="이 단계의 TX">
       <h3 className="sr-only">TX</h3>
-      <ul className="tx-list">
+      <ul className={quartered ? "tx-list tx-quartered" : "tx-list"}>
         {entries.map((entry) => (
           <li key={entry.id}>
             <span className={`layer layer-${entry.layer}`}>{LAYER_LABEL[entry.layer]}</span>
-            <span className="tx-label">{entry.label}</span>
-            <Sig value={entry.signature} name={`${entry.label} TX`} />
+            {quartered ? (
+              <span className="tx-quarter">{entry.period === null ? "" : quarterName(entry.period)}</span>
+            ) : null}
+            <span className="tx-label" title={entry.label}>
+              {entry.label}
+            </span>
+            <Sig value={entry.signature} name={`${txName(entry)} TX`} keep={quartered ? 5 : 8} />
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+/** `3분기 pay_coupon`: what tells one copy button from the next in a list of like rows. */
+function txName(entry: TxEntry): string {
+  return entry.period === null ? entry.label : `${quarterName(entry.period)} ${entry.label}`;
+}
+
+/** `발행`, `3분기 이자`, `KPI 보고 · 12분기`: where in the run a transaction was sent. */
+function txPlace(entry: TxEntry): string {
+  if (entry.period === null) {
+    return entry.stepTitle;
+  }
+  if (entry.step === "early" || entry.step === "late") {
+    return `${quarterName(entry.period)} 이자`;
+  }
+  return `${entry.stepTitle} · ${quarterName(entry.period)}`;
 }
 
 /** Every transaction this tab sent, newest first, behind one bar at the foot of the desk. */
@@ -183,7 +218,10 @@ export function TxLog({ entries }: { entries: TxEntry[] }) {
         ) : (
           <span className="txlog-latest">
             <span className={`layer layer-${latest.layer}`}>{LAYER_LABEL[latest.layer]}</span>
-            <span className="tx-label">{latest.label}</span>
+            <span className="txlog-step">{txPlace(latest)}</span>
+            <span className="tx-label" title={latest.label}>
+              {latest.label}
+            </span>
             <Sig value={latest.signature} name="최근 TX" />
           </span>
         )}
@@ -192,15 +230,12 @@ export function TxLog({ entries }: { entries: TxEntry[] }) {
         {[...entries].reverse().map((entry) => (
           <li key={entry.id}>
             <span className="txlog-n">{entry.id}</span>
-            <span className="txlog-step">
-              {entry.stepTitle}
-              {entry.period === null ? "" : ` · 기간 ${entry.period}`}
-            </span>
+            <span className="txlog-step">{txPlace(entry)}</span>
             <span className={`layer layer-${entry.layer}`}>{LAYER_LABEL[entry.layer]}</span>
             <span className="tx-label" title={entry.label}>
               {entry.label}
             </span>
-            <Sig value={entry.signature} name={`${entry.label} TX`} />
+            <Sig value={entry.signature} name={`${txName(entry)} TX`} keep={6} />
           </li>
         ))}
       </ol>

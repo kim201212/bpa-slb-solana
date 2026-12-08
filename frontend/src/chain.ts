@@ -69,12 +69,17 @@ export const TARGET_SCALED = 5_000_000;
 export const BASE_RATE_BPS = 500;
 export const STEP_UP_BPS = 25;
 export const MINT_AMOUNT = 1_000;
-/** Short enough that three periods run in one sitting. The page reads the stored deadline. */
+/** Five years of quarterly coupons. */
+export const TOTAL_PERIODS = 20;
+export const COUPONS_PER_YEAR = 4;
+/** The quarter that ends year three, zero-based: the one period whose report decides the step-up. */
+export const OBSERVATION_PERIOD = 11;
+/** The report window of the observation quarter. The page reads the stored deadline. */
 export const DEMO_WINDOW_SECONDS = 20;
 /** Payment-token base units repaid per bond unit. The demo payment mint has 0 decimals. */
 export const FACE_VALUE = 1_000_000;
-/** Three demo periods and a little room. The page reads the stored maturity. */
-export const DEMO_MATURITY_SECONDS = 3 * DEMO_WINDOW_SECONDS + 10;
+/** About what a full run takes on screen. The page reads the stored maturity. */
+export const DEMO_MATURITY_SECONDS = 60;
 /** Cash the issuer starts with: several coupons and the principal. */
 const ISSUER_CASH = 2_000_000_000n;
 const BPS_DENOMINATOR = 10_000;
@@ -82,7 +87,7 @@ const BPS_DENOMINATOR = 10_000;
 const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
 const OUTCOME_OPEN = 0;
 
-const OUTCOME_LABELS = ["Open", "Met", "MissedAbsent", "MissedAboveTarget"] as const;
+const OUTCOME_LABELS = ["Open", "Met", "MissedAbsent", "MissedAboveTarget", "NotObserved"] as const;
 const RATING_LETTERS = ["", "A", "B", "C", "D", "E"] as const;
 
 /** One transaction a demo action sent: an L1 instruction or the private-channel memo. */
@@ -91,6 +96,8 @@ export interface SentTx {
   label: string;
   signature: string;
   layer: "l1" | "channel";
+  /** The period the transaction acts on, when the sender knows it. */
+  actsOn?: number;
 }
 
 /** Called once per confirmed transaction, in send order. The page keeps these in its TX log. */
@@ -176,6 +183,16 @@ export interface DemoView {
   outsider: WalletBeat;
   /** `null` on a bond that has no settlement account. */
   settlement: SettlementView | null;
+  /** `null` on a bond with no schedule: every period then tests the KPI. */
+  schedule: ScheduleView | null;
+}
+
+/** The coupon schedule `set_schedule` stored on the bond. */
+export interface ScheduleView {
+  totalPeriods: number;
+  couponsPerYear: number;
+  /** Zero-based index of the one period that tests the KPI. */
+  observationPeriod: number;
 }
 
 interface Builder {
@@ -192,6 +209,10 @@ interface BondAccount {
   currentRateBps: number;
   steppedUp: boolean;
   nextPeriodIndex: BN;
+  scheduleSet: boolean;
+  totalPeriods: BN;
+  couponsPerYear: number;
+  observationPeriod: BN;
 }
 
 interface PeriodAccount {
@@ -251,6 +272,7 @@ interface SlbMethods {
     targetScaled: BN,
   ): Builder;
   addKyc(bondId: BN): Builder;
+  setSchedule(bondId: BN, totalPeriods: BN, couponsPerYear: number, observationPeriod: BN): Builder;
   mintToInvestor(bondId: BN, amount: BN): Builder;
   submitKpiReport(
     vesselImo: BN,
@@ -319,9 +341,12 @@ export function formatCash(amount: number): string {
   return `${amount.toLocaleString("ko-KR")}원`;
 }
 
-/** `face_value * rate_bps / 10_000`, rounded down, as the program computes it. */
-export function couponPerUnit(faceValue: number, rateBps: number): number {
-  return Math.floor((faceValue * rateBps) / BPS_DENOMINATOR);
+/**
+ * One period's coupon per unit: `face_value * rate_bps / (10_000 * coupons_per_year)`,
+ * rounded down, as the program computes it. The rate is annual.
+ */
+export function couponPerUnit(faceValue: number, rateBps: number, couponsPerYear = 1): number {
+  return Math.floor((faceValue * rateBps) / (BPS_DENOMINATOR * Math.max(1, couponsPerYear)));
 }
 
 export function crankAllowed(clock: number, reportDeadline: number, outcome: number): boolean {
@@ -361,6 +386,7 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     periodIndex,
     outcome,
     couponRateBps: periodAccount.couponRateBps,
+    couponsPerYear: bondAccount.couponsPerYear,
     clock,
     investor,
     investorUnits: Number(investorWallet.amount),
@@ -386,6 +412,36 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
     investor: investorWallet,
     outsider: await readWallet(connection, bondAccount.mint, outsider),
     settlement,
+    schedule: bondAccount.scheduleSet
+      ? {
+          totalPeriods: bondAccount.totalPeriods.toNumber(),
+          couponsPerYear: bondAccount.couponsPerYear,
+          observationPeriod: bondAccount.observationPeriod.toNumber(),
+        }
+      : null,
+  };
+}
+
+/** The report slots of one period of the demo bond. */
+export interface PeriodReport {
+  periodIndex: number;
+  onTime: ReportSlot | null;
+  late: ReportSlot | null;
+}
+
+/**
+ * Read one period's report slots. Read only: no instruction is built.
+ * `loadDemo` carries the slots of the current period; this reads the
+ * observation quarter after the bond has moved past it.
+ */
+export async function loadPeriodReport(connection: Connection, periodIndex: number): Promise<PeriodReport> {
+  const program = client(connection);
+  const bond = bondPda(program.programId, demoAdmin().publicKey, BOND_ID);
+  const kpi = await readKpi(connection, program, kpiPda(program.programId, bond, periodIndex));
+  return {
+    periodIndex,
+    onTime: kpi?.onTimePresent ? slotFrom(kpi, "onTime") : null,
+    late: kpi?.latePresent ? slotFrom(kpi, "late") : null,
   };
 }
 
@@ -401,7 +457,8 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
     throw new Error("demo bond already exists on this validator");
   }
   const clock = await readClock(connection);
-  const { start, end, deadline } = windowFrom(clock);
+  // The first quarter tests nothing, so its window is already over and it can close at once.
+  const { start, end, deadline } = pastWindow(clock);
   const verifier = demoVerifier().publicKey;
   const mint = mintPda(program.programId, bond);
   const initialized = await program.methods
@@ -428,6 +485,16 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
     })
     .rpc();
   sent("initialize_bond", initialized);
+
+  const scheduled = await program.methods
+    .setSchedule(new BN(BOND_ID), new BN(TOTAL_PERIODS), COUPONS_PER_YEAR, new BN(OBSERVATION_PERIOD))
+    .accounts({
+      admin: admin.publicKey,
+      bond,
+      firstPeriod: periodPda(program.programId, bond, 0),
+    })
+    .rpc();
+  sent("set_schedule", scheduled);
 
   const investor = demoInvestor().publicKey;
   const kyc = kycPda(program.programId, bond, investor);
@@ -657,8 +724,6 @@ export async function payCoupon(connection: Connection): Promise<string> {
   if (index === null) {
     throw new Error("no cranked period is waiting for a coupon");
   }
-  const bond = new PublicKey(view.bond);
-  const bondMint = new PublicKey(view.mint);
   const paymentMint = new PublicKey(settlement.paymentMint);
   const investor = demoInvestor().publicKey;
   const investorCash = cashAccount(paymentMint, investor);
@@ -672,26 +737,147 @@ export async function payCoupon(connection: Connection): Promise<string> {
       TOKEN_PROGRAM_ID,
       ASSOCIATED_TOKEN_PROGRAM_ID,
     ),
-    await program.methods
-      .payCoupon(new BN(BOND_ID), new BN(index))
-      .accounts({
-        admin: admin.publicKey,
-        bond,
-        settlement: settlementPda(program.programId, bond),
-        period: periodPda(program.programId, bond, index),
-        coupon: couponPda(program.programId, bond, index),
-        bondMint,
-        paymentMint,
-        adminPayment: cashAccount(paymentMint, admin.publicKey),
-        paymentTokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
-      .remainingAccounts([
-        { pubkey: tokenAccount(bondMint, investor), isSigner: false, isWritable: false },
-        { pubkey: investorCash, isSigner: false, isWritable: true },
-      ])
-      .instruction(),
+    await couponInstruction(program, view, settlement, index),
   ]);
+}
+
+function couponInstruction(
+  program: SlbProgram,
+  view: DemoView,
+  settlement: SettlementView,
+  index: number,
+): Promise<TransactionInstruction> {
+  const admin = demoAdmin().publicKey;
+  const bond = new PublicKey(view.bond);
+  const bondMint = new PublicKey(view.mint);
+  const paymentMint = new PublicKey(settlement.paymentMint);
+  const investor = demoInvestor().publicKey;
+  return program.methods
+    .payCoupon(new BN(BOND_ID), new BN(index))
+    .accounts({
+      admin,
+      bond,
+      settlement: settlementPda(program.programId, bond),
+      period: periodPda(program.programId, bond, index),
+      coupon: couponPda(program.programId, bond, index),
+      bondMint,
+      paymentMint,
+      adminPayment: cashAccount(paymentMint, admin),
+      paymentTokenProgram: TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .remainingAccounts([
+      { pubkey: tokenAccount(bondMint, investor), isSigner: false, isWritable: false },
+      { pubkey: cashAccount(paymentMint, investor), isSigner: false, isWritable: true },
+    ])
+    .instruction();
+}
+
+/**
+ * Close and pay every quarter that tests nothing, in order, one transaction
+ * per quarter, until the next quarter is the observation quarter or the
+ * schedule is done. The observation quarter is opened with a live report
+ * window and left open: the report, the audit and the crank are its own steps.
+ * After its crank, this pays it and runs the remaining quarters.
+ *
+ * Safe to call again after a failure: it reads the chain and goes on from there.
+ */
+export async function payQuarters(connection: Connection, report?: TxReport): Promise<string> {
+  const program = client(connection);
+  const admin = demoAdmin();
+  let last = "";
+  for (;;) {
+    const view = await requireDemo(connection);
+    const settlement = requireSettlement(view);
+    const schedule = view.schedule;
+    if (schedule === null) {
+      throw new Error("this bond has no coupon schedule");
+    }
+    const bond = new PublicKey(view.bond);
+    const current = view.periodIndex;
+    const open = view.outcome === OUTCOME_OPEN;
+    const paid = settlement.coupons.length;
+    const instructions: TransactionInstruction[] = [];
+    const names: string[] = [];
+
+    if (open && current === schedule.observationPeriod) {
+      break;
+    }
+    const investorCash = cashAccount(new PublicKey(settlement.paymentMint), demoInvestor().publicKey);
+    if ((await connection.getAccountInfo(investorCash)) === null) {
+      // `pay_coupon` pays into an account that already exists.
+      instructions.push(
+        createAssociatedTokenAccountIdempotentInstruction(
+          admin.publicKey,
+          investorCash,
+          demoInvestor().publicKey,
+          new PublicKey(settlement.paymentMint),
+          TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        ),
+      );
+    }
+    let acted = current;
+    if (paid < current) {
+      // An earlier quarter is closed and unpaid. Coupons go in order.
+      acted = paid;
+      instructions.push(await couponInstruction(program, view, settlement, paid));
+      names.push("pay_coupon");
+    } else {
+      if (open) {
+        instructions.push(
+          await program.methods
+            .crankPeriod(new BN(BOND_ID), new BN(current))
+            .accounts({
+              payer: admin.publicKey,
+              bond,
+              period: periodPda(program.programId, bond, current),
+              kpiReport: kpiPda(program.programId, bond, current),
+              mint: new PublicKey(view.mint),
+              tokenProgram: TOKEN_2022_PROGRAM_ID,
+            })
+            .instruction(),
+        );
+        names.push("crank_period");
+      }
+      if (paid === current) {
+        instructions.push(await couponInstruction(program, view, settlement, current));
+        names.push("pay_coupon");
+      }
+      const next = current + 1;
+      if (next < schedule.totalPeriods) {
+        const clock = await readClock(connection);
+        const window = next === schedule.observationPeriod ? windowFrom(clock) : pastWindow(clock);
+        instructions.push(
+          await program.methods
+            .openNextPeriod(
+              new BN(BOND_ID),
+              new BN(next),
+              new BN(window.start),
+              new BN(window.end),
+              new BN(window.deadline),
+              new BN(TARGET_SCALED),
+            )
+            .accounts({
+              admin: admin.publicKey,
+              bond,
+              previousPeriod: periodPda(program.programId, bond, current),
+              period: periodPda(program.programId, bond, next),
+              systemProgram: SystemProgram.programId,
+            })
+            .instruction(),
+        );
+        names.push("open_next_period");
+      }
+    }
+    if (names.length === 0) {
+      // Every quarter is closed and paid.
+      break;
+    }
+    last = await send(connection, admin, instructions);
+    report?.({ label: names.join(" + "), signature: last, layer: "l1", actsOn: acted });
+  }
+  return last;
 }
 
 /**
@@ -812,6 +998,7 @@ interface SettlementContext {
   periodIndex: number;
   outcome: number;
   couponRateBps: number;
+  couponsPerYear: number;
   clock: number;
   investor: PublicKey;
   investorUnits: number;
@@ -855,7 +1042,7 @@ async function readSettlement(
       couponDue === context.periodIndex
         ? context.couponRateBps
         : (await program.account.period.fetch(periodPda(program.programId, bond, couponDue))).couponRateBps;
-    couponDueAmount = couponPerUnit(faceValue, rate) * context.investorUnits;
+    couponDueAmount = couponPerUnit(faceValue, rate, context.couponsPerYear) * context.investorUnits;
   }
 
   const principalFunded = account.principalFunded.toNumber();
@@ -886,6 +1073,11 @@ async function readCash(connection: Connection, address: PublicKey): Promise<num
     return 0;
   }
   return Number((await getAccount(connection, address, "confirmed", TOKEN_PROGRAM_ID)).amount);
+}
+
+/** A window that is already over, for a quarter that tests nothing and closes at once. */
+function pastWindow(clock: number): { start: number; end: number; deadline: number } {
+  return { start: clock - 300, end: clock - 200, deadline: clock - 100 };
 }
 
 function windowFrom(clock: number): { start: number; end: number; deadline: number } {

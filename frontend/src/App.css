@@ -32,7 +32,7 @@
   --text-md: 17px;
   --text-lg: 22px;
   --text-xl: 30px;
-  --text-figure: 132px;
+  --text-figure: 112px;
   --radius: 4px;
   --space-3xs: 4px;
   --space-2xs: 8px;
@@ -275,12 +275,12 @@ code {
   }
 }
 
-.mono-caption {
+.rate-caption {
   flex: 1 0 100%;
   color: var(--color-on-navy-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
 .rate-error {
@@ -326,6 +326,12 @@ code {
   stroke-width: 2;
 }
 
+/* The KPI was met: the upper tread stays untaken and recedes. */
+.stair-held .stair-ahead,
+.stair-held .stair-rate-up {
+  opacity: 0.45;
+}
+
 .stair-mark {
   fill: var(--color-brass);
   stroke: var(--color-navy);
@@ -363,16 +369,19 @@ code {
   border-top: 1px solid var(--color-rule-navy);
 }
 
+/* As tall as the deadline clock, so the block does not move when the clock comes and goes. */
 .kpi-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-s);
+  min-height: 30px;
 }
 
 .kpi-period {
   margin-left: var(--space-xs);
   color: var(--color-on-navy);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -392,6 +401,7 @@ code {
   font-family: var(--font-display);
   font-weight: 700;
   font-size: var(--text-lg);
+  line-height: 1.2;
   font-variant-numeric: lining-nums tabular-nums;
   font-synthesis: none;
 }
@@ -419,6 +429,11 @@ code {
   align-items: end;
   column-gap: var(--space-s);
   margin-top: var(--space-2xs);
+}
+
+/* Before the KPI quarter there is no submitted share to set beside the target. */
+.kpi-read-ahead {
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .read {
@@ -500,8 +515,8 @@ code {
 
 .rail {
   position: relative;
-  height: 44px;
-  margin-top: var(--space-xs);
+  height: 40px;
+  margin-top: var(--space-2xs);
   min-width: 0;
 }
 
@@ -707,6 +722,10 @@ button.next-action {
   .stage {
     padding-inline: 80px;
   }
+
+  .figure {
+    font-size: 132px;
+  }
 }
 
 /* A short projector: the figure gives way before the period rows do. */
@@ -717,11 +736,7 @@ button.next-action {
   }
 
   .figure {
-    font-size: 96px;
-  }
-
-  .stage h1 {
-    font-size: 26px;
+    font-size: 84px;
   }
 
   .read b,
@@ -748,11 +763,17 @@ button.next-action {
     padding-top: var(--space-xs);
   }
 
-  .bond-timeline tbody th,
-  .bond-timeline tbody td,
-  .bond-timeline tfoot th,
-  .bond-timeline tfoot td {
-    padding-block: 6px;
+  .q-box {
+    min-height: 24px;
+  }
+
+  .schedule-key,
+  .principal {
+    padding-top: var(--space-3xs);
+  }
+
+  .principal {
+    margin-top: var(--space-3xs);
   }
 
   .disclaimer {
@@ -766,7 +787,7 @@ button.next-action {
   }
 
   .figure {
-    font-size: 104px;
+    font-size: 96px;
   }
 }
 

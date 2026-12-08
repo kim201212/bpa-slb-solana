@@ -1,6 +1,6 @@
 # BPA bunkering SLB — architecture
 
-Solana Token-2022 bond whose interest rate steps from 500 bp to 525 bp when a crank finds no on-time report from the external verifier, or an on-time report whose attained figure is above that period's target. The issuer in the story is Busan Port Authority (부산항만공사, BPA). The KPI label is the non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better, and the frozen comparison is still `attained <= target`. Schedule and scope: [PLAN.md](PLAN.md). Issue text: [ISSUES.md](ISSUES.md).
+Solana Token-2022 bond whose interest rate steps from 500 bp to 525 bp when a crank finds no on-time report from the external verifier, or an on-time report whose attained figure is above that period's target. The issuer in the story is Busan Port Authority (부산항만공사, BPA). The KPI label is the non-clean-fuel share of Busan port bunkering supply, in percent. Lower is better, and the frozen comparison is still `attained <= target`. A bond can carry a coupon schedule (`set_schedule`). The demo bond has one: five years of quarterly coupons, 20 periods, with the KPI tested once, in period 11 (quarter 12, the end of year three). A bond with no schedule tests every period and pays the full stated rate per period. Build schedule and scope: [PLAN.md](PLAN.md). Issue text: [ISSUES.md](ISSUES.md).
 
 ## Story labels (4 Dec 2026)
 
@@ -14,7 +14,7 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
 | LNG | LNG is not counted as clean (decided 2026-12-04, #86). When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. |
 
-`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-met.json` and `share-miss-period-1.json`, which are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`, so the page's **달성 제출** button and the auditor panel hash that document. The DCS voyage commitments in the section below stay the verifier-test vectors.
+`vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-miss-period-11.json` for the observation quarter, and sends `share-met.json` to period 0 only to show the program refuse it. Both are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`. The page's **달성 제출** button commits those rows with `period_index` set to the open period, which is 11 when a report is accepted. The DCS voyage commitments in the section below stay the verifier-test vectors.
 
 Voyage files with no `schema` key still go through `compute_cii`, which is how the DCS fixtures become the two scaled integers above. `npm run demo` reads the same integers from the bunkering share files. A `busan-port-bunkering-supply/v1` file reports the non-clean-fuel share instead. The CII section below is the voyage path. The program never reads it.
 
@@ -119,8 +119,16 @@ The bond PDA is the mint authority, the freeze authority, and the `InterestBeari
 | `stepped_up` | bool | starts false, stays true after the step |
 | `next_period_index` | u64 | starts at `1` after init creates period `0` |
 | `bump` | u8 | |
+| `schedule_set` | bool | false at init, true after `set_schedule` |
+| `total_periods` | u64 | `0` at init. Demo `20`. `open_next_period` stops at this count. |
+| `coupons_per_year` | u8 | `1` at init. Demo `4`. One period's coupon is the annual rate divided by this. |
+| `observation_period` | u64 | `0` at init. Demo `11`. The one period whose on-time report decides the step-up. |
 
 `base_rate_bps + step_up_bps` must fit in `i16` (Token-2022's rate type). Init checks that. The only rate the program ever writes to the mint is `base + step`.
+
+While `schedule_set` is false the three fields after it are not read for the KPI test or the period count: every period tests the KPI, and a period pays the full stated rate (`coupons_per_year` is `1`). `Bond::observes(period_index)` is `!schedule_set || period_index == observation_period`. `submit_kpi_report` and `crank_period` both call it.
+
+The four schedule fields sit after `bump`, so the earlier fields keep their offsets. There is no migration: a `Bond` written by a build without them is 18 bytes shorter and does not deserialize as this `Bond`.
 
 ### Period
 
@@ -134,23 +142,26 @@ One per `(bond, period_index)`.
 | `period_end` | i64 | unix seconds, `> period_start` |
 | `report_deadline` | i64 | unix seconds, `>= period_end` |
 | `target_scaled` | u64 | Share in percent, times `1_000_000`. Demo `5_000_000` = 5.000%. The account type is unchanged. |
-| `outcome` | u8 | `0` Open, `1` Met, `2` MissedAbsent, `3` MissedAboveTarget |
-| `rate_after_bps` | u16 | copied from the bond at crank time |
+| `outcome` | u8 | `0` Open, `1` Met, `2` MissedAbsent, `3` MissedAboveTarget, `4` NotObserved (a scheduled bond's period that is not its observation period) |
+| `rate_after_bps` | u16 | the bond's rate after this period's crank |
 | `cranked_at` | i64 | `0` while open |
 | `on_time_attained_scaled` | u64 | copy of the on-time report at crank, `0` if absent |
 | `on_time_commitment` | `[u8; 32]` | copy at crank, zeros if absent |
 | `bump` | u8 | |
+| `coupon_rate_bps` | u16 | the bond's rate before this period's crank, `0` while open. `pay_coupon` pays at it. It differs from `rate_after_bps` only in the period that steps. |
 
-Init requires `period_start < period_end <= report_deadline`.
+Init requires `period_start < period_end <= report_deadline`. `coupon_rate_bps` sits after `bump`, and a `Period` written by a build without it does not deserialize as this one.
 
 Production-shaped arguments, used in documentation and in a fixture profile, and **not** hard-coded:
 
 - calendar year: `period_start` = 1 Jan 00:00:00 UTC, `period_end` = 31 Dec 23:59:59 UTC, `report_deadline` = 30 Jun Y+1 23:59:59 UTC.
 
-Demo arguments, passed by the init command at "now":
+Demo arguments in `npm run demo`, for the observation quarter (period 11), passed by `open_next_period` at "now":
 
 - `period_end = now + 150`
 - `report_deadline = period_end + 60`
+
+The other 19 quarters test nothing, so the runner opens each with a window that is already over (`period_start = now - 300`, `period_end = now - 200`, `report_deadline = now - 100`) and cranks it at once. Period 0, which `initialize_bond` creates, is one of them.
 
 ### KpiReport
 
@@ -188,7 +199,7 @@ These two accounts are the cash leg (#118, #120). A bond without a `Settlement` 
 
 `Settlement`: `bond`, `payment_mint`, `vault`, `face_value`, `maturity_ts`, `principal_funded`, `principal_paid`, `coupons_paid`, `bump`. One per bond. `face_value` is payment-token base units per bond unit. The vault is one token account, owned by the bond PDA, and it holds principal cash only. `coupons_paid` is the number of periods whose coupon is paid.
 
-`CouponPayment`: `bond`, `period_index`, `rate_bps`, `per_unit`, `units`, `amount`, `holders`, `paid_at`, `bump`. One per paid period. `rate_bps` is that period's `rate_after_bps`, `units` is the bond mint's supply at the payment, and `holders` is the number of holder accounts listed. Its `init` is what refuses a second payment.
+`CouponPayment`: `bond`, `period_index`, `rate_bps`, `per_unit`, `units`, `amount`, `holders`, `paid_at`, `bump`. One per paid period. `rate_bps` is that period's `coupon_rate_bps`, an annual rate; `per_unit` is the amount for one period at that rate; `units` is the bond mint's supply at the payment, and `holders` is the number of holder accounts listed. Its `init` is what refuses a second payment.
 
 ## Instructions
 
@@ -198,11 +209,12 @@ These two accounts are the cash leg (#118, #120). A bond without a `Settlement` 
 | `add_verifier` / `deactivate_verifier` | admin | Registry. |
 | `add_kyc` / `deactivate_kyc` | admin | Allowlist. |
 | `mint_to_investor` | admin | Requires an active `KycRecord`. Creates the investor's token account if needed, thaws it with the bond PDA, mints `amount` units. |
-| `open_next_period` | admin | Previous period must already be cranked. Creates the next `Period` with caller-supplied start, end, deadline, and target. |
-| `submit_kpi_report` | registered verifier, via the ed25519 instruction | Writes the on-time slot or the late slot. |
-| `crank_period` | none (payer only) | After the deadline, once. Maybe CPI `UpdateRate`. |
+| `set_schedule` | admin | Once per bond, while period `0` is the only period and is still open. Stores `total_periods`, `coupons_per_year`, and `observation_period`. |
+| `open_next_period` | admin | Previous period must already be cranked. Creates the next `Period` with caller-supplied start, end, deadline, and target. On a bond with a schedule, an index at or past `total_periods` fails with `ScheduleComplete`. |
+| `submit_kpi_report` | registered verifier, via the ed25519 instruction | Writes the on-time slot or the late slot. On a bond with a schedule, only the observation period takes a report. |
+| `crank_period` | none (payer only) | After the deadline, once. Maybe CPI `UpdateRate`. A period that is not observed closes as NotObserved and leaves the rate. |
 | `init_settlement` | admin | Once per bond. Stores the payment mint, `face_value`, and `maturity_ts`, and creates the vault. The payment mint must have no Token-2022 extensions. |
-| `pay_coupon` | admin | The period must be cranked, and periods are paid in order. Pays every holder `per_unit * units held` from the admin's payment account in one instruction and creates the `CouponPayment`. |
+| `pay_coupon` | admin | The period must be cranked, and periods are paid in order. Pays every holder `per_unit * units held` from the admin's payment account in one instruction and creates the `CouponPayment`. `per_unit` uses `Period.coupon_rate_bps` and `Bond.coupons_per_year`. |
 | `fund_principal` | admin | Tops the vault up to `face_value * outstanding supply`. |
 | `redeem_principal` | investor | At or after `maturity_ts`, once the coupon of every period cranked before maturity is paid. Burns the investor's units and pays `face_value * units` from the vault. |
 
@@ -210,12 +222,46 @@ These two accounts are the cash leg (#118, #120). A bond without a `Settlement` 
 
 There is no transfer hook.
 
+### set_schedule
+
+Arguments: `bond_id: u64`, `total_periods: u64`, `coupons_per_year: u8`, `observation_period: u64`. Accounts: admin (signer), bond, period `0`.
+
+- `total_periods` and `coupons_per_year` are at least 1, and `observation_period < total_periods` (`ScheduleInvalid`, 6045).
+- The bond has no schedule yet (`ScheduleAlreadySet`, 6046).
+- `bond.next_period_index == 1` and period `0` is still Open (`ScheduleTooLate`, 6047). The schedule decides how period `0` is cranked, so it has to come first.
+- A signer other than `bond.admin` fails with `Unauthorized`.
+
+What a schedule changes:
+
+- `open_next_period` refuses an index at or past `total_periods` (`ScheduleComplete`, 6048).
+- One period's coupon is the annual rate divided by `coupons_per_year`.
+- Only `observation_period` tests the KPI. `submit_kpi_report` on any other period fails with `NotObservationPeriod` (6049). `crank_period` on any other period writes outcome NotObserved (`4`), ignores both report slots, and never calls `UpdateRate`.
+
+The program does not tie a period's timestamps to the schedule. The window of each period is still whatever `open_next_period` is given.
+
+Demo terms, on the page and in `npm run demo`:
+
+| Term | Value |
+| --- | --- |
+| `total_periods` | `20`: five years of quarters |
+| `coupons_per_year` | `4` |
+| `observation_period` | `11`: quarter 12, the end of year three |
+| Annual rate | 500 bp, and 525 bp after a miss |
+| Face value, units | `1_000_000` per unit, `1_000` units |
+| Coupon per quarter at 500 bp | `12_500` per unit, `12_500_000` in all |
+| Coupon per quarter at 525 bp | `13_125` per unit, `13_125_000` in all |
+| Interest, target met | 20 × `12_500_000` = `250_000_000` |
+| Interest, target missed | 12 × `12_500_000` + 8 × `13_125_000` = `255_000_000` |
+| Principal at maturity | `1_000_000_000` |
+
+On a miss, period 11 itself still pays 500 bp. Periods 12 to 19 (quarters 13 to 20) pay 525 bp. The investor's cash ends at `1_255_000_000` on the miss path.
+
 ### Coupon and principal
 
-The four settlement instructions were added after the first nine. No earlier account, instruction, or error number changed, and their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029).
+The four settlement instructions were added after the first nine. Their errors follow `ChannelSignatureMissing` (6028), starting at `FaceValueZero` (6029). `set_schedule` came after them, and its five errors run from `ScheduleInvalid` (6045) to `NotObservationPeriod` (6049). No earlier instruction or error number changed. `Bond` and `Period` each grew at the end.
 
 - **Payment token.** An SPL Token mint, or a Token-2022 mint with no extensions, other than the bond mint. `init_settlement` checks that the mint account is 82 bytes and fails with `PaymentMintHasExtensions` otherwise. That keeps out a transfer fee, which would leave a receiver short of the recorded amount, and a transfer hook or permanent delegate, which could move the vault's cash. The demo creates its own mint with 0 decimals as a stand-in for a KRW stablecoin. It is not a stablecoin.
-- **Coupon.** One period is one coupon period at the full stated rate: `per_unit = face_value * rate_after_bps / 10_000`, rounded down. There is no day-count fraction. Period N pays the rate its crank wrote, so a missed period pays the stepped rate. `pay_coupon` refuses an open period with `PeriodNotCranked`, a period other than `coupons_paid` with `CouponOutOfOrder`, and a second payment for the same period at `init`.
+- **Coupon.** The stated rate is annual, and one period pays an equal share of it: `per_unit = face_value * coupon_rate_bps / (10_000 * coupons_per_year)`, rounded down (`coupon_per_unit` in `programs/slb_bond/src/settlement.rs`). `coupons_per_year` is `1` on a bond with no schedule, so such a bond pays the full stated rate per period. There is no day-count fraction. Period N pays `Period.coupon_rate_bps`, the bond's rate before that period's crank. A period that misses pays its own coupon at the old rate, and the next period pays the stepped one. `pay_coupon` refuses an open period with `PeriodNotCranked`, a period other than `coupons_paid` with `CouponOutOfOrder`, and a second payment for the same period at `init`.
 - **Every holder at once.** The remaining accounts of `pay_coupon` are pairs: a holder's bond token account, then that holder's payment account. The bond token accounts must be in strictly ascending address order, so none is listed twice (`HoldersUnordered`). Their balances must add up to the mint supply, so none is left out (`HoldersIncomplete`). Each must be a Token-2022 account of the bond mint, and its pair must be a payment-mint account with the same owner (`HolderAccountInvalid`). The cash goes from the admin's payment account straight to each holder. There is no step between funding and distribution, so units cannot move or be minted in between, and no coupon cash rests in the vault. A period with nothing to pay, because no units are outstanding or the per-unit amount rounds to zero, is still recorded with amount 0, so the in-order rule cannot stall on it.
 - **Principal.** `fund_principal` computes `face_value * supply - (principal_funded - principal_paid)` and moves that amount. It fails with `PrincipalAlreadyFunded` when the vault already covers every unit. `redeem_principal` fails with `NotMatured` before `maturity_ts`, with `CouponUnpaid` while the coupon of a period cranked before maturity is unpaid, and with `PrincipalNotFunded` when the principal cash is short. It burns the units, so the supply falls as investors redeem.
 
@@ -228,7 +274,7 @@ Limits, stated:
 - The issuer can hold a redemption back by not paying the coupon of a period cranked before maturity. It can already do that by not funding the principal.
 - `redeem_principal` names the first unpaid period, so a `pay_coupon` that lands first makes an in-flight redemption fail on the account seeds. The client retries.
 - `mint_to_investor` still takes no payment for the units.
-- `open_next_period` still works after maturity.
+- `open_next_period` does not look at maturity. On a bond with no schedule it still works after maturity. On a bond with a schedule it stops at `total_periods`, and nothing ties `maturity_ts` to the last period.
 
 ### initialize_bond arguments
 
@@ -273,6 +319,7 @@ Arguments, which are also the signed fields:
 Rules:
 
 - `vessel_imo` equals `bond.vessel_imo`, and `period_index` equals `period.index`.
+- `bond.observes(period_index)`. On a bond with a schedule, a report for any period other than `observation_period` fails with `NotObservationPeriod`, on time or late.
 - `channel_signature` is not 64 zero bytes (`ChannelSignatureMissing`). The program stores it and does not read the channel.
 - The previous instruction in the transaction is the ed25519 precompile check described below.
 - `clock.unix_timestamp <= period.report_deadline`: if the on-time slot is empty, any active registered verifier may write it. If it is already filled, only that same verifier pubkey may replace it, and the `payer` signer of that transaction must be the verifier itself (`OnTimeReplaceNotVerifier` otherwise). The fee payer can still be another wallet. Replacement increments `on_time_revision`. A different registered key is rejected while the slot is filled.
@@ -309,12 +356,13 @@ Rules, after those checks:
 
 - `Clock::get()?.unix_timestamp > period.report_deadline`. At the deadline second, submit still counts as on-time and crank fails. One second later, crank runs.
 - `period.outcome == Open`. A second crank returns `PeriodAlreadyClosed`.
+- If `bond.observes(period.index)` is false: outcome `NotObserved`, attained `0`, commitment zeros. The slots are not compared with the target, and the rate does not move. The rules below are for an observed period.
 - If the on-time slot is present and `on_time_attained_scaled <= period.target_scaled`: outcome `Met`.
 - If the on-time slot is present and attained is greater than target: outcome `MissedAboveTarget`.
 - If the canonical kpi account is empty: outcome `MissedAbsent`. The late slot is ignored. A non-empty account at that address that does not deserialize as `KpiReport` is an error, not an absent report.
 - On either miss, if `bond.stepped_up` is false: CPI `UpdateRate` to `base_rate_bps + step_up_bps` (525 in the demo) on `bond.mint`, then set `current_rate_bps` and `stepped_up`.
 - On a miss when already stepped, or on Met: do not call `UpdateRate`.
-- Copy attained and commitment onto the period (zeros when absent). Set `rate_after_bps` and `cranked_at`. The signature stays on `KpiReport`.
+- Copy attained and commitment onto the period (zeros when absent). Set `coupon_rate_bps` to the bond's rate read before any step, `rate_after_bps` to the rate after it, and `cranked_at`. The signature stays on `KpiReport`.
 
 No instruction writes a lower rate. That is the "stays" rule, and issue 4 tests it with a second period whose report is inside the target.
 
@@ -349,8 +397,10 @@ sequenceDiagram
   else met, or already stepped
     P->>P: leave the mint rate
   end
-  P->>P: write Period.outcome, rate_after_bps
+  P->>P: write Period.outcome, coupon_rate_bps, rate_after_bps
 ```
+
+The diagram is an observed period. On a bond with a schedule every other period skips the comparison and the `alt`, and writes NotObserved.
 
 Anchor CPI, from the 1.2.2 helper. Seeds are the bond seeds. The helper's signer list for the token instruction is empty, which marks the bond account itself as the signer; `CpiContext::new_with_signer` supplies the PDA seeds:
 
@@ -403,19 +453,21 @@ Met preimage. This is `fixtures/bunkering/share-met.json`, the same canonical by
 13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574
 ```
 
-`npm run demo` submits this file, and **달성 제출** on the page stores this commitment. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
+This commitment is for `period_index` 0. On the demo bond period 0 takes no report: `npm run demo` sends this file there and checks that the program refuses it with `NotObservationPeriod`. **달성 제출** on the page commits the same rows with `period_index` set to the open period (11), which is a different hash. The screen's percent on the met path is the bunkering non-clean share **3.114%** (`attained_scaled = 3_114_000`). The coupon stays 500 bp.
 
-Miss preimage. `fixtures/bunkering/share-miss-period-1.json` is the same shape with `period_index` 1. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` states the default set, so it is inside the hash. `npm run demo` submits this file for period 1.
+Miss preimage. `fixtures/bunkering/share-miss-period-11.json` is the same shape with `period_index` 11. The supply rows are VLSFO 4000 t, LNG 2228 t, and methanol 93772 t. `clean_fuels` states the default set, so it is inside the hash. `npm run demo` submits this file for period 11, the observation quarter.
 
 ```json
-{"clean_fuels":["ammonia","biofuel","hydrogen","methanol"],"example_data":true,"imo":1234567,"period_index":1,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"4000"},{"fuel_type":"LNG","tonnes":"2228"},{"fuel_type":"methanol","tonnes":"93772"}],"vessel_name":"BUSAN DEMO"}
+{"clean_fuels":["ammonia","biofuel","hydrogen","methanol"],"example_data":true,"imo":1234567,"period_index":11,"port":"Busan","schema":"busan-port-bunkering-supply/v1","supplies":[{"fuel_type":"VLSFO","tonnes":"4000"},{"fuel_type":"LNG","tonnes":"2228"},{"fuel_type":"methanol","tonnes":"93772"}],"vessel_name":"BUSAN DEMO"}
 ```
 
 ```
-db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d
+a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033
 ```
 
-The screen's percent on the miss path is the bunkering non-clean share **6.228%** (`6_228_000`). The coupon steps to 525 bp. Scale constant: `1_000_000`. These percents are the bunkering share. They are not a gCO2/DWT-nm figure relabeled as percent.
+`fixtures/bunkering/share-miss-period-1.json` is the same document with `period_index` 1. Its commitment is still `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`. `npm run demo` no longer submits it.
+
+The screen's percent on the miss path is the bunkering non-clean share **6.228%** (`6_228_000`). The coupon steps to 525 bp, from the quarter after the observation quarter. Scale constant: `1_000_000`. These percents are the bunkering share. They are not a gCO2/DWT-nm figure relabeled as percent.
 
 `fixtures/auditor/tampered.json` is the met document with VLSFO tonnes `2001`. Its commitment does not match:
 
@@ -620,8 +672,9 @@ Vite, React, TypeScript. Wallet-adapter is unnecessary for the local demo.
 - Read-only panels use the local validator RPC and poll every 2 seconds.
 - The large figure is `Bond.current_rate_bps`, with the mint extension's `current_rate` beside it. They match after a confirmed crank.
 - A secondary line shows Token-2022's idea of a UI amount and a sentence that this is continuous compounding on the raw balance, not a cash coupon. Formula, from the interest-bearing source: scale by `exp(rate_bps / 10_000 * seconds / 31_556_736)`. At 500 bp for one year that is about ×1.0513. Over a three-minute demo the balance does not visibly move, which is why the bp figure is the headline.
-- **이자 · 원금** shows the cash leg: what the investor has received, one row per coupon, and the principal row. **이자 지급** sends `pay_coupon` for the oldest unpaid cranked period. **만기 상환** sends `fund_principal` and `redeem_principal`, signed by the demo admin and the demo investor, and enables once the Clock sysvar reaches `maturity_ts` and no coupon is due. The page sets the maturity 90 seconds after **로컬 데모 시작**.
-- Buttons for the scripted actions (submit met, submit miss, crank, open next period) call the verifier CLI's library functions with the demo keypairs. The crank button enables when the Clock sysvar is past `report_deadline`.
+- The page runs the 20-quarter schedule in seven steps: **발행**, **1~11분기 이자**, **KPI 보고**, **감사**, **KPI 확정**, **12~20분기 이자**, **만기 상환**. The two coupon steps crank, pay, and open the quarters that test nothing, each with a window that is already over. Only the observation quarter has a live window, 20 seconds on the page (`DEMO_WINDOW_SECONDS` in `frontend/src/chain.ts`). The click-by-click script is [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md).
+- The cash leg is shown per quarter: the coupons paid, grouped by rate, and the principal. **만기 상환** sends `fund_principal` and `redeem_principal`, signed by the demo admin and the demo investor, and enables once the Clock sysvar reaches `maturity_ts` and no coupon is due. The page sets the maturity 60 seconds after the settlement is opened (`DEMO_MATURITY_SECONDS`).
+- Buttons for the scripted actions (submit met, submit miss, crank) call the verifier CLI's library functions with the demo keypairs. The crank button enables when the Clock sysvar is past `report_deadline`.
 - Copy is Korean for the bond title and the step-up sentence, English for pubkeys, bp, and the supply-series ID.
 
 ## Services
@@ -676,9 +729,9 @@ verifier submit --fixture fixtures/bunkering/busan-supply.example.json --salt <6
 
 `--clean-fuels methanol,LNG` on the example counts LNG and methanol as clean, so the share is 90% (`90000000`) and the commitment covers `clean_fuels` `["LNG","methanol"]`. `--clean-fuels=` is an empty set, so the share is 100% (`100000000`). `--period` still replaces `period_index` on the copy before the hash.
 
-`fixtures/dcs/container-miss-period-1.json` is the voyage miss document with `period_index` 1. The verifier tests still submit it. After a met crank on period 0 leaves the coupon at 500, an on-time submit of a `6228000` report and a crank on period 1 step the coupon to 525.
+`fixtures/dcs/container-miss-period-1.json` is the voyage miss document with `period_index` 1. The verifier tests still submit it, on a bond with no schedule. After a met crank on period 0 leaves the coupon at 500, an on-time submit of a `6228000` report and a crank on period 1 step the coupon to 525.
 
-`npm run demo` does that step with `fixtures/bunkering/share-met.json` then `fixtures/bunkering/share-miss-period-1.json`. Both state `clean_fuels`. The set is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the commitments are `13bf0474c4fa41c70941d82c8d6da14aeba7118b6c8098ddf734df9a68789574` and `db9bc9776de191b6789c0916cacb74c7ba250a6598867be9c18f71b7b69daa3d`.
+`npm run demo` runs the scheduled bond instead. It calls `set_schedule(0, 20, 4, 11)`, sends `fixtures/bunkering/share-met.json` to period 0 and checks the `NotObservationPeriod` refusal, cranks and pays periods 0 to 10 at 500 bp (outcome NotObserved), opens period 11 with a live window, submits `fixtures/bunkering/share-miss-period-11.json`, audits it from the channel, and cranks it to MissedAboveTarget and 525 bp. It pays period 11 at 500 bp and periods 12 to 19 at 525 bp, checks that opening period 20 fails with `ScheduleComplete`, and redeems the principal. Both files state `clean_fuels`. The set is `ammonia, biofuel, hydrogen, methanol`, and LNG is excluded. With the demo salt, the submitted file's commitment is `a0ed3cc4ba7750216cf2e4e38dd02a124e7243f219e3b2edc3a7bd0149548033`. The step list and the output are in [DEMO.md](DEMO.md).
 
 `services/keeper crank --bond <pubkey> --period <index> [--bond-id <u64>] [--url <rpc>] [--payer <file>] [--idl <file>]` sends `crank_period`. It reads the deadline from the period account and exits non-zero, naming program error `DeadlineNotReached` (6022), when the clock is not past it. A second crank fails with `PeriodAlreadyClosed` (6023).
 
@@ -750,6 +803,8 @@ Run on 7 Dec 2026 against that gateway, with the client and the stub unchanged:
 | `verifier submit` then `verifier audit` with the report on a local validator | same | Report names the channel transaction, audit prints `result: match` |
 | `npm run demo -- --channel-url http://127.0.0.1:38899` | whole met-then-miss run | Both periods audited from the channel, 500 then 525 bp |
 | The page, in headless Chrome, started by `npm run stage:spc` | 로컬 데모 시작, 달성 제출, 채널에서 불러오기, 해시 확인 | Refused without a token, loaded with the operator token, 일치 |
+
+The `npm run demo` row and the page row are the two-period build of that date. The 20-quarter runner and page have not been run against the gateway.
 
 `tests/private_channel_spc.ts` is skipped unless `SLB_SPC_URL` names a gateway, so `npm test` and CI stay on the stub. To run it: `npm run spc -- up`, then `SLB_SPC_URL=http://127.0.0.1:38899 NO_DNA=1 anchor test --validator legacy`. Plain `npm test` starts no validator, and the submit-and-audit half needs one.
 
