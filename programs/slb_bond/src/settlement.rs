@@ -84,7 +84,9 @@ mod tests {
     fn coupon_uses_a_wide_intermediate() {
         // face * bps passes u64::MAX; the quotient still fits.
         assert_eq!(coupon_per_unit(u64::MAX, 10_000, 1).unwrap(), u64::MAX);
-        let err = coupon_per_unit(u64::MAX, 20_000, 1).unwrap_err().to_string();
+        let err = coupon_per_unit(u64::MAX, 20_000, 1)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("AmountOverflow"), "{err}");
     }
 
