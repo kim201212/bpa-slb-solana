@@ -174,6 +174,44 @@ pub enum SlbBondError {
 
     #[msg("this period is not the bond's observation period and takes no report")]
     NotObservationPeriod,
+
+    #[msg("auditor and resolver must be two keys, neither the admin, with positive windows")]
+    AuditPolicyInvalid,
+
+    #[msg("the bond already has an audit policy")]
+    AuditPolicyAlreadySet,
+
+    #[msg("an audit policy can only be set while period 0 is the only period and is open")]
+    AuditPolicyTooLate,
+
+    #[msg("the bond has no audit policy")]
+    AuditNotConfigured,
+
+    #[msg("audit verdict must be 1 (match) or 2 (mismatch)")]
+    AuditVerdictInvalid,
+
+    #[msg("there is no on-time report to audit")]
+    AuditReportMissing,
+
+    /// The on-time report has no audit of its current revision and the audit window is open.
+    #[msg("the on-time report is not audited yet")]
+    AuditPending,
+
+    /// A mismatch verdict the resolver has not ruled on, inside the resolver's window.
+    #[msg("the audit found a mismatch and the resolver has not ruled")]
+    AuditDisputed,
+
+    #[msg("only a mismatch verdict can be resolved")]
+    AuditNotDisputed,
+
+    #[msg("the resolver already ruled on this audit")]
+    AuditAlreadyResolved,
+
+    #[msg("the audit is of an earlier revision of the report")]
+    AuditStale,
+
+    #[msg("audit account data is not an Audit")]
+    AuditAccountInvalid,
 }
 
 #[cfg(test)]

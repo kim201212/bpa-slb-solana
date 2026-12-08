@@ -300,6 +300,8 @@ button.misreport:disabled {
   color: var(--color-ink-2);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  /* A timestamp moves to the next line whole. */
+  white-space: nowrap;
 }
 
 /* Signatures, addresses, hashes */
@@ -719,6 +721,20 @@ button.supply-tab[aria-pressed="true"] {
   font-weight: 600;
 }
 
+/* An audit mismatch with no ruling: what was found, and who decides. */
+.dispute {
+  display: grid;
+  gap: var(--space-3xs);
+  padding: var(--space-2xs) var(--space-xs);
+  background: var(--color-step-bg);
+  font-variant-numeric: tabular-nums;
+}
+
+.dispute-lead {
+  color: var(--color-step);
+  font-weight: 600;
+}
+
 /* Auditor */
 
 .auditor-fields {
@@ -829,6 +845,8 @@ button.supply-tab[aria-pressed="true"] {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
+    /* The visually hidden labels scroll with the step, not with the page. */
+    position: relative;
   }
 }
 

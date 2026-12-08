@@ -10,5 +10,8 @@ pub mod mint_to_investor;
 pub mod open_next_period;
 pub mod pay_coupon;
 pub mod redeem_principal;
+pub mod resolve_audit;
+pub mod set_audit_policy;
 pub mod set_schedule;
+pub mod submit_audit;
 pub mod submit_kpi_report;

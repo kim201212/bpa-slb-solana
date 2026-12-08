@@ -298,6 +298,31 @@
         {
           "name": "token_program",
           "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "audit",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  100,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -1577,6 +1602,254 @@
       ]
     },
     {
+      "name": "resolve_audit",
+      "docs": [
+        "The resolver's ruling on a mismatch verdict, after the report",
+        "deadline: uphold it (the period is a miss) or overturn it (the",
+        "reported figure decides). Once."
+      ],
+      "discriminator": [
+        99,
+        156,
+        167,
+        146,
+        183,
+        57,
+        248,
+        153
+      ],
+      "accounts": [
+        {
+          "name": "resolver",
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "period",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  105,
+                  111,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "kpi_report",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  107,
+                  112,
+                  105
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "audit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  100,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        },
+        {
+          "name": "period_index",
+          "type": "u64"
+        },
+        {
+          "name": "uphold",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_audit_policy",
+      "docs": [
+        "Name the auditor and the resolver, and the two windows. Admin only,",
+        "once, while period 0 is the only period and open. From then on an",
+        "observed period with an on-time report closes only on an audit of it."
+      ],
+      "discriminator": [
+        195,
+        91,
+        86,
+        26,
+        47,
+        131,
+        238,
+        205
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "first_period",
+          "docs": [
+            "Period 0. The policy decides how it is cranked, so it must not be closed yet."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  105,
+                  111,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        },
+        {
+          "name": "auditor",
+          "type": "pubkey"
+        },
+        {
+          "name": "resolver",
+          "type": "pubkey"
+        },
+        {
+          "name": "audit_window_secs",
+          "type": "i64"
+        },
+        {
+          "name": "resolve_window_secs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "set_schedule",
       "docs": [
         "Give the bond a coupon schedule: how many periods to maturity, how",
@@ -1678,6 +1951,158 @@
         },
         {
           "name": "observation_period",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "submit_audit",
+      "docs": [
+        "The auditor's verdict on a period's on-time report: `1` match, `2`",
+        "mismatch. The auditor may sign again until the resolver rules.",
+        "",
+        "Seeds: audit `[\"audit\", bond, period_index_le]`."
+      ],
+      "discriminator": [
+        129,
+        202,
+        59,
+        247,
+        177,
+        24,
+        17,
+        164
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "auditor",
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "period",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  105,
+                  111,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "kpi_report",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  107,
+                  112,
+                  105
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "audit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  100,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              },
+              {
+                "kind": "arg",
+                "path": "period_index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        },
+        {
+          "name": "period_index",
+          "type": "u64"
+        },
+        {
+          "name": "verdict",
+          "type": "u8"
+        },
+        {
+          "name": "recomputed_attained_scaled",
           "type": "u64"
         }
       ]
@@ -1841,6 +2266,19 @@
     }
   ],
   "accounts": [
+    {
+      "name": "Audit",
+      "discriminator": [
+        242,
+        65,
+        202,
+        147,
+        141,
+        103,
+        253,
+        134
+      ]
+    },
     {
       "name": "Bond",
       "discriminator": [
@@ -2183,9 +2621,154 @@
       "code": 6049,
       "name": "NotObservationPeriod",
       "msg": "this period is not the bond's observation period and takes no report"
+    },
+    {
+      "code": 6050,
+      "name": "AuditPolicyInvalid",
+      "msg": "auditor and resolver must be two keys, neither the admin, with positive windows"
+    },
+    {
+      "code": 6051,
+      "name": "AuditPolicyAlreadySet",
+      "msg": "the bond already has an audit policy"
+    },
+    {
+      "code": 6052,
+      "name": "AuditPolicyTooLate",
+      "msg": "an audit policy can only be set while period 0 is the only period and is open"
+    },
+    {
+      "code": 6053,
+      "name": "AuditNotConfigured",
+      "msg": "the bond has no audit policy"
+    },
+    {
+      "code": 6054,
+      "name": "AuditVerdictInvalid",
+      "msg": "audit verdict must be 1 (match) or 2 (mismatch)"
+    },
+    {
+      "code": 6055,
+      "name": "AuditReportMissing",
+      "msg": "there is no on-time report to audit"
+    },
+    {
+      "code": 6056,
+      "name": "AuditPending",
+      "msg": "the on-time report is not audited yet"
+    },
+    {
+      "code": 6057,
+      "name": "AuditDisputed",
+      "msg": "the audit found a mismatch and the resolver has not ruled"
+    },
+    {
+      "code": 6058,
+      "name": "AuditNotDisputed",
+      "msg": "only a mismatch verdict can be resolved"
+    },
+    {
+      "code": 6059,
+      "name": "AuditAlreadyResolved",
+      "msg": "the resolver already ruled on this audit"
+    },
+    {
+      "code": 6060,
+      "name": "AuditStale",
+      "msg": "the audit is of an earlier revision of the report"
+    },
+    {
+      "code": 6061,
+      "name": "AuditAccountInvalid",
+      "msg": "audit account data is not an Audit"
     }
   ],
   "types": [
+    {
+      "name": "Audit",
+      "docs": [
+        "The auditor's verdict on one period's on-time report, and the resolver's",
+        "ruling when that verdict is a mismatch. `submit_audit` creates it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bond",
+            "type": "pubkey"
+          },
+          {
+            "name": "period_index",
+            "type": "u64"
+          },
+          {
+            "name": "auditor",
+            "type": "pubkey"
+          },
+          {
+            "name": "verdict",
+            "docs": [
+              "`AUDIT_VERDICT_MATCH` or `AUDIT_VERDICT_MISMATCH`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "report_revision",
+            "docs": [
+              "`KpiReport.on_time_revision` the verdict was formed on. A later",
+              "revision makes the verdict stale, and the crank reads it as no audit."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "commitment",
+            "docs": [
+              "The commitment and the figure of that report, as audited."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "reported_attained_scaled",
+            "type": "u64"
+          },
+          {
+            "name": "recomputed_attained_scaled",
+            "docs": [
+              "The figure the auditor computed from the disclosed document. The",
+              "auditor signed it; the program does not check it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "submitted_at",
+            "type": "i64"
+          },
+          {
+            "name": "resolution",
+            "docs": [
+              "`AUDIT_UNRESOLVED`, `AUDIT_UPHELD`, or `AUDIT_OVERTURNED`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "resolved_at",
+            "docs": [
+              "`0` until the resolver rules."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
     {
       "name": "Bond",
       "docs": [
@@ -2274,6 +2857,42 @@
               "The one period whose on-time report decides the step-up."
             ],
             "type": "u64"
+          },
+          {
+            "name": "audit_set",
+            "docs": [
+              "`set_audit_policy` ran. While false the four fields below are not",
+              "read and a period closes on the verifier's figure alone."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "auditor",
+            "docs": [
+              "Signs `submit_audit`."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "resolver",
+            "docs": [
+              "Signs `resolve_audit`. Never the admin."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "audit_window_secs",
+            "docs": [
+              "Seconds after the report deadline in which the audit is due."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "resolve_window_secs",
+            "docs": [
+              "Seconds after the audit window in which the resolver may rule on a mismatch."
+            ],
+            "type": "i64"
           }
         ]
       }

@@ -22,7 +22,9 @@ import {
   payQuarters,
   moveToNextBond,
   redeemPrincipal,
+  resolveAudit,
   startDemo,
+  submitAudit,
   submitReport,
   type DemoView,
   type PeriodReport,
@@ -44,9 +46,7 @@ export function App() {
   const [txs, setTxs] = useState<TxEntry[]>([]);
   /** The step the presenter chose to look at. `null` follows the flow. */
   const [pinned, setPinned] = useState<FlowStepId | null>(null);
-  /** The report that went through the hash check in this tab. A replaced report is a new one. */
-  const [auditedReport, setAuditedReport] = useState<string | null>(null);
-  /** The run the log and the two marks above belong to. */
+  /** The run the log and the pinned step belong to. */
   const [logRun, setLogRun] = useState<string | null>(null);
   /** Bumped after each action, so the period records reload with the click. */
   const [pulse, setPulse] = useState(0);
@@ -101,7 +101,6 @@ export function App() {
     setLogRun(null);
     setTxs([]);
     setPinned(null);
-    setAuditedReport(null);
   } else if (runId !== null && runId !== logRun) {
     setLogRun(runId);
     if (logRun === null) {
@@ -111,7 +110,6 @@ export function App() {
       // Another run replaced this one between two polls. Nothing of the old one carries over.
       setTxs(storedLog(runId));
       setPinned(null);
-      setAuditedReport(null);
     }
   }
   useEffect(() => {
@@ -132,9 +130,9 @@ export function App() {
           ?.periods.find((period) => period.index === terms.observationPeriod) ?? null);
   const observation =
     view === null ? null : observationOf(view, terms.observationPeriod, terms.baseRateBps, observedReport, observedRow);
-  const audited = auditedReport !== null && auditedReport === reportKey(view, observedReport);
 
-  const flow = demoFlow(flowInput(view, terms, observation, audited));
+  // The audit mark is the chain's: a reload, or another tab, reads the same verdict.
+  const flow = demoFlow(flowInput(view, terms, observation));
   const shown = pinned ?? flow.current;
   const cells = view === null || observation === null ? [] : cellsOf(view, terms, observation, txs);
 
@@ -162,8 +160,9 @@ export function App() {
     label: string | null,
     action: (report: TxReport) => Promise<string>,
   ) {
-    // A report and a crank act on the quarter on screen. A coupon names its own quarter.
-    const quarter = step === "report" || step === "crank" ? (view?.periodIndex ?? null) : null;
+    // A report, an audit, a ruling and a crank act on the quarter on screen. A coupon names its own quarter.
+    const quarter =
+      step === "report" || step === "audit" || step === "crank" ? (view?.periodIndex ?? null) : null;
     const stepTitle = flow.steps.find((item) => item.id === step)?.title ?? step;
     const record: TxReport = (tx) => {
       setTxs((list) => [...list, { ...tx, id: list.length + 1, step, stepTitle, period: tx.actsOn ?? quarter }]);
@@ -194,11 +193,13 @@ export function App() {
   const stepTxs = (step: FlowStepId) => txs.filter((entry) => entry.step === step);
   // Behind the flow, the way forward is the filled button. At the end there is no forward.
   const behind = !flow.finished && STEP_ORDER.indexOf(shown) < STEP_ORDER.indexOf(flow.current);
+  // The crank step with no audit on chain has nothing to press: the audit is the way forward from it.
+  const held = shown === "crank" && flow.current === "audit";
   const nav =
     shown === flow.current ? null : (
       <button
         type="button"
-        className={behind && !busy ? "step-nav next-action" : "step-nav quiet"}
+        className={(behind || held) && !busy ? "step-nav next-action" : "step-nav quiet"}
         onClick={() => {
           setActionError(null);
           setPinned(null);
@@ -270,6 +271,7 @@ export function App() {
               {...common}
               title={titles.report}
               observation={observation}
+              auditRequired={view.auditPolicy !== null}
               now={now}
               txs={stepTxs("report")}
               onSubmit={(kind) =>
@@ -291,7 +293,18 @@ export function App() {
               slotVerifier={slot?.verifier ?? null}
               lead={flow.current === "audit"}
               onInteract={() => setPinned("audit")}
-              onAudited={() => setAuditedReport(reportKey(view, observedReport))}
+              policy={view?.auditPolicy ?? null}
+              audit={view?.audit ?? null}
+              // The program takes a verdict while the quarter is open and the resolver has not ruled.
+              canSubmit={observation?.phase === "open" && (view?.audit?.resolution ?? "none") === "none"}
+              busy={busy}
+              sending={pending === "audit"}
+              onSubmitAudit={(verdict, recomputedScaled) =>
+                void run("audit", "audit", "submit_audit", () =>
+                  submitAudit(demoConnection(), verdict, recomputedScaled),
+                )
+              }
+              txs={stepTxs("audit")}
               nav={nav}
             />
           </div>
@@ -305,6 +318,11 @@ export function App() {
               now={now}
               txs={stepTxs("crank")}
               onCrank={() => void run("crank", "crank", "crank_period", () => crankPeriod(demoConnection()))}
+              onResolve={(uphold) =>
+                void run(uphold ? "uphold" : "overturn", "crank", "resolve_audit", () =>
+                  resolveAudit(demoConnection(), uphold),
+                )
+              }
             />
           ) : null}
           {view !== null && observation !== null && shown === "late" ? (
@@ -406,23 +424,10 @@ function useObservationReport(
   return live ?? (have ? held.report : null);
 }
 
-/**
- * Names one report: the quarter, the slot's commitment, its channel transaction
- * and the signed number. A report sent over an earlier one gets a new name.
- */
-function reportKey(view: DemoView | null, report: PeriodReport | null): string | null {
-  const slot = report?.onTime ?? report?.late ?? null;
-  if (view === null || report === null || slot === null) {
-    return null;
-  }
-  return [view.bond, report.periodIndex, slot.commitmentHex, slot.channelSignatureHex, slot.attainedScaled].join(":");
-}
-
 function flowInput(
   view: DemoView | null,
   terms: BondTerms,
   observation: ObservationView | null,
-  audited: boolean,
 ): FlowInput | null {
   if (view === null) {
     return null;
@@ -433,7 +438,9 @@ function flowInput(
     clock: view.clock,
     reportDeadline: view.reportDeadline,
     hasOnTimeReport: view.onTime !== null,
-    audited,
+    auditRequired: view.auditPolicy !== null,
+    audited: view.audit !== null && view.audit.fresh,
+    crankBlock: view.crankBlock,
     totalPeriods: terms.totalPeriods,
     observationPeriod: terms.observationPeriod,
     observationOutcome: view.periodIndex > terms.observationPeriod ? (observation?.outcome ?? null) : null,
@@ -491,14 +498,15 @@ function nextAction(view: DemoView | null, flow: FlowView): ActionId | null {
       // The miss is the story the demo tells.
       return "miss";
     case "crank":
-      return "crank";
+      // A mismatch with no ruling: the ruling comes before the crank, and the miss is the story.
+      return flow.provisional ? "uphold" : "crank";
     case "late":
       return "late";
     case "close":
       // Before maturity the redeem button is disabled. Nothing is the next thing to press.
       return flow.wait === null ? "redeem" : null;
     default:
-      // The audit panel fills its own buttons.
+      // The audit panel fills its own buttons: load, check, then send the verdict.
       return null;
   }
 }

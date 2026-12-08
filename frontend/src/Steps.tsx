@@ -17,6 +17,7 @@ import {
   MINT_AMOUNT,
   RPC_URL,
   TARGET_SCALED,
+  crankAllowed,
   formatCash,
   formatKpi,
   signatureBase58,
@@ -34,15 +35,34 @@ import {
   type FlowView,
 } from "./demoFlow";
 import { Countdown, Icon, Kv, KvRow, Sig, TxList, formatUnix, type TxEntry } from "./Ledger";
-import type { ObservationView } from "./observation";
+import { auditFigures, type ObservationView } from "./observation";
 import type { DemoReportKind } from "./periodCommitment";
 import { demoDocument, disclosedDocumentFor } from "./periodCommitment";
 import { scaledToPercent, supplyBreakdown } from "./supplyBreakdown";
 
-export type ActionId = "start" | "early" | "met" | "miss" | "misreport" | "crank" | "late" | "redeem" | "again";
+export type ActionId =
+  | "start"
+  | "early"
+  | "met"
+  | "miss"
+  | "misreport"
+  | "audit"
+  | "uphold"
+  | "overturn"
+  | "crank"
+  | "late"
+  | "redeem"
+  | "again";
 
 const OUTCOME_MET = 1;
 const OUTCOME_MISSED_ABSENT = 2;
+const OUTCOME_MISSED_ABOVE_TARGET = 3;
+const OUTCOME_MISSED_UNAUDITED = 5;
+const OUTCOME_MISSED_AUDIT_MISMATCH = 6;
+
+/** The two demo keys of the audit policy stand for these parties. Neither is a real institution. */
+export const AUDITOR_ROLE = "회계법인·채권평가사 역할";
+export const RESOLVER_ROLE = "사채관리회사 역할";
 
 const STATE_TEXT: Record<FlowStep["state"], string> = {
   done: "완료",
@@ -194,6 +214,9 @@ export function StartStep({
           <KvRow k="미달 시">
             {quarterName(observation + 1)}부터 {annualPercent(stepped)}
           </KvRow>
+          <KvRow k="KPI 감사">
+            감사인({AUDITOR_ROLE}) 감사 후 확정 · 불일치 시 확정자({RESOLVER_ROLE}) 판정
+          </KvRow>
           <KvRow k="발행">
             {units(MINT_AMOUNT)} × 액면 {formatCash(FACE_VALUE)}
           </KvRow>
@@ -234,6 +257,16 @@ export function StartStep({
         <KvRow k="두 번째 지갑">
           <WalletValue wallet={view.outsider} />
         </KvRow>
+        {view.auditPolicy === null ? null : (
+          <>
+            <KvRow k="감사인">
+              <Sig value={view.auditPolicy.auditor} name="감사인 주소" /> {AUDITOR_ROLE} · 데모 키
+            </KvRow>
+            <KvRow k="확정자">
+              <Sig value={view.auditPolicy.resolver} name="확정자 주소" /> {RESOLVER_ROLE} · 데모 키
+            </KvRow>
+          </>
+        )}
         <KvRow k="공급 ID">
           <code>{view.vesselImo}</code>
         </KvRow>
@@ -440,6 +473,7 @@ export function ReportStep({
   title,
   terms,
   observation,
+  auditRequired,
   now,
   busy,
   pending,
@@ -449,6 +483,8 @@ export function ReportStep({
   onSubmit,
 }: StepProps & {
   observation: ObservationView;
+  /** The bond has an audit policy: the report alone does not close the quarter. */
+  auditRequired: boolean;
   now: number | null;
   onSubmit: (kind: DemoReportKind) => void;
 }) {
@@ -537,6 +573,9 @@ export function ReportStep({
         </span>
       </div>
       {closedNote === null ? null : <p className="hint">{closedNote}</p>}
+      {auditRequired && observation.phase !== "closed" ? (
+        <p className="hint">보고만으로는 확정되지 않습니다. 감사 결과가 체인에 올라와야 KPI를 확정할 수 있습니다.</p>
+      ) : null}
 
       <div className="supply-pick">
         <div className="supply-toggle" role="group" aria-label="문서">
@@ -676,16 +715,50 @@ function outcomeKo(outcome: number | null): string {
       return "달성";
     case OUTCOME_MISSED_ABSENT:
       return "미제출";
-    case 3:
+    case OUTCOME_MISSED_ABOVE_TARGET:
+    case OUTCOME_MISSED_UNAUDITED:
+    case OUTCOME_MISSED_AUDIT_MISMATCH:
       return "미달";
     default:
       return "확정";
   }
 }
 
+/** The audit row of the crank step, before the quarter is closed. */
+const STANDING_OPEN: Record<ObservationView["standing"], string> = {
+  none: "미제출",
+  stale: "재감사 필요 · 보고가 교체됨",
+  match: "일치",
+  disputed: "불일치 · 확정 대기",
+  upheld: "불일치 · 확정자 인정",
+  overturned: "불일치 · 확정자 기각",
+};
+
+/** The same row once the quarter is closed. `null` when no audit stood behind the result. */
+function closedAuditText(observation: ObservationView): string | null {
+  const audit = observation.audit;
+  if (audit === null) {
+    return null;
+  }
+  switch (observation.standing) {
+    case "match":
+      return "감사 일치";
+    case "upheld":
+      return `감사 불일치 인정 · ${auditFigures(audit)}`;
+    case "overturned":
+      return `감사 불일치 기각 · ${auditFigures(audit)}`;
+    default:
+      return null;
+  }
+}
+
 /**
  * The KPI quarter closes after its report deadline. Before that the panel is
  * a countdown; after it, the result and the coupon of this quarter and the next.
+ *
+ * On a bond with an audit policy the crank also waits on the audit: with no
+ * verdict it is refused, and a mismatch is a provisional miss that the
+ * resolver upholds or overturns before the quarter can close.
  */
 export function CrankStep({
   title,
@@ -700,23 +773,33 @@ export function CrankStep({
   nav,
   now,
   onCrank,
+  onResolve,
 }: StepProps & {
   view: DemoView;
   observation: ObservationView;
   cells: readonly QuarterCell[];
   now: number | null;
   onCrank: () => void;
+  /** The resolver's ruling on a mismatch: uphold it, or overturn it. */
+  onResolve: (uphold: boolean) => void;
 }) {
   const index = observation.index;
   const open = observation.phase === "open";
   const deadline = observation.reportDeadline;
   const remaining = now === null || deadline === null ? 0 : deadline - now + 1;
+  const pastDeadline = open && crankAllowed(view.clock, view.reportDeadline, view.outcome);
   const canCrank = open && view.crankEnabled;
-  const waiting = open && !view.crankEnabled;
+  const waiting = open && !pastDeadline;
+  const auditPending = open && observation.crankBlock === "audit-pending";
+  const disputed = open && observation.crankBlock === "audit-disputed";
+  const standing = observation.standing;
+  const audit = observation.audit;
   const onTime = observation.onTime;
   const met = observation.attainedScaled !== null && observation.attainedScaled <= observation.targetScaled;
+  // With an audit policy the reported figure decides only behind a match or an overturned mismatch.
+  const auditStands = !observation.auditRequired || standing === "match" || standing === "overturned";
   const expected = couponEffect(
-    onTime !== null && met,
+    onTime !== null && met && auditStands,
     observation.rateBeforeBps > terms.baseRateBps,
     terms.baseRateBps,
     terms.stepUpBps,
@@ -731,10 +814,18 @@ export function CrankStep({
     observation.phase === "ahead"
       ? `${quarterName(index)} 대기`
       : open
-        ? waiting
-          ? "기한 대기"
-          : "확정 가능"
+        ? disputed
+          ? "잠정 미달"
+          : waiting
+            ? "기한 대기"
+            : auditPending
+              ? "감사 대기"
+              : "확정 가능"
         : outcomeKo(observation.outcome);
+  const auditRow = closedAuditText(observation);
+  const describedBy = [waiting ? "crank-wait" : null, auditPending ? "audit-wait-note" : null, disputed ? "dispute-note" : null]
+    .filter((id) => id !== null)
+    .join(" ");
 
   return (
     <section className="step">
@@ -749,17 +840,56 @@ export function CrankStep({
         <Countdown id="crank-wait" label="보고 기한까지" remaining={remaining} total={DEMO_WINDOW_SECONDS} />
       ) : null}
       <div className="actions">
+        {disputed ? (
+          <>
+            <button
+              type="button"
+              className={buttonClass(next, "uphold")}
+              disabled={busy || !pastDeadline}
+              aria-busy={pending === "uphold"}
+              aria-describedby={describedBy}
+              onClick={() => onResolve(true)}
+            >
+              감사 인정 · 미달 확정
+            </button>
+            <button
+              type="button"
+              className={buttonClass(next, "overturn")}
+              disabled={busy || !pastDeadline}
+              aria-busy={pending === "overturn"}
+              aria-describedby={describedBy}
+              onClick={() => onResolve(false)}
+            >
+              감사 기각 · 보고 수치로 판정
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
           className={buttonClass(next, "crank")}
           disabled={busy || !canCrank}
           aria-busy={pending === "crank"}
-          aria-describedby={waiting ? "crank-wait" : undefined}
+          aria-describedby={describedBy === "" ? undefined : describedBy}
           onClick={onCrank}
         >
           KPI 확정
         </button>
       </div>
+      {auditPending ? (
+        <p id="audit-wait-note" className="hint">
+          감사 결과가 체인에 올라와야 확정할 수 있습니다. 감사 단계에서 제출하세요.
+        </p>
+      ) : null}
+      {disputed && audit !== null ? (
+        <div id="dispute-note" className="dispute" role="status">
+          <p className="dispute-lead">감사 불일치 · {auditFigures(audit)}</p>
+          <p>
+            잠정 미달입니다. 쿠폰은 아직 {annualPercent(view.currentRateBps)}이고, 확정자({RESOLVER_ROLE} · 데모 키)가
+            인정하거나 기각해야 {quarterName(index)}를 확정할 수 있습니다.
+            {waiting ? " 판정은 보고 기한이 지난 뒤에 보낼 수 있습니다." : ""}
+          </p>
+        </div>
+      ) : null}
 
       {observation.phase === "closed" ? (
         <>
@@ -777,10 +907,15 @@ export function CrankStep({
           <Kv label="확정 결과">
             <KvRow k="결과" tone={observation.outcome === OUTCOME_MET ? "met" : "step"}>
               {outcomeKo(observation.outcome)}
-              {observation.attainedScaled === null || observation.outcome === OUTCOME_MISSED_ABSENT
-                ? " · 기한 내 보고 없음"
-                : ` · ${formatKpi(observation.attainedScaled)} ${met ? "≤" : ">"} 목표 ${formatKpi(observation.targetScaled)}`}
+              {observation.outcome === OUTCOME_MISSED_AUDIT_MISMATCH
+                ? " · 감사 불일치 인정"
+                : observation.outcome === OUTCOME_MISSED_UNAUDITED
+                  ? " · 감사 기한 내 감사 없음"
+                  : observation.attainedScaled === null || observation.outcome === OUTCOME_MISSED_ABSENT
+                    ? " · 기한 내 보고 없음"
+                    : ` · ${formatKpi(observation.attainedScaled)} ${met ? "≤" : ">"} 목표 ${formatKpi(observation.targetScaled)}`}
             </KvRow>
+            {auditRow === null ? null : <KvRow k="감사">{auditRow}</KvRow>}
             <KvRow k={`${quarterName(index)} 이자`}>
               {rateBoth(before, terms)}
               {ownAmount === null ? "" : ` · ${formatCash(ownAmount)}`}
@@ -798,12 +933,21 @@ export function CrankStep({
         <Kv label="확정 조건">
           <KvRow k="기한 내 보고">{onTime === null ? "없음" : onTime.attainedLabel}</KvRow>
           <KvRow k="목표">{formatKpi(observation.targetScaled)} 이하</KvRow>
+          {observation.auditRequired && open && onTime !== null ? (
+            <KvRow k="감사" tone={standing === "match" ? "met" : standing === "upheld" ? "step" : undefined}>
+              {STANDING_OPEN[standing]}
+            </KvRow>
+          ) : null}
           {observation.phase === "ahead" ? (
             <KvRow k="미달 시">
               {quarterName(index + 1)}부터 {annualPercent(terms.baseRateBps + terms.stepUpBps)}
             </KvRow>
+          ) : auditPending ? (
+            <KvRow k="예상">감사 결과에 따라 판정</KvRow>
+          ) : disputed ? (
+            <KvRow k="예상">잠정 미달 · 확정자 판정 대기 · 쿠폰 {annualPercent(view.currentRateBps)}</KvRow>
           ) : (
-            <KvRow k="예상" tone={onTime !== null && met ? "met" : "step"}>
+            <KvRow k="예상" tone={expected.met ? "met" : "step"}>
               {onTime === null
                 ? couponEffectLabel(expected).replace(/^미달/, "미제출")
                 : couponEffectLabel(expected)}

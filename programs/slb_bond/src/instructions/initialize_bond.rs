@@ -70,6 +70,11 @@ pub fn handler(
     bond.total_periods = 0;
     bond.coupons_per_year = 1;
     bond.observation_period = 0;
+    bond.audit_set = false;
+    bond.auditor = Pubkey::default();
+    bond.resolver = Pubkey::default();
+    bond.audit_window_secs = 0;
+    bond.resolve_window_secs = 0;
 
     let period = &mut ctx.accounts.period;
     period.bond = ctx.accounts.bond.key();

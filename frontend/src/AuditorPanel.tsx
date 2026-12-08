@@ -6,9 +6,11 @@ import { fetchDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifier/src/commitment";
 import { auditReport, type AuditKind } from "./auditReport";
 import { quarterName } from "./bondTerms";
-import { channelClient, signatureBase58 } from "./chain";
-import { Kv, KvRow, Sig } from "./Ledger";
+import { channelClient, signatureBase58, type AuditPolicyView, type AuditView } from "./chain";
+import { Kv, KvRow, Sig, TxList, formatUnix, type TxEntry } from "./Ledger";
+import { auditFigures, auditStanding, type AuditStanding } from "./observation";
 import { disclosedDocumentFor } from "./periodCommitment";
+import { AUDITOR_ROLE, RESOLVER_ROLE } from "./Steps";
 import { scaledToPercent } from "./supplyBreakdown";
 
 const MATCHING_TEXT = canonicalJson(matchingFixture);
@@ -40,6 +42,25 @@ function matchingTextFor(periodIndex: number | null, onChainHex: string | null):
   return document === null ? MATCHING_TEXT : canonicalJson(document);
 }
 
+/** The state word in the panel heading, once the bond has an audit policy and an on-time report. */
+const STANDING_STATUS: Record<AuditStanding, string> = {
+  none: "감사 미제출",
+  stale: "재감사 필요",
+  match: "감사 일치",
+  disputed: "감사 불일치",
+  upheld: "감사 불일치 인정",
+  overturned: "감사 불일치 기각",
+};
+
+const STANDING_TONE: Record<AuditStanding, "met" | "step" | undefined> = {
+  none: undefined,
+  stale: undefined,
+  match: "met",
+  disputed: "step",
+  upheld: "step",
+  overturned: undefined,
+};
+
 export function AuditorPanel({
   bond,
   periodIndex,
@@ -51,7 +72,13 @@ export function AuditorPanel({
   slotVerifier,
   lead,
   onInteract,
-  onAudited,
+  policy,
+  audit,
+  canSubmit,
+  busy,
+  sending,
+  onSubmitAudit,
+  txs,
   nav,
 }: {
   /** Bond address the page shows, base58. */
@@ -71,8 +98,20 @@ export function AuditorPanel({
   lead: boolean;
   /** The presenter touched this panel. The page then stays on it when the clock moves the flow on. */
   onInteract: () => void;
-  /** A document was compared with the on-chain commitment of the report on screen. */
-  onAudited: () => void;
+  /** The bond's audit policy. `null` on a bond with none: the check then stays off chain. */
+  policy: AuditPolicyView | null;
+  /** The on-chain audit of this quarter's report. */
+  audit: AuditView | null;
+  /** The program takes a verdict now: the quarter is open and the resolver has not ruled. */
+  canSubmit: boolean;
+  /** Another action of the page is in flight. */
+  busy: boolean;
+  /** This panel's verdict is being sent. */
+  sending: boolean;
+  /** Send the verdict of the comparison on screen, with the share computed from the document. */
+  onSubmitAudit: (verdict: "match" | "mismatch", recomputedScaled: number) => void;
+  /** The `submit_audit` transactions of this step. */
+  txs: TxEntry[];
   /** The button that leads to the flow's current step, when this is not it. */
   nav: ReactNode;
 }) {
@@ -167,9 +206,7 @@ export function AuditorPanel({
       return;
     }
     try {
-      const audit = auditReport(document, salt, Buffer.from(onChainHex, "hex"), onChainAttained);
-      setVerdict({ ...audit, slot });
-      onAudited();
+      setVerdict({ ...auditReport(document, salt, Buffer.from(onChainHex, "hex"), onChainAttained), slot });
     } catch (err) {
       setVerdict({ kind: "error", message: errorMessage(err) });
     }
@@ -177,6 +214,21 @@ export function AuditorPanel({
 
   const hasText = kpiText.trim() !== "";
   const slotLabel = slot === "on-time" ? "기한 내" : "지연";
+  const standing = auditStanding(audit);
+  // The verdict the comparison on screen would put on chain. Only the on-time report is audited.
+  const compared = verdict !== null && verdict.kind !== "error" && verdict.kind !== "absent" ? verdict : null;
+  const sendable = policy !== null && slot === "on-time" && canSubmit ? compared : null;
+  const sendVerdict = sendable === null ? null : sendable.kind === "match" ? "match" : "mismatch";
+  // A document that does not hash to the report says nothing about the report's figure.
+  const sendRecomputed = sendable === null || sendable.kind === "mismatch" ? 0 : (sendable.computedScaled ?? 0);
+  const unaudited = standing === "none" || standing === "stale";
+  const status =
+    onChainHex === null || slot === null
+      ? "대조할 보고 없음"
+      : policy === null || slot !== "on-time"
+        ? `${slotLabel} 보고`
+        : STANDING_STATUS[standing];
+  const statusTone = policy === null || slot !== "on-time" ? undefined : STANDING_TONE[standing];
 
   return (
     <section className="step auditor" id="auditor-check" aria-label="해시 대조">
@@ -186,7 +238,7 @@ export function AuditorPanel({
           {periodIndex === null ? null : <span className="step-period">{quarterName(periodIndex)}</span>}
         </h2>
         <div className="step-side">
-          <p className="step-status">{onChainHex === null || slot === null ? "대조할 보고 없음" : `${slotLabel} 보고`}</p>
+          <p className={statusTone === undefined ? "step-status" : `step-status step-status-${statusTone}`}>{status}</p>
           {nav}
         </div>
       </header>
@@ -213,6 +265,21 @@ export function AuditorPanel({
         >
           해시 확인
         </button>
+        {sendVerdict === null ? null : (
+          <button
+            type="button"
+            className={lead && unaudited ? "next-action" : undefined}
+            disabled={busy}
+            aria-busy={sending}
+            aria-describedby="auditor-role-row auditor-role"
+            onClick={() => {
+              onInteract();
+              onSubmitAudit(sendVerdict, sendRecomputed);
+            }}
+          >
+            감사 결과 제출 · {sendVerdict === "match" ? "일치" : "불일치"}
+          </button>
+        )}
         <span className="actions-quiet">
           <button
             type="button"
@@ -249,6 +316,44 @@ export function AuditorPanel({
           <KvRow k="채널 TX">
             <Sig value={signatureBase58(channelSignatureHex)} name="채널 TX" />
           </KvRow>
+        </Kv>
+      )}
+
+      {policy === null ? null : (
+        <Kv label="온체인 감사">
+          <KvRow k={<span id="auditor-role-row">감사인</span>}>
+            <Sig value={audit?.auditor ?? policy.auditor} name="감사인 주소" />{" "}
+            <span id="auditor-role">{AUDITOR_ROLE} · 데모 키</span>
+          </KvRow>
+          <KvRow k="온체인 감사" tone={STANDING_TONE[standing]}>
+            <span data-audit="on-chain">
+              {audit === null ? (
+                "미제출 · 해시 확인 뒤 제출"
+              ) : (
+                <>
+                  {audit.verdict === "match" ? "일치" : "불일치"} · {auditFigures(audit)}
+                  {audit.fresh ? null : (
+                    <>
+                      {" "}
+                      <span className="badge badge-frozen">재감사 필요</span>
+                    </>
+                  )}
+                </>
+              )}
+            </span>
+            {audit === null ? null : (
+              <>
+                {" "}
+                <time>{formatUnix(audit.submittedAt)}</time>
+              </>
+            )}
+          </KvRow>
+          {audit === null || audit.resolution === "none" ? null : (
+            <KvRow k="확정자 판정">
+              {audit.resolution === "upheld" ? "감사 인정 · 미달" : "감사 기각 · 보고 수치로 판정"} · {RESOLVER_ROLE} · 데모
+              키 <time>{formatUnix(audit.resolvedAt)}</time>
+            </KvRow>
+          )}
         </Kv>
       )}
 
@@ -303,6 +408,7 @@ export function AuditorPanel({
         </p>
       )}
       {verdict === null ? null : <VerdictLine verdict={verdict} />}
+      <TxList entries={txs} />
     </section>
   );
 }

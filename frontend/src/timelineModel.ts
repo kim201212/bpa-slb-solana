@@ -3,6 +3,22 @@ export const OUTCOME_OPEN = 0;
 export const OUTCOME_MET = 1;
 export const OUTCOME_MISSED_ABSENT = 2;
 export const OUTCOME_MISSED_ABOVE_TARGET = 3;
+/** A quarter that does not test the KPI. */
+export const OUTCOME_NOT_OBSERVED = 4;
+/** An on-time report no audit covered in the audit window. */
+export const OUTCOME_MISSED_UNAUDITED = 5;
+/** An on-time report whose mismatch verdict stood. */
+export const OUTCOME_MISSED_AUDIT_MISMATCH = 6;
+
+/** Every outcome that steps the coupon: no report, above target, no audit, or an upheld mismatch. */
+export function isMissOutcome(outcome: number | null): boolean {
+  return (
+    outcome === OUTCOME_MISSED_ABSENT ||
+    outcome === OUTCOME_MISSED_ABOVE_TARGET ||
+    outcome === OUTCOME_MISSED_UNAUDITED ||
+    outcome === OUTCOME_MISSED_AUDIT_MISMATCH
+  );
+}
 
 export type MetOrMissed = "open" | "met" | "missed";
 
@@ -75,6 +91,12 @@ export function outcomeLabel(outcome: number): string {
       return "MissedAbsent";
     case OUTCOME_MISSED_ABOVE_TARGET:
       return "MissedAboveTarget";
+    case OUTCOME_NOT_OBSERVED:
+      return "NotObserved";
+    case OUTCOME_MISSED_UNAUDITED:
+      return "MissedUnaudited";
+    case OUTCOME_MISSED_AUDIT_MISMATCH:
+      return "MissedAuditMismatch";
     default:
       return `outcome ${outcome}`;
   }
@@ -180,7 +202,7 @@ function classify(outcome: number): MetOrMissed {
   if (outcome === OUTCOME_MET) {
     return "met";
   }
-  if (outcome === OUTCOME_MISSED_ABSENT || outcome === OUTCOME_MISSED_ABOVE_TARGET) {
+  if (isMissOutcome(outcome)) {
     return "missed";
   }
   return "open";

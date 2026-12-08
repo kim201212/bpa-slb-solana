@@ -5,7 +5,10 @@
 use anchor_lang::prelude::*;
 
 use crate::error::SlbBondError;
-use crate::state::{OUTCOME_MET, OUTCOME_MISSED_ABOVE_TARGET, OUTCOME_MISSED_ABSENT};
+use crate::state::{
+    AUDIT_OVERTURNED, AUDIT_UPHELD, AUDIT_VERDICT_MATCH, OUTCOME_MET, OUTCOME_MISSED_ABOVE_TARGET,
+    OUTCOME_MISSED_ABSENT, OUTCOME_MISSED_AUDIT_MISMATCH, OUTCOME_MISSED_UNAUDITED,
+};
 
 /// Reject an empty period and a deadline that falls before period end.
 pub fn require_period_window(
@@ -43,6 +46,131 @@ pub fn classify_on_time_report(
         OUTCOME_MET
     } else {
         OUTCOME_MISSED_ABOVE_TARGET
+    }
+}
+
+/// What the crank knows of a period's audit.
+#[derive(Clone, Copy)]
+pub struct AuditState {
+    pub verdict: u8,
+    pub resolution: u8,
+    /// The verdict is of the report revision the period holds now.
+    pub fresh: bool,
+}
+
+/// The outcome of a period that holds an on-time report, on a bond with an
+/// audit policy. `figure_outcome` is what the reported figure alone gives.
+///
+/// - No audit of the current report: the period cannot close inside the
+///   audit window (`AuditPending`). After it, the report is a miss.
+/// - Match: the figure decides.
+/// - Mismatch: upheld is a miss, overturned lets the figure decide. With no
+///   ruling the period cannot close inside the resolver's window
+///   (`AuditDisputed`). After it, the mismatch stands.
+pub fn audited_outcome(
+    figure_outcome: u8,
+    audit: Option<AuditState>,
+    now: i64,
+    report_deadline: i64,
+    audit_window_secs: i64,
+    resolve_window_secs: i64,
+) -> Result<u8> {
+    let audit_deadline = report_deadline.saturating_add(audit_window_secs);
+    let resolve_deadline = audit_deadline.saturating_add(resolve_window_secs);
+    match audit.filter(|state| state.fresh) {
+        None if now > audit_deadline => Ok(OUTCOME_MISSED_UNAUDITED),
+        None => err!(SlbBondError::AuditPending),
+        Some(state) if state.verdict == AUDIT_VERDICT_MATCH => Ok(figure_outcome),
+        Some(state) if state.resolution == AUDIT_UPHELD => Ok(OUTCOME_MISSED_AUDIT_MISMATCH),
+        Some(state) if state.resolution == AUDIT_OVERTURNED => Ok(figure_outcome),
+        Some(_) if now > resolve_deadline => Ok(OUTCOME_MISSED_AUDIT_MISMATCH),
+        Some(_) => err!(SlbBondError::AuditDisputed),
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::{audited_outcome, AuditState};
+    use crate::state::{
+        AUDIT_OVERTURNED, AUDIT_UNRESOLVED, AUDIT_UPHELD, AUDIT_VERDICT_MATCH,
+        AUDIT_VERDICT_MISMATCH, OUTCOME_MET, OUTCOME_MISSED_ABOVE_TARGET,
+        OUTCOME_MISSED_AUDIT_MISMATCH, OUTCOME_MISSED_UNAUDITED,
+    };
+
+    // Report deadline 100, audit window 50 (to 150), resolver window 30 (to 180).
+    fn close(figure: u8, audit: Option<AuditState>, now: i64) -> Result<u8, String> {
+        audited_outcome(figure, audit, now, 100, 50, 30).map_err(|err| err.to_string())
+    }
+
+    fn audit(verdict: u8, resolution: u8) -> Option<AuditState> {
+        Some(AuditState {
+            verdict,
+            resolution,
+            fresh: true,
+        })
+    }
+
+    #[test]
+    fn a_match_lets_the_figure_decide() {
+        let matched = audit(AUDIT_VERDICT_MATCH, AUDIT_UNRESOLVED);
+        assert_eq!(close(OUTCOME_MET, matched, 101), Ok(OUTCOME_MET));
+        assert_eq!(
+            close(OUTCOME_MISSED_ABOVE_TARGET, matched, 101),
+            Ok(OUTCOME_MISSED_ABOVE_TARGET)
+        );
+    }
+
+    #[test]
+    fn an_unaudited_report_waits_then_misses() {
+        assert!(close(OUTCOME_MET, None, 150)
+            .unwrap_err()
+            .contains("AuditPending"));
+        assert_eq!(close(OUTCOME_MET, None, 151), Ok(OUTCOME_MISSED_UNAUDITED));
+    }
+
+    #[test]
+    fn a_stale_audit_is_no_audit() {
+        let stale = Some(AuditState {
+            verdict: AUDIT_VERDICT_MATCH,
+            resolution: AUDIT_UNRESOLVED,
+            fresh: false,
+        });
+        assert!(close(OUTCOME_MET, stale, 120)
+            .unwrap_err()
+            .contains("AuditPending"));
+        assert_eq!(close(OUTCOME_MET, stale, 151), Ok(OUTCOME_MISSED_UNAUDITED));
+    }
+
+    #[test]
+    fn a_mismatch_is_a_provisional_miss_until_the_resolver_rules() {
+        let disputed = audit(AUDIT_VERDICT_MISMATCH, AUDIT_UNRESOLVED);
+        // Inside the resolver's window the period cannot close, whatever the figure says.
+        assert!(close(OUTCOME_MET, disputed, 101)
+            .unwrap_err()
+            .contains("AuditDisputed"));
+        assert!(close(OUTCOME_MET, disputed, 180)
+            .unwrap_err()
+            .contains("AuditDisputed"));
+        // A silent resolver leaves the mismatch standing.
+        assert_eq!(
+            close(OUTCOME_MET, disputed, 181),
+            Ok(OUTCOME_MISSED_AUDIT_MISMATCH)
+        );
+    }
+
+    #[test]
+    fn the_resolver_upholds_or_overturns() {
+        let upheld = audit(AUDIT_VERDICT_MISMATCH, AUDIT_UPHELD);
+        assert_eq!(
+            close(OUTCOME_MET, upheld, 101),
+            Ok(OUTCOME_MISSED_AUDIT_MISMATCH)
+        );
+        let overturned = audit(AUDIT_VERDICT_MISMATCH, AUDIT_OVERTURNED);
+        assert_eq!(close(OUTCOME_MET, overturned, 101), Ok(OUTCOME_MET));
+        assert_eq!(
+            close(OUTCOME_MISSED_ABOVE_TARGET, overturned, 101),
+            Ok(OUTCOME_MISSED_ABOVE_TARGET)
+        );
     }
 }
 
