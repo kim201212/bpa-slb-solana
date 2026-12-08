@@ -239,8 +239,8 @@ export function AuditorPanel({
 
       {onChainHex === null || channelSignatureHex === null ? null : (
         <Kv label="대조 대상">
-          <KvRow k="commitment">
-            <Sig value={onChainHex} name="온체인 commitment" />
+          <KvRow k="원문 해시">
+            <Sig value={onChainHex} name="온체인 원문 해시" />
           </KvRow>
           <KvRow k="채널 TX">
             <Sig value={signatureBase58(channelSignatureHex)} name="채널 TX" />
@@ -314,7 +314,7 @@ function VerdictLine({ verdict }: { verdict: Verdict }) {
   if (verdict.kind === "absent") {
     return (
       <Kv label="재계산" stacked>
-        <KvRow k="체인">이 기간에 KpiReport commitment 없음</KvRow>
+        <KvRow k="체인">이 기간에 보고된 원문 해시 없음</KvRow>
         <KvRow k="재계산">
           <Sig value={verdict.recomputed} name="재계산 해시" full />
         </KvRow>

@@ -344,7 +344,8 @@ function nextAction(view: DemoView | null, flow: FlowView): ActionId | null {
   }
   switch (flow.current) {
     case "report":
-      return view.periodIndex === 0 ? "met" : "miss";
+      // Met, missed, then met again at the stepped rate.
+      return view.periodIndex === 1 ? "miss" : "met";
     case "audit":
     case "crank":
       return "crank";

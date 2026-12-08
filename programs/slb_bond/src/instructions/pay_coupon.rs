@@ -1,6 +1,10 @@
 //! Pay the coupon of one cranked period to every holder, in one
 //! instruction. Admin only, once per period, periods in order.
 //!
+//! The rate is `Period.coupon_rate_bps`: the bond's rate before that
+//! period's crank. A period that misses still pays its own coupon at the
+//! old rate, and the next period pays the stepped one.
+//!
 //! The remaining accounts are pairs: a holder's bond token account, then
 //! that holder's payment account. The bond token accounts must come in
 //! strictly ascending address order, so none is listed twice, and their
@@ -33,7 +37,7 @@ pub fn handler<'info>(
     if period_index != ctx.accounts.settlement.coupons_paid {
         return err!(SlbBondError::CouponOutOfOrder);
     }
-    let rate_bps = ctx.accounts.period.rate_after_bps;
+    let rate_bps = ctx.accounts.period.coupon_rate_bps;
     let per_unit = coupon_per_unit(ctx.accounts.settlement.face_value, rate_bps)?;
 
     if ctx.remaining_accounts.len() % 2 != 0 {

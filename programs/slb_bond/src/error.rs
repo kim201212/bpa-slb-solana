@@ -116,7 +116,7 @@ pub enum SlbBondError {
     #[msg("vault is not the settlement vault")]
     VaultMismatch,
 
-    /// The coupon rate is `Period.rate_after_bps`, which the crank writes.
+    /// The coupon rate is `Period.coupon_rate_bps`, which the crank writes.
     #[msg("period has not been cranked")]
     PeriodNotCranked,
 

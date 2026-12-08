@@ -255,7 +255,7 @@ export function ReportStep({
   const slot: ReportSlot | null = view.onTime ?? view.late;
   const slotLabel = view.onTime !== null ? "기한 내" : "지연";
   const onChainKind = slot === null ? null : kindOf(periodIndex, slot.commitmentHex);
-  const suggested: Kind = onChainKind ?? (periodIndex === 0 ? "met" : "miss");
+  const suggested: Kind = onChainKind ?? (periodIndex === 1 ? "miss" : "met");
   const [kind, setKind] = useState<Kind>(suggested);
 
   // Follow the chain: a new period or a new report moves the preview to that document.
@@ -315,7 +315,7 @@ export function ReportStep({
           잘못된 보고 제출
         </button>
         <span id="misreport-note" className="sr-only">
-          감사 시연용. 미달 문서를 commit하고 달성 수치로 서명합니다.
+          감사 시연용. 미달 문서의 해시를 올리고 달성 수치로 서명합니다.
         </span>
       </div>
 
@@ -383,13 +383,13 @@ export function ReportStep({
 
       {slot === null ? null : (
         <Kv label="온체인 보고">
-          <KvRow k="attained">
+          <KvRow k="보고 수치">
             <span data-report="on-chain">
               {slot.attainedLabel} <code>{slot.attainedScaled}</code> · {slotLabel}
             </span>
           </KvRow>
-          <KvRow k="commitment">
-            <Sig value={slot.commitmentHex} name="commitment" />
+          <KvRow k="원문 해시">
+            <Sig value={slot.commitmentHex} name="원문 해시" />
           </KvRow>
           <KvRow k="채널 TX">
             <Sig value={signatureBase58(slot.channelSignatureHex)} name="채널 TX" />
@@ -398,9 +398,9 @@ export function ReportStep({
             <Sig value={slot.verifier} name="검증기관 주소" /> <time>{formatUnix(slot.submittedAt)}</time>
           </KvRow>
           {view.onTime !== null && view.late !== null ? (
-            <KvRow k="지연 슬롯">
+            <KvRow k="지연 보고">
               <span data-report="late">
-                {view.late.attainedLabel} · <Sig value={view.late.commitmentHex} name="지연 commitment" />
+                {view.late.attainedLabel} · <Sig value={view.late.commitmentHex} name="지연 보고 원문 해시" />
               </span>
             </KvRow>
           ) : null}
@@ -504,9 +504,9 @@ export function CrankStep({
   return (
     <section className="step">
       <StepHead
-        title="Crank"
+        title="기간 확정"
         period={view.periodIndex}
-        status={open ? (waiting ? "기한 대기" : "실행 가능") : `${view.outcomeLabel} · ${outcomeKo(view.outcomeLabel)}`}
+        status={open ? (waiting ? "기한 대기" : "실행 가능") : outcomeKo(view.outcomeLabel)}
         tone={open ? undefined : view.outcomeLabel === "Met" ? "met" : "step"}
         nav={nav}
       />
@@ -522,12 +522,12 @@ export function CrankStep({
           aria-describedby={waiting ? "crank-wait" : undefined}
           onClick={onCrank}
         >
-          Crank
+          기간 확정
         </button>
       </div>
 
       {open ? (
-        <Kv label="Crank 입력">
+        <Kv label="확정 조건">
           <KvRow k="기한 내 보고">{onTime === null ? "없음" : `${onTime.attainedLabel}`}</KvRow>
           <KvRow k="목표">{view.targetLabel} 이하</KvRow>
           <KvRow k="예상" tone={onTime !== null && met ? "met" : "step"}>
@@ -535,10 +535,10 @@ export function CrankStep({
               ? `미제출 · ${expected.fromBps === expected.toBps ? `${expected.toBps} bp 유지` : `${expected.fromBps} → ${expected.toBps} bp`}`
               : couponEffectLabel(expected)}
           </KvRow>
-          <KvRow k="report_deadline">
+          <KvRow k="보고 기한">
             <time>{formatUnix(view.reportDeadline)}</time> <code>{view.reportDeadline}</code>
           </KvRow>
-          <KvRow k="Clock">
+          <KvRow k="현재 시각">
             <code>{now ?? view.clock}</code>
           </KvRow>
         </Kv>
@@ -551,25 +551,23 @@ export function CrankStep({
             </b>
             {before === null || after === null ? null : stepped ? (
               <span className="result-delta">
-                <Icon name="up" />+{after - before} bp
+                <Icon name="up" />+{after - before} bp · 다음 기간 이자부터
               </span>
             ) : (
               <span className="result-delta">유지</span>
             )}
           </p>
-          <Kv label="Crank 결과">
-            <KvRow k="outcome" tone={view.outcomeLabel === "Met" ? "met" : "step"}>
-              {view.outcomeLabel} · {outcomeKo(view.outcomeLabel)}
+          <Kv label="확정 결과">
+            <KvRow k="결과" tone={view.outcomeLabel === "Met" ? "met" : "step"}>
+              {outcomeKo(view.outcomeLabel)}
             </KvRow>
+            {before === null ? null : <KvRow k="이 기간 이자">{before} bp</KvRow>}
             <KvRow k="기한 내 보고">{onTime === null ? "없음" : onTime.attainedLabel}</KvRow>
             <KvRow k="목표">{view.targetLabel} 이하</KvRow>
-            <KvRow k="Bond.current_rate_bps">
-              <code>{view.currentRateBps}</code>
-              {view.steppedUp ? " · stepped_up" : ""}
+            <KvRow k="채권 쿠폰">
+              {view.currentRateBps} bp{view.steppedUp ? " · 스텝업 적용" : ""}
             </KvRow>
-            <KvRow k="mint current_rate">
-              <code>{view.mintRate}</code>
-            </KvRow>
+            <KvRow k="토큰 표시 금리">{view.mintRate} bp</KvRow>
           </Kv>
         </>
       )}
@@ -720,7 +718,8 @@ export function CloseStep({
       key="next"
       type="button"
       className={buttonClass(next, "next")}
-      disabled={busy || !closed}
+      // A redeemed bond has no units left. A new period would have nobody to pay.
+      disabled={busy || !closed || settlement?.redeemed === true}
       aria-busy={pending === "next"}
       onClick={onNext}
     >
@@ -792,7 +791,7 @@ export function CloseStep({
           <KvRow k="보고 기한">열기 + {DEMO_WINDOW_SECONDS}초</KvRow>
           <KvRow k="목표">{formatKpi(TARGET_SCALED)} 이하</KvRow>
           <KvRow k="쿠폰">
-            {view.currentRateBps} bp{view.steppedUp ? " · stepped_up" : ""}
+            {view.currentRateBps} bp{view.steppedUp ? " · 스텝업 적용" : ""}
           </KvRow>
           {settlement === null ? null : (
             <KvRow k="만기">

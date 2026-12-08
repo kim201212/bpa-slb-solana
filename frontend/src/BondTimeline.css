@@ -99,6 +99,13 @@
   color: var(--color-on-navy-2);
 }
 
+/* The stepped rate, beside the rate this period's coupon is paid at. */
+.coupon-next {
+  margin-left: 6px;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 /* The share as a dot on a short track. The tick is the target. */
 .mini {
   position: relative;

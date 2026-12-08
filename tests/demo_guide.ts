@@ -86,7 +86,7 @@ describe("demo guide: flow", () => {
   const titles = (input: FlowInput | null) => demoFlow(input).steps.map((step) => step.title);
 
   it("walks the six steps of a met period on a bond with no settlement", () => {
-    assert.deepEqual(titles(null), ["시작", "보고", "감사", "Crank", "이자 지급", "다음 기간"]);
+    assert.deepEqual(titles(null), ["시작", "보고", "감사", "기간 확정", "이자 지급", "다음 기간"]);
     assert.deepEqual(
       demoFlow(null).steps.map((step) => step.id),
       ["start", "report", "audit", "crank", "coupon", "close"],
@@ -145,10 +145,18 @@ describe("demo guide: flow", () => {
     assert.isNull(late.wait);
   });
 
-  it("leads the second period to the principal at maturity", () => {
+  it("leads the second period to a third, so a coupon is paid at the stepped rate", () => {
+    const second = demoFlow({ ...open, periodIndex: 1, clock: 141, hasOnTimeReport: true, outcome: 3, cash: paid });
+    assert.equal(second.closeAction, "next");
+    assert.equal(second.steps[5].title, "다음 기간");
+    assert.equal(second.current, "close");
+    assert.isNull(second.wait);
+  });
+
+  it("leads the third period to the principal at maturity", () => {
     const second = {
       ...open,
-      periodIndex: 1,
+      periodIndex: 2,
       clock: 141,
       hasOnTimeReport: true,
       outcome: 3,
@@ -207,7 +215,7 @@ describe("demo guide: flow", () => {
     assert.deepEqual(couponEffect(false, true, 500, 25), { met: false, fromBps: 525, toBps: 525 });
 
     assert.equal(couponEffectLabel(couponEffect(true, false, 500, 25)), "달성 · 500 bp 유지");
-    assert.equal(couponEffectLabel(couponEffect(false, false, 500, 25)), "미달 · 500 → 525 bp");
+    assert.equal(couponEffectLabel(couponEffect(false, false, 500, 25)), "미달 · 다음 기간부터 525 bp");
     assert.equal(couponEffectLabel(couponEffect(true, true, 500, 25)), "달성 · 525 bp 유지");
     assert.equal(couponEffectLabel(couponEffect(false, true, 500, 25)), "미달 · 525 bp 유지");
   });

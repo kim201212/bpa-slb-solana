@@ -3,9 +3,16 @@
  * Pure: it reads the polled bond view and returns states. No chain calls.
  *
  * One pass through the steps is one reporting period. `start` happens once;
- * the last step opens the next period after period 0 and redeems the
- * principal after any later one.
+ * the last step opens the next period until the demo's last one, and
+ * redeems the principal from then on.
  */
+
+/**
+ * The period the demo redeems after. A miss steps the coupon from the next
+ * period, so three periods show a met one, a missed one, and a coupon paid
+ * at the stepped rate.
+ */
+export const DEMO_LAST_PERIOD = 2;
 
 export type FlowStepId = "start" | "report" | "audit" | "crank" | "coupon" | "close";
 export type FlowStepState = "done" | "current" | "todo" | "skipped";
@@ -64,7 +71,7 @@ const TITLES: Record<Exclude<FlowStepId, "close">, string> = {
   start: "시작",
   report: "보고",
   audit: "감사",
-  crank: "Crank",
+  crank: "기간 확정",
   coupon: "이자 지급",
 };
 
@@ -81,9 +88,10 @@ export function demoFlow(input: FlowInput | null): FlowView {
   if (input === null) {
     return view({ start: "current" }, "start", "next", null, false);
   }
-  // The first period always leads to the second, so the demo shows both rates
-  // before the principal. A bond with no settlement has no principal to redeem.
-  const closeAction: CloseAction = input.periodIndex === 0 || input.cash === null ? "next" : "redeem";
+  // The early periods always lead to the next one, so the demo pays a coupon at
+  // the stepped rate before the principal. A bond with no settlement has no principal to redeem.
+  const closeAction: CloseAction =
+    input.periodIndex < DEMO_LAST_PERIOD || input.cash === null ? "next" : "redeem";
   const report: FlowStepState = input.hasOnTimeReport ? "done" : "skipped";
   const audit: FlowStepState = input.audited ? "done" : "skipped";
 
@@ -125,7 +133,7 @@ export function demoFlow(input: FlowInput | null): FlowView {
   return view({ ...closed, coupon, close: "current" }, "close", closeAction, wait, false);
 }
 
-/** What a share does to the coupon at crank. */
+/** What a share does to the coupon at crank. A step is paid from the next period's coupon. */
 export interface CouponEffect {
   met: boolean;
   fromBps: number;
@@ -149,12 +157,12 @@ export function couponEffect(
   return { met, fromBps: baseBps, toBps: met ? baseBps : stepped };
 }
 
-/** `달성 · 500 bp 유지` or `미달 · 500 → 525 bp`. */
+/** `달성 · 500 bp 유지` or `미달 · 다음 기간부터 525 bp`. */
 export function couponEffectLabel(effect: CouponEffect): string {
   const outcome = effect.met ? "달성" : "미달";
   return effect.fromBps === effect.toBps
     ? `${outcome} · ${effect.toBps} bp 유지`
-    : `${outcome} · ${effect.fromBps} → ${effect.toBps} bp`;
+    : `${outcome} · 다음 기간부터 ${effect.toBps} bp`;
 }
 
 function view(

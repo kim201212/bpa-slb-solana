@@ -1,6 +1,6 @@
-// Drives the production preview (vite preview) through the met-then-miss demo,
-// one step panel at a time, with the coupon after each crank and the principal
-// at maturity. After a click the page stays on that step; the "다음: …" button
+// Drives the production preview (vite preview) through the three-period demo
+// (met, missed, then a coupon at the stepped rate), one step panel at a time,
+// with the coupon after each crank and the principal at maturity. After a click the page stays on that step; the "다음: …" button
 // in the step heading leads to the next one.
 // Requires a local validator on :8899 and `vite preview` on :4173.
 // Uses the system Chrome so the built bundle, not the dev server, sends the transactions.
@@ -408,23 +408,23 @@ try {
   );
   await shot(send, "submit_met");
 
-  await forward(send, "Crank");
+  await forward(send, "기간 확정");
   await waitFor(
     send,
     "crank after met",
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "Crank");
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "기간 확정");
       return Boolean(button && !button.disabled);
     })()`,
     75_000,
   );
-  await clickButton(send, "Crank");
+  await clickButton(send, "기간 확정");
   await waitFor(
     send,
     "met crank at 500",
     `(() => {
       const text = document.body.innerText;
-      return ${stepStatusIs("Met · 달성")} && text.includes("crank_period") && text.includes("Bond.current_rate_bps 500 · mint current_rate 500") && !text.includes("stepped_up");
+      return ${stepStatusIs("달성")} && text.includes("crank_period") && text.includes("채권 쿠폰 500 bp · 토큰 표시 금리 500 bp") && !text.includes("스텝업");
     })()`,
     30_000,
   );
@@ -461,24 +461,24 @@ try {
   console.log("submit miss: on-time 6.228%");
   await assertSignedCommitment(send, 1, "fixtures/bunkering/share-miss-period-1.json");
 
-  // No hash check this period: straight to Crank on the rail.
-  await railStep(send, "Crank");
+  // No hash check this period: straight to 기간 확정 on the rail.
+  await railStep(send, "기간 확정");
   await waitFor(
     send,
     "crank after miss",
     `(() => {
-      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "Crank");
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "기간 확정");
       return Boolean(button && !button.disabled);
     })()`,
     75_000,
   );
-  await clickButton(send, "Crank");
+  await clickButton(send, "기간 확정");
   await waitFor(
     send,
     "miss crank at 525",
     `(() => {
       const text = document.body.textContent;
-      return ${stepStatusIs("MissedAboveTarget · 미달")} && text.includes("500 → 525 bp") && text.includes("Bond.current_rate_bps 525 · mint current_rate 525") && text.includes("stepped_up");
+      return ${stepStatusIs("미달")} && text.includes("500 → 525 bp") && text.includes("다음 기간 이자부터") && text.includes("채권 쿠폰 525 bp · 토큰 표시 금리 525 bp") && text.includes("스텝업");
     })()`,
     30_000,
   );
@@ -496,8 +496,56 @@ try {
   console.log("miss crank: both rates 525, allowlisted 1000 thawed, second wallet frozen at 0");
   await shot(send, "miss_crank_525");
 
-  // The stepped rate pays this period: 1,000 units x face 1,000,000 x 525 bp.
-  await payCoupon(send, 1, "102,500,000원");
+  // The period that missed pays its own coupon at the old rate: 1,000 units x face 1,000,000 x 500 bp.
+  await payCoupon(send, 1, "100,000,000원");
+
+  await forward(send, "다음 기간");
+  await clickButton(send, "다음 기간 열기");
+  await waitFor(
+    send,
+    "period 2",
+    `(() => {
+      const head = ${VISIBLE_STEP}?.querySelector("h2")?.textContent ?? "";
+      return head.includes("보고 제출") && head.includes("기간 2");
+    })()`,
+    30_000,
+  );
+  console.log("opened period 2");
+
+  await clickButton(send, "달성 제출");
+  await waitFor(
+    send,
+    "on-time met report on period 2",
+    `(() => {
+      const row = document.querySelector("[data-report='on-chain']");
+      return Boolean(row && row.textContent.includes("3.114%") && row.textContent.includes("기한 내"));
+    })()`,
+    30_000,
+  );
+  await railStep(send, "기간 확정");
+  await waitFor(
+    send,
+    "crank on period 2",
+    `(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => node.offsetParent !== null && node.textContent.trim() === "기간 확정");
+      return Boolean(button && !button.disabled);
+    })()`,
+    75_000,
+  );
+  await clickButton(send, "기간 확정");
+  await waitFor(
+    send,
+    "met crank at 525",
+    `(() => {
+      const text = document.body.textContent;
+      return ${stepStatusIs("달성")} && text.includes("525 → 525 bp") && text.includes("채권 쿠폰 525 bp · 토큰 표시 금리 525 bp");
+    })()`,
+    30_000,
+  );
+  console.log("period 2 crank: met, the rate stays 525");
+
+  // The first coupon at the stepped rate: 1,000 units x face 1,000,000 x 525 bp.
+  await payCoupon(send, 2, "152,500,000원");
   await shot(send, "coupons_paid");
 
   await forward(send, "만기 상환");
@@ -517,11 +565,11 @@ try {
     `(() => {
       const cash = document.querySelector(".cash-received b");
       const text = document.body.textContent;
-      return Boolean(cash && cash.textContent.trim() === "1,102,500,000원" && ${stepStatusIs("상환 완료 · 채권 소각")} && text.includes("0 · 소각") && text.includes("redeem_principal"));
+      return Boolean(cash && cash.textContent.trim() === "1,152,500,000원" && ${stepStatusIs("상환 완료 · 채권 소각")} && text.includes("0 · 소각") && text.includes("redeem_principal"));
     })()`,
     30_000,
   );
-  console.log("redeemed: investor has received 1,102,500,000원 and holds no units");
+  console.log("redeemed: investor has received 1,152,500,000원 and holds no units");
   await shot(send, "principal_redeemed");
   ws.close();
 } finally {

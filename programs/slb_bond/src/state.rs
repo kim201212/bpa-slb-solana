@@ -66,6 +66,11 @@ pub struct Period {
     /// Copy of the on-time commitment at crank. Zeros while open or if absent.
     pub on_time_commitment: [u8; 32],
     pub bump: u8,
+    /// The rate this period's coupon is paid at: the bond's rate before this
+    /// period's crank. A miss steps the coupon from the next period on, so
+    /// this differs from `rate_after_bps` in the one period that steps.
+    /// `0` while open.
+    pub coupon_rate_bps: u16,
 }
 
 /// One report account per period. The on-time slot is what the crank reads.

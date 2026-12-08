@@ -117,7 +117,7 @@ export function PeriodLedger({
       </div>
       {bond.ratesDiffer ? (
         <p className="error" role="alert">
-          Bond current_rate_bps {bond.currentRateBps} ≠ 기간 기록 {bond.carriedRateBps} bp
+          채권 쿠폰 {bond.currentRateBps} bp ≠ 기간 기록 {bond.carriedRateBps} bp
         </p>
       ) : null}
       <table>
@@ -126,7 +126,7 @@ export function PeriodLedger({
             <th scope="col">기간</th>
             <th scope="col">제출</th>
             <th scope="col">결과</th>
-            <th scope="col">쿠폰</th>
+            <th scope="col">이자 금리</th>
             <th className="r" scope="col">
               지급
             </th>
@@ -192,7 +192,7 @@ function PeriodRowView({
       <td data-testid="timeline-outcome" data-label="결과">
         <Outcome period={period} />
       </td>
-      <td className={couponCellClass(stepped, entering)} data-testid="timeline-coupon" data-label="쿠폰">
+      <td className={couponCellClass(stepped, entering)} data-testid="timeline-coupon" data-label="이자 금리">
         {couponText(period, stepped)}
       </td>
       <td className="r" data-label="지급">
@@ -257,15 +257,16 @@ function couponText(period: PeriodRow, stepped: boolean) {
   if (period.missing || period.rateAfterBps === null) {
     return <span className="share-none">—</span>;
   }
+  // The rate this period's coupon is paid at. A step shows as the next period's rate.
   if (stepped) {
     return (
       <>
-        {period.rateBeforeBps} → {period.rateAfterBps} bp
+        {period.rateBeforeBps} bp <span className="coupon-next">다음 {period.rateAfterBps} bp</span>
         <Icon name="up" />
       </>
     );
   }
-  return <>{period.rateAfterBps} bp</>;
+  return <>{period.rateBeforeBps ?? period.rateAfterBps} bp</>;
 }
 
 function paidText(index: number, settlement: SettlementView | null) {

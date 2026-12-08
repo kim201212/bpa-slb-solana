@@ -76,6 +76,7 @@ pub fn handler(
     period.target_scaled = target_scaled;
     period.outcome = OUTCOME_OPEN;
     period.rate_after_bps = 0;
+    period.coupon_rate_bps = 0;
     period.cranked_at = 0;
     period.on_time_attained_scaled = 0;
     period.on_time_commitment = [0; 32];

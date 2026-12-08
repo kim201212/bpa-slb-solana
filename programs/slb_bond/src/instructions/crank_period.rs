@@ -4,6 +4,10 @@
 //! the Token-2022 interest rate from `base_rate_bps` to `base + step` the
 //! first time. Later periods leave that rate where it is. Met does not call
 //! `UpdateRate`. The late slot is ignored.
+//!
+//! The step takes effect from the next period's coupon. This period's
+//! coupon is paid at the rate the bond had before the crank, which the
+//! period keeps as `coupon_rate_bps`.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token_2022::Token2022;
@@ -26,6 +30,8 @@ pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> R
     }
 
     let target = ctx.accounts.period.target_scaled;
+    // Read before any step: this period's own coupon does not carry it.
+    let coupon_rate = ctx.accounts.bond.current_rate_bps;
     let report = load_kpi_report(&ctx.accounts.kpi_report)?;
     let (outcome, attained, commitment) = match report.as_ref() {
         Some(report) if report.on_time_present => (
@@ -70,6 +76,7 @@ pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> R
     let period = &mut ctx.accounts.period;
     period.outcome = outcome;
     period.rate_after_bps = rate_after;
+    period.coupon_rate_bps = coupon_rate;
     period.cranked_at = now;
     period.on_time_attained_scaled = attained;
     period.on_time_commitment = commitment;

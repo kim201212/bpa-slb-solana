@@ -1207,7 +1207,7 @@
     {
       "name": "pay_coupon",
       "docs": [
-        "Pay the coupon of a cranked period, at `Period.rate_after_bps`, to",
+        "Pay the coupon of a cranked period, at `Period.coupon_rate_bps`, to",
         "every holder at once. Admin only, once per period, periods in order.",
         "Remaining accounts: pairs of a holder's bond token account and that",
         "holder's payment account, bond token accounts in ascending address",
@@ -2422,6 +2422,16 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "coupon_rate_bps",
+            "docs": [
+              "The rate this period's coupon is paid at: the bond's rate before this",
+              "period's crank. A miss steps the coupon from the next period on, so",
+              "this differs from `rate_after_bps` in the one period that steps.",
+              "`0` while open."
+            ],
+            "type": "u16"
           }
         ]
       }

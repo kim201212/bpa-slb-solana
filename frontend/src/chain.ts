@@ -69,12 +69,12 @@ export const TARGET_SCALED = 5_000_000;
 export const BASE_RATE_BPS = 500;
 export const STEP_UP_BPS = 25;
 export const MINT_AMOUNT = 1_000;
-/** Short enough that both paths run in one sitting. The page reads the stored deadline. */
-export const DEMO_WINDOW_SECONDS = 40;
+/** Short enough that three periods run in one sitting. The page reads the stored deadline. */
+export const DEMO_WINDOW_SECONDS = 20;
 /** Payment-token base units repaid per bond unit. The demo payment mint has 0 decimals. */
 export const FACE_VALUE = 1_000_000;
-/** Two demo periods and a little room. The page reads the stored maturity. */
-export const DEMO_MATURITY_SECONDS = 2 * DEMO_WINDOW_SECONDS + 10;
+/** Three demo periods and a little room. The page reads the stored maturity. */
+export const DEMO_MATURITY_SECONDS = 3 * DEMO_WINDOW_SECONDS + 10;
 /** Cash the issuer starts with: several coupons and the principal. */
 const ISSUER_CASH = 2_000_000_000n;
 const BPS_DENOMINATOR = 10_000;
@@ -200,6 +200,8 @@ interface PeriodAccount {
   targetScaled: BN;
   outcome: number;
   rateAfterBps: number;
+  /** The rate this period's coupon is paid at. `0` while open. */
+  couponRateBps: number;
 }
 
 interface SettlementAccount {
@@ -358,7 +360,7 @@ export async function loadDemo(connection: Connection): Promise<DemoView | null>
   const settlement = await readSettlement(connection, program, bond, {
     periodIndex,
     outcome,
-    rateAfterBps: periodAccount.rateAfterBps,
+    couponRateBps: periodAccount.couponRateBps,
     clock,
     investor,
     investorUnits: Number(investorWallet.amount),
@@ -809,7 +811,7 @@ function requireSettlement(view: DemoView): SettlementView {
 interface SettlementContext {
   periodIndex: number;
   outcome: number;
-  rateAfterBps: number;
+  couponRateBps: number;
   clock: number;
   investor: PublicKey;
   investorUnits: number;
@@ -851,8 +853,8 @@ async function readSettlement(
   if (couponDue !== null) {
     const rate =
       couponDue === context.periodIndex
-        ? context.rateAfterBps
-        : (await program.account.period.fetch(periodPda(program.programId, bond, couponDue))).rateAfterBps;
+        ? context.couponRateBps
+        : (await program.account.period.fetch(periodPda(program.programId, bond, couponDue))).couponRateBps;
     couponDueAmount = couponPerUnit(faceValue, rate) * context.investorUnits;
   }
 

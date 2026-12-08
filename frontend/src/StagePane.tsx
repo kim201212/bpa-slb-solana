@@ -63,13 +63,13 @@ export function StagePane({
         <RateStair steppedUp={view?.steppedUp ?? false} />
         {view === null ? null : (
           <p className="mono-caption">
-            Bond.current_rate_bps {view.currentRateBps} · mint current_rate {view.mintRate}
-            {view.steppedUp ? " · stepped_up" : ""}
+            채권 쿠폰 {view.currentRateBps} bp · 토큰 표시 금리 {view.mintRate} bp
+            {view.steppedUp ? " · 스텝업은 다음 기간 이자부터" : ""}
           </p>
         )}
         {view?.ratesDiffer ? (
           <p className="error" role="alert">
-            Bond.current_rate_bps ≠ mint current_rate
+            채권 쿠폰 ≠ 토큰 표시 금리
           </p>
         ) : null}
       </div>
@@ -144,22 +144,22 @@ type Verdict = { tone: "met" | "miss" | "none"; word: string; note: string };
 function verdictOf(view: DemoView, pastDeadline: boolean): Verdict {
   if (view.outcome !== PERIOD_OPEN) {
     if (view.outcome === OUTCOME_MET) {
-      return { tone: "met", word: "달성", note: "Crank 확정" };
+      return { tone: "met", word: "달성", note: "확정" };
     }
     return {
       tone: "miss",
       word: view.outcome === OUTCOME_MISSED_ABSENT ? "미제출" : "미달",
-      note: "Crank 확정",
+      note: "확정",
     };
   }
   if (view.onTime === null) {
     return pastDeadline
-      ? { tone: "miss", word: "미제출", note: "Crank 전" }
+      ? { tone: "miss", word: "미제출", note: "확정 전" }
       : { tone: "none", word: "보고 없음", note: "기한 전" };
   }
   return view.onTime.attainedScaled <= view.targetScaled
-    ? { tone: "met", word: "달성", note: "Crank 전" }
-    : { tone: "miss", word: "미달", note: "Crank 전" };
+    ? { tone: "met", word: "달성", note: "확정 전" }
+    : { tone: "miss", word: "미달", note: "확정 전" };
 }
 
 /** The submitted share beside the target, the verdict, and both on one track. */

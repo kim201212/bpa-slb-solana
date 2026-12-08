@@ -65,6 +65,7 @@ const ISSUER_CASH = 2_000_000_000n;
 /** Maturity sits this many seconds after two full periods, so both coupons come first. */
 const MATURITY_MARGIN_SECS = 20;
 const OUTCOME_MET = 1;
+const OUTCOME_MISSED_ABSENT = 2;
 const OUTCOME_MISSED_ABOVE_TARGET = 3;
 const DEFAULT_PERIOD_SECS = 150;
 const DEFAULT_REPORT_WINDOW_SECS = 60;
@@ -763,6 +764,7 @@ function crank(session: Session, bond: PublicKey, period: number, outcome: numbe
 
 const OUTCOME_NAME: Record<number, string> = {
   1: "Met",
+  2: "MissedAbsent",
   3: "MissedAboveTarget",
 };
 
@@ -814,7 +816,7 @@ function expectCash(label: string, actual: bigint, expected: bigint): void {
 
 /**
  * The cash terms: a payment mint made for this run, the face value of a unit,
- * and a maturity after both periods. A redemption before maturity must fail.
+ * and a maturity after all three periods. A redemption before maturity must fail.
  */
 async function openSettlement(
   session: Session,
@@ -848,7 +850,7 @@ async function openSettlement(
     commitment: "confirmed",
   });
   const now = await clockUnixTime(session.connection);
-  const maturity = now + 2 * (args.periodSecs + args.reportWindowSecs) + MATURITY_MARGIN_SECS;
+  const maturity = now + 3 * (args.periodSecs + args.reportWindowSecs) + MATURITY_MARGIN_SECS;
   const cash: Cash = {
     mint,
     issuer,
@@ -1026,7 +1028,7 @@ async function redeemAtMaturity(
   expectCash("vault after fund_principal", await cashBalance(session, cash.vault), principal);
 
   const before = await cashBalance(session, cash.investor);
-  await redeemPrincipal(program, bond, bondMint, investor, cash, 2);
+  await redeemPrincipal(program, bond, bondMint, investor, cash, 3);
   const after = await cashBalance(session, cash.investor);
   expectCash("principal received", after - before, principal);
   const units = await getAccount(
@@ -1254,7 +1256,39 @@ async function runDemo(session: Session, args: Args): Promise<void> {
     STEPPED_RATE_BPS,
     true,
   );
-  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 1, STEPPED_RATE_BPS);
+  // The step is for the next period: the period that missed pays its own coupon at the base rate.
+  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 1, BASE_RATE_BPS);
+
+  const thirdNow = await clockUnixTime(session.connection);
+  const third = windowFrom(thirdNow, args);
+  requireFuture(thirdNow, third.deadline);
+  const period2 = periodAddress(program.programId, bond, 2);
+  await program.methods
+    .openNextPeriod(
+      new BN(BOND_ID),
+      new BN(2),
+      new BN(third.start),
+      new BN(third.end),
+      new BN(third.deadline),
+      new BN(TARGET_SCALED),
+    )
+    .accounts({
+      admin,
+      bond,
+      previousPeriod: period1,
+      period: period2,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+  log(`opened period 2 deadline=${third.deadline} target_scaled=${TARGET_SCALED}`);
+
+  // Period 2 gets no report. It is a miss too, and the rate has no second step to take.
+  const afterThirdDeadline = await waitUntilClockAfter(session.connection, third.deadline);
+  log(`clock ${afterThirdDeadline} passed period 2 deadline ${third.deadline} with no report`);
+  crank(session, bond, 2, OUTCOME_MISSED_ABSENT, STEPPED_RATE_BPS);
+  await assertRates(session, program, bond, mint, period2, 2, OUTCOME_MISSED_ABSENT, STEPPED_RATE_BPS, true);
+  // This is the first coupon at the stepped rate.
+  await payCoupon(session, program, bond, mint, investor.publicKey, cash, 2, STEPPED_RATE_BPS);
   await redeemAtMaturity(session, program, bond, mint, investor, cash);
 }
 

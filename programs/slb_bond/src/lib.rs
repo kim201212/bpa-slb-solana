@@ -249,7 +249,7 @@ pub mod slb_bond {
         instructions::init_settlement::handler(ctx, bond_id, face_value, maturity_ts)
     }
 
-    /// Pay the coupon of a cranked period, at `Period.rate_after_bps`, to
+    /// Pay the coupon of a cranked period, at `Period.coupon_rate_bps`, to
     /// every holder at once. Admin only, once per period, periods in order.
     /// Remaining accounts: pairs of a holder's bond token account and that
     /// holder's payment account, bond token accounts in ascending address

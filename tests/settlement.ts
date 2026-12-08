@@ -99,7 +99,7 @@ describe("settlement", () => {
   const cashToken = (cash: Pick<Cash, "mint" | "program">, owner: PublicKey) =>
     getAssociatedTokenAddressSync(cash.mint, owner, true, cash.program, ASSOCIATED_TOKEN_PROGRAM_ID);
 
-  it("pays 500 bp then 525 bp coupons to every holder and redeems the principal at maturity", async () => {
+  it("pays the missed period at 500 bp and the next one at 525 bp, and redeems the principal at maturity", async () => {
     const verifier = Keypair.generate();
     const opened = await openBond(200, verifier.publicKey, "soon");
     const alice = await fundedInvestor();
@@ -136,6 +136,7 @@ describe("settlement", () => {
     const period0 = await program.account.period.fetch(periodPda(opened.bond, 0));
     assert.equal(period0.outcome, OUTCOME_MET);
     assert.equal(period0.rateAfterBps, BASE_RATE_BPS);
+    assert.equal(period0.couponRateBps, BASE_RATE_BPS);
 
     // A holder left out: the balances do not reach the supply.
     await expectCode(payCoupon(opened, cash, 0, [alice.publicKey]), "HoldersIncomplete");
@@ -189,6 +190,8 @@ describe("settlement", () => {
     const period1 = await program.account.period.fetch(periodPda(opened.bond, 1));
     assert.equal(period1.outcome, OUTCOME_MISSED_ABSENT);
     assert.equal(period1.rateAfterBps, STEPPED_RATE_BPS);
+    // The step is for the next period. The period that missed pays at the rate it opened with.
+    assert.equal(period1.couponRateBps, BASE_RATE_BPS);
 
     assert.isBelow(period1.crankedAt.toNumber(), maturity);
     await waitUntilClockAtLeast(maturity);
@@ -197,16 +200,16 @@ describe("settlement", () => {
 
     await payCoupon(opened, cash, 1, both);
     const coupon1 = await program.account.couponPayment.fetch(couponPda(opened.bond, 1));
-    assert.equal(coupon1.rateBps, STEPPED_RATE_BPS);
-    assert.equal(coupon1.perUnit.toNumber(), COUPON_PER_UNIT_STEPPED);
-    assert.equal(coupon1.amount.toNumber(), 78_750_000);
+    assert.equal(coupon1.rateBps, BASE_RATE_BPS);
+    assert.equal(coupon1.perUnit.toNumber(), COUPON_PER_UNIT_BASE);
+    assert.equal(coupon1.amount.toNumber(), 75_000_000);
     assert.equal(
       await balance(cashToken(cash, alice.publicKey), cash.program),
-      50_000_000n + 52_500_000n,
+      50_000_000n + 50_000_000n,
     );
     assert.equal(
       await balance(cashToken(cash, bob.publicKey), cash.program),
-      25_000_000n + 26_250_000n,
+      25_000_000n + 25_000_000n,
     );
 
     await expectCode(redeem(opened, cash, alice), "PrincipalNotFunded");
@@ -221,7 +224,7 @@ describe("settlement", () => {
     assert.equal(await balance(bondToken(opened.mint, alice.publicKey), TOKEN_2022_PROGRAM_ID), 0n);
     assert.equal(
       await balance(cashToken(cash, alice.publicKey), cash.program),
-      50_000_000n + 52_500_000n + 1_000_000_000n,
+      50_000_000n + 50_000_000n + 1_000_000_000n,
     );
     assert.equal((await getMint(connection, opened.mint, COMMITMENT, TOKEN_2022_PROGRAM_ID)).supply, 500n);
     await expectCode(redeem(opened, cash, alice), "NothingToPay");
@@ -229,22 +232,33 @@ describe("settlement", () => {
     // Period 2 is cranked after maturity. Anyone can crank, so it does not hold the principal back.
     await openNextPeriod(opened, 2, "past");
     await crank(opened, 2);
+    const period2 = await program.account.period.fetch(periodPda(opened.bond, 2));
+    assert.equal(period2.couponRateBps, STEPPED_RATE_BPS);
+    // The period after the miss pays the stepped coupon, to the units still out.
+    await payCoupon(opened, cash, 2, [bob.publicKey]);
+    const coupon2 = await program.account.couponPayment.fetch(couponPda(opened.bond, 2));
+    assert.equal(coupon2.rateBps, STEPPED_RATE_BPS);
+    assert.equal(coupon2.perUnit.toNumber(), COUPON_PER_UNIT_STEPPED);
+    assert.equal(coupon2.units.toNumber(), 500);
+    assert.equal(coupon2.amount.toNumber(), 26_250_000);
     await redeem(opened, cash, bob);
     assert.equal(
       await balance(cashToken(cash, bob.publicKey), cash.program),
-      25_000_000n + 26_250_000n + 500_000_000n,
+      25_000_000n + 25_000_000n + 26_250_000n + 500_000_000n,
     );
 
     // No units are left. The period is recorded as paid, with nothing to pay.
-    await payCoupon(opened, cash, 2, []);
-    const coupon2 = await program.account.couponPayment.fetch(couponPda(opened.bond, 2));
-    assert.equal(coupon2.units.toNumber(), 0);
-    assert.equal(coupon2.amount.toNumber(), 0);
-    assert.equal(coupon2.holders, 0);
+    await openNextPeriod(opened, 3, "past");
+    await crank(opened, 3);
+    await payCoupon(opened, cash, 3, []);
+    const coupon3 = await program.account.couponPayment.fetch(couponPda(opened.bond, 3));
+    assert.equal(coupon3.units.toNumber(), 0);
+    assert.equal(coupon3.amount.toNumber(), 0);
+    assert.equal(coupon3.holders, 0);
 
     const closed = await program.account.settlement.fetch(settlementPda(opened.bond));
     assert.equal(closed.principalPaid.toNumber(), 1_500_000_000);
-    assert.equal(closed.couponsPaid.toNumber(), 3);
+    assert.equal(closed.couponsPaid.toNumber(), 4);
     assert.equal((await getMint(connection, opened.mint, COMMITMENT, TOKEN_2022_PROGRAM_ID)).supply, 0n);
     // Nothing is left behind.
     assert.equal(await balance(cash.vault, cash.program), 0n);
@@ -337,11 +351,12 @@ describe("settlement", () => {
 
     await payCoupon(opened, cash, 0, holders);
     const coupon = await program.account.couponPayment.fetch(couponPda(opened.bond, 0));
-    assert.equal(coupon.rateBps, STEPPED_RATE_BPS);
-    assert.equal(coupon.amount.toNumber(), 10 * COUPON_PER_UNIT_STEPPED);
+    // Period 0 missed. Its own coupon is still the base one.
+    assert.equal(coupon.rateBps, BASE_RATE_BPS);
+    assert.equal(coupon.amount.toNumber(), 10 * COUPON_PER_UNIT_BASE);
     assert.equal(
       await balance(cashToken(cash, investor.publicKey), cash.program),
-      BigInt(10 * COUPON_PER_UNIT_STEPPED),
+      BigInt(10 * COUPON_PER_UNIT_BASE),
     );
     await payCoupon(opened, cash, 1, holders);
     await expectCode(redeem(opened, cash, investor), "NotMatured");
