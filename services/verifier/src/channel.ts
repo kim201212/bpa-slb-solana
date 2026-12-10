@@ -127,7 +127,7 @@ export class ChannelRpcError extends Error {
   }
 }
 
-type FetchLike = (
+export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: string },
 ) => Promise<{ status: number; text(): Promise<string> }>;
@@ -139,6 +139,8 @@ export class ChannelClient {
   constructor(
     readonly url: string,
     private readonly token?: string,
+    /** In-process stand-in. When set, `call` does not use `globalThis.fetch`. */
+    private readonly fetchImpl?: FetchLike,
   ) {}
 
   async call(method: string, params: unknown[]): Promise<unknown> {
@@ -146,7 +148,7 @@ export class ChannelClient {
     if (this.token !== undefined && this.token !== "") {
       headers.authorization = `Bearer ${this.token}`;
     }
-    const doFetch = (globalThis as unknown as { fetch?: FetchLike }).fetch;
+    const doFetch = this.fetchImpl ?? (globalThis as unknown as { fetch?: FetchLike }).fetch;
     if (doFetch === undefined) {
       throw new Error("fetch is not available in this runtime");
     }

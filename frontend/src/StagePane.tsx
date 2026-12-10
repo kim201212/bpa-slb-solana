@@ -2,6 +2,7 @@ import { type CSSProperties } from "react";
 import { CouponSchedule, type BondTimelines } from "./BondTimeline";
 import { periodPercent, quarterInYear, quarterName, type BondTerms, type QuarterCell } from "./bondTerms";
 import { DEMO_WINDOW_SECONDS, TARGET_SCALED, formatCash, formatKpi, type DemoView } from "./chain";
+import { isDevnetDemo, usesBrowserChannel } from "./demoMode";
 import { annualPercent } from "./demoFlow";
 import { Icon, formatRemaining } from "./Ledger";
 import type { ObservationView } from "./observation";
@@ -49,7 +50,7 @@ export function StagePane({
     <section className="stage" aria-label="채권 요약">
       <header className="brand">
         <p className="wordmark">부산항만공사</p>
-        <p className="demo-tag">데모 · 로컬넷</p>
+        <p className="demo-tag">{isDevnetDemo() ? "데모 · devnet" : "데모 · 로컬넷"}</p>
       </header>
       <h1>BPA 북극항로 연계 지속가능연계채권</h1>
 
@@ -111,7 +112,12 @@ export function StagePane({
         </p>
       ) : null}
 
-      <p className="disclaimer">로컬 시연 · 공급량은 예시 데이터 · 법적 검증 아님</p>
+      <p className="disclaimer">
+        {isDevnetDemo() ? "devnet 시연" : "로컬 시연"} · 공급량은 예시 데이터 · 법적 검증 아님
+        {usesBrowserChannel()
+          ? " · 비공개 채널은 이 브라우저 안의 대역(stand-in)입니다. 실제 게이트웨이가 아니며, 이 탭을 닫으면 원문이 사라집니다."
+          : ""}
+      </p>
     </section>
   );
 }

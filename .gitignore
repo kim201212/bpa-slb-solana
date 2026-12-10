@@ -13,3 +13,9 @@ __pycache__/
 
 # Devnet rehearsal verifier. The committed fixtures/keys/verifier.json is a public demo key.
 fixtures/keys/devnet.json
+
+# Devnet demo funder for a local static build. The Pages workflow reads the
+# GitHub Actions secret DEVNET_DEMO_FUNDER_KEYPAIR instead. Never commit it.
+frontend/.env
+frontend/.env.*
+frontend/.env.local

@@ -140,6 +140,12 @@ python3 -m unittest discover -s tests/plugin
 - 배포는 수동이라, 위 커밋 이후에 프로그램이 바뀌면 devnet의 빌드는 `main`보다 늦습니다. 지금 올라간 빌드는 Explorer의 마지막 배포 슬롯으로 확인할 수 있습니다.
 - 절차와 비용 계산은 [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md)에 있습니다.
 
+## 공개 데모 페이지 (devnet, ~2026-12-15)
+
+같은 화면을 정적 사이트로 올려 devnet에 붙입니다. GitHub Pages가 기본이고, `vercel.json`은 대안입니다. `npm run stage`는 로컬 검증기, 에어드롭, Vite의 채널 대역 그대로입니다.
+
+페이지가 나가려면 Hyunggi가 Actions 시크릿 **`DEVNET_DEMO_FUNDER_KEYPAIR`**에 새 devnet 키(JSON 배열)를 넣고, Settings → Pages 소스를 **GitHub Actions**로 켜야 합니다. 이 키는 배포 권한 키(`DEVNET_DEPLOYER_KEYPAIR`)가 아닙니다. 공개 자바스크립트에 들어가므로 devnet SOL만 담습니다. 절차는 [docs/DEMO_PAGES.md](docs/DEMO_PAGES.md)에 있습니다.
+
 ## 실제인 것과 데모용인 것
 
 | 항목 | 상태 |
@@ -152,7 +158,7 @@ python3 -m unittest discover -s tests/plugin
 | 공급량 자료 | **예시 데이터**입니다. 부산항만공사 통계가 아닙니다 |
 | 결제 토큰 | 데모가 직접 발행한 토큰입니다. 원화 스테이블코인의 대역이며 돈이 아닙니다 |
 | 시간 | 5년을 몇 분으로 줄였습니다. 12분기 보고 기한 20초와 만기 60초는 체인 시계로 실제로 기다립니다 |
-| devnet | 프로그램은 **배포되어 있습니다** ([devnet 배포](#devnet-배포)). 데모는 로컬 체인에서 실행합니다 |
+| devnet | 프로그램은 **배포되어 있습니다** ([devnet 배포](#devnet-배포)). `npm run stage`는 로컬 체인입니다. 2026-12-15까지 공개 정적 페이지를 올릴 수 있습니다 ([docs/DEMO_PAGES.md](docs/DEMO_PAGES.md)) |
 
 알아둘 한계:
 

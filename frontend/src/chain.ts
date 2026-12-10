@@ -41,6 +41,8 @@ import {
 } from "../../services/verifier/src/message";
 import { ChannelClient, postDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment";
+import { browserChannelClient } from "./browserChannel";
+import { FUNDER_SECRET_NAME, RPC_URL, isDevnetDemo, usesBrowserChannel } from "./demoMode";
 import {
   demoDataCommitment,
   demoDocument,
@@ -50,16 +52,23 @@ import {
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
-export const RPC_URL = import.meta.env.VITE_RPC_URL ?? "http://127.0.0.1:8899";
+export { FUNDER_SECRET_NAME, RPC_URL, isDevnetDemo, usesBrowserChannel };
 
 /**
- * Private-channel gateway. With no `VITE_CHANNEL_URL`, the Vite server mounts
- * `services/channel-stub` (an in-memory fake) at `/channel` on this origin.
+ * Private-channel gateway. With no `VITE_CHANNEL_URL`, the Vite dev server
+ * mounts `services/channel-stub` at `/channel`. A production build runs that
+ * stub in the browser instead (`usesBrowserChannel`).
  */
-export const CHANNEL_URL = import.meta.env.VITE_CHANNEL_URL ?? `${window.location.origin}/channel`;
+export const CHANNEL_URL =
+  import.meta.env.VITE_CHANNEL_URL && import.meta.env.VITE_CHANNEL_URL !== ""
+    ? import.meta.env.VITE_CHANNEL_URL
+    : `${window.location.origin}/channel`;
 
 /** `token` is a gateway JWT typed into the page. It is held in memory only. */
 export function channelClient(token?: string): ChannelClient {
+  if (usesBrowserChannel()) {
+    return browserChannelClient(token);
+  }
   return new ChannelClient(CHANNEL_URL, token);
 }
 export const POLL_MS = 2_000;
@@ -104,6 +113,20 @@ export const FACE_VALUE = 1_000_000;
 export const DEMO_MATURITY_SECONDS = 60;
 /** Cash the issuer starts with: several coupons and the principal. */
 const ISSUER_CASH = 2_000_000_000n;
+/**
+ * Devnet SOL the pre-funded wallet sends to this tab's admin, topped up to
+ * this figure on each start. One full run rents well under 0.1 SOL; the rest
+ * is margin for fees and a second bond in the same tab.
+ */
+const VISITOR_LAMPORTS = 500_000_000;
+/** The verifier pays a fee only when it replaces an on-time report. */
+const VERIFIER_FEE_LAMPORTS = 20_000_000;
+/**
+ * `redeem_principal` can init the investor's payment account with the
+ * investor as payer. The coupon step usually creates that account first.
+ */
+const INVESTOR_LAMPORTS = 50_000_000;
+const VISITOR_STORE = "slb-devnet-visitor";
 const BPS_DENOMINATOR = 10_000;
 
 const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
@@ -417,29 +440,30 @@ interface SlbProgram {
 }
 
 export function demoAdmin(): Keypair {
-  return seedKey("slb-demo-admin");
+  return isDevnetDemo() ? visitorKey("admin") : seedKey("slb-demo-admin");
 }
 
 export function demoInvestor(): Keypair {
-  return seedKey("slb-demo-investor");
+  return isDevnetDemo() ? visitorKey("investor") : seedKey("slb-demo-investor");
 }
 
 export function demoOutsider(): Keypair {
-  return seedKey("slb-demo-outsider");
+  return isDevnetDemo() ? visitorKey("outsider") : seedKey("slb-demo-outsider");
 }
 
 /** The demo auditor. It stands for the accounting firm or bond pricing agency that audits the KPI. */
 export function demoAuditor(): Keypair {
-  return seedKey("slb-demo-auditor");
+  return isDevnetDemo() ? visitorKey("auditor") : seedKey("slb-demo-auditor");
 }
 
 /** The demo resolver. It stands for the bond trustee that settles a disputed audit. */
 export function demoResolver(): Keypair {
-  return seedKey("slb-demo-resolver");
+  return isDevnetDemo() ? visitorKey("resolver") : seedKey("slb-demo-resolver");
 }
 
 export function demoVerifier(): Keypair {
-  return Keypair.fromSecretKey(Uint8Array.from(verifierSecret));
+  // The committed verifier key is public. On devnet each visit registers its own.
+  return isDevnetDemo() ? visitorKey("verifier") : Keypair.fromSecretKey(Uint8Array.from(verifierSecret));
 }
 
 export function formatScaled(scaled: number): string {
@@ -647,7 +671,12 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   };
   const program = client(connection);
   const admin = demoAdmin();
-  await airdrop(connection, admin.publicKey);
+  if (isDevnetDemo()) {
+    // No browser airdrop. The pre-funded wallet pays this tab's own admin.
+    await fundFromDemoWallet(connection, admin.publicKey, VISITOR_LAMPORTS);
+  } else {
+    await airdrop(connection, admin.publicKey);
+  }
   const bond = bondPda(program.programId, admin.publicKey, activeBondId);
   if ((await connection.getAccountInfo(bond)) !== null) {
     throw new Error("demo bond already exists on this validator");
@@ -752,7 +781,12 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   sent("create second wallet account", await send(connection, admin, [createOutsider]));
 
   // The cash leg. The payment mint is made here: a stand-in for a KRW stablecoin.
-  await airdrop(connection, investor);
+  if (isDevnetDemo()) {
+    await fundFromDemoWallet(connection, demoVerifier().publicKey, VERIFIER_FEE_LAMPORTS);
+    await fundFromDemoWallet(connection, investor, INVESTOR_LAMPORTS);
+  } else {
+    await airdrop(connection, investor);
+  }
   const paymentMint = Keypair.generate();
   const issuerCash = cashAccount(paymentMint.publicKey, admin.publicKey);
   const paymentMinted = await send(
@@ -1232,6 +1266,130 @@ function seedKey(label: string): Keypair {
   }
   seed.set(encoded);
   return Keypair.fromSeed(seed);
+}
+
+type VisitorRole = "admin" | "investor" | "outsider" | "auditor" | "resolver" | "verifier";
+
+interface VisitorSecrets {
+  admin: number[];
+  investor: number[];
+  outsider: number[];
+  auditor: number[];
+  resolver: number[];
+  verifier: number[];
+}
+
+let memoryVisitor: VisitorSecrets | null = null;
+
+function visitorKey(role: VisitorRole): Keypair {
+  const secrets = visitorSecrets();
+  return Keypair.fromSecretKey(Uint8Array.from(secrets[role]));
+}
+
+function visitorSecrets(): VisitorSecrets {
+  if (memoryVisitor !== null) {
+    return memoryVisitor;
+  }
+  const stored = readVisitor();
+  if (stored !== null) {
+    memoryVisitor = stored;
+    return stored;
+  }
+  const created: VisitorSecrets = {
+    admin: Array.from(Keypair.generate().secretKey),
+    investor: Array.from(Keypair.generate().secretKey),
+    outsider: Array.from(Keypair.generate().secretKey),
+    auditor: Array.from(Keypair.generate().secretKey),
+    resolver: Array.from(Keypair.generate().secretKey),
+    verifier: Array.from(Keypair.generate().secretKey),
+  };
+  memoryVisitor = created;
+  writeVisitor(created);
+  return created;
+}
+
+function readVisitor(): VisitorSecrets | null {
+  try {
+    const raw = window.sessionStorage.getItem(VISITOR_STORE);
+    if (raw === null) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<VisitorSecrets>;
+    const roles: VisitorRole[] = ["admin", "investor", "outsider", "auditor", "resolver", "verifier"];
+    for (const role of roles) {
+      const secret = parsed[role];
+      if (!Array.isArray(secret) || secret.length !== 64) {
+        return null;
+      }
+    }
+    return parsed as VisitorSecrets;
+  } catch {
+    return null;
+  }
+}
+
+function writeVisitor(secrets: VisitorSecrets): void {
+  try {
+    window.sessionStorage.setItem(VISITOR_STORE, JSON.stringify(secrets));
+  } catch {
+    // The tab still has `memoryVisitor`. A reload will mint another visit.
+  }
+}
+
+function demoFunder(): Keypair {
+  const raw = import.meta.env.VITE_DEMO_FUNDER_KEYPAIR;
+  if (raw === undefined || raw.trim() === "") {
+    throw new Error(
+      `This devnet build has no funder key. Set the ${FUNDER_SECRET_NAME} secret and rebuild. See docs/DEMO_PAGES.md.`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${FUNDER_SECRET_NAME} must be a JSON array of 64 bytes, the solana-keygen file.`);
+  }
+  if (!Array.isArray(parsed) || parsed.length !== 64 || parsed.some((byte) => typeof byte !== "number")) {
+    throw new Error(`${FUNDER_SECRET_NAME} must be a JSON array of 64 bytes, the solana-keygen file.`);
+  }
+  return Keypair.fromSecretKey(Uint8Array.from(parsed));
+}
+
+/**
+ * Top up `pubkey` from the pre-funded demo wallet. Two visitors get two
+ * keys, so they do not share a bond. The secret is a build-time env value
+ * and is never written here.
+ */
+async function fundFromDemoWallet(connection: Connection, pubkey: PublicKey, target: number): Promise<void> {
+  const funder = demoFunder();
+  let last: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const balance = await connection.getBalance(pubkey);
+    if (balance >= target) {
+      return;
+    }
+    const lamports = target - balance;
+    const funderBalance = await connection.getBalance(funder.publicKey);
+    if (funderBalance < lamports + 10_000) {
+      throw new Error(
+        `Demo funder ${funder.publicKey.toBase58()} has ${funderBalance} lamports and this visit needs ${lamports}. Send devnet SOL to that address. The key is ${FUNDER_SECRET_NAME}.`,
+      );
+    }
+    try {
+      await send(connection, funder, [
+        SystemProgram.transfer({
+          fromPubkey: funder.publicKey,
+          toPubkey: pubkey,
+          lamports,
+        }),
+      ]);
+      return;
+    } catch (err) {
+      last = err;
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+  throw last instanceof Error ? last : new Error("demo funder transfer failed");
 }
 
 function client(connection: Connection): SlbProgram {

@@ -883,9 +883,9 @@ Limits:
 - The gateway token is read from `SLB_CHANNEL_TOKEN`. It is never a flag and is not printed.
 - A channel transaction cannot be withdrawn. `submit` simulates the report on L1 with a placeholder channel signature first, so a report the program would reject writes nothing to the channel. A report that passes the simulation and then fails to land still leaves its memo behind.
 - `KpiReport` grew by 128 bytes and there is no migration. A report account written by a build before this layout cannot be read by this one. Start from a fresh validator, or from a bond with no reports.
-- The page needs a gateway to submit. `vite` and `vite preview` mount the stub at `/channel`. A static build has no such mount and must be built with `VITE_CHANNEL_URL`. The real gateway answers browsers from any origin, so the page can post to it directly; `npm run stage:spc` sets `VITE_CHANNEL_URL` to it.
+- The page needs a gateway to submit. The Vite dev server (`npm run stage`) mounts the stub at `/channel`. A production build has no middleware: with no `VITE_CHANNEL_URL` it runs the same `ChannelStub` in the browser and the page labels it as a stand-in. `vite preview` is that production build, so it uses the in-browser stub too. Set `VITE_CHANNEL_URL` to post to a real gateway; `npm run stage:spc` does that. The real gateway answers browsers from any origin.
 
-`services/channel-stub` is an in-memory fake of the gateway: `getLatestBlockhash`, `sendTransaction` (Memo only, base64, dropped without an error when the signature or blockhash is bad), `getSignatureStatuses`, and `getTransaction` (operator token required when tokens are configured). Tests, `npm run demo`, and the Vite dev server use it by default. It is not the channel.
+`services/channel-stub` is an in-memory fake of the gateway: `getLatestBlockhash`, `sendTransaction` (Memo only, base64, dropped without an error when the signature or blockhash is bad), `getSignatureStatuses`, and `getTransaction` (operator token required when tokens are configured). Tests, `npm run demo`, the Vite dev server, and the static demo page (in the browser) use it. It is not the channel.
 
 ### Checked against a real gateway
 

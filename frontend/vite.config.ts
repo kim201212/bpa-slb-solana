@@ -47,6 +47,8 @@ function channelStubGateway(): Plugin {
 }
 
 export default defineConfig({
+  // GitHub Pages serves the repo at /<repo>/. Vercel and `npm run stage` stay at /.
+  base: process.env.VITE_BASE && process.env.VITE_BASE !== "" ? process.env.VITE_BASE : "/",
   plugins: [react(), commitmentCryptoShim(), channelStubGateway()],
   resolve: {
     // services/verifier/src/message.ts lives outside frontend/ and would

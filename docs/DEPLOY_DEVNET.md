@@ -89,3 +89,5 @@ The explorer link uses `?cluster=devnet`.
 ## Demo bond
 
 The workflow does not call `initialize_bond`. That instruction creates the bond, the Token-2022 mint, period 0, and a verifier record, which is more rent, and the verifier in `fixtures/keys/verifier.json` is a public demo key. A devnet verifier is a separate key that stays out of git.
+
+The public demo page uses a third secret, `DEVNET_DEMO_FUNDER_KEYPAIR`. It is not the deployer and not the program key. The page build inlines it, so it must be a new devnet-only wallet. See [DEMO_PAGES.md](DEMO_PAGES.md).
