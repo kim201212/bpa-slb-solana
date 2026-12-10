@@ -34,6 +34,7 @@ import {
   type FlowStepId,
   type FlowView,
 } from "./demoFlow";
+import { FUNDER_SECRET_NAME, funderConfigured, isDevnetDemo } from "./demoMode";
 import { Countdown, Icon, Kv, KvRow, Sig, TxList, formatUnix, type TxEntry } from "./Ledger";
 import { auditFigures, type ObservationView } from "./observation";
 import type { DemoReportKind } from "./periodCommitment";
@@ -186,18 +187,25 @@ export function StartStep({
   const stepped = terms.baseRateBps + terms.stepUpBps;
   const years = terms.totalPeriods / terms.couponsPerYear;
   if (view === null) {
+    const devnet = isDevnetDemo();
+    const missingFunder = devnet && !funderConfigured();
     return (
       <section className="step">
         <StepHead title={title} nav={nav} />
+        {missingFunder ? (
+          <p className="error" role="alert">
+            빌드에 데모 지갑 키가 없습니다. GitHub Actions 시크릿 {FUNDER_SECRET_NAME}를 넣고 다시 배포해야 합니다.
+          </p>
+        ) : null}
         <div className="actions">
           <button
             type="button"
             className={buttonClass(next, "start")}
-            disabled={busy}
+            disabled={busy || missingFunder}
             aria-busy={pending === "start"}
             onClick={onStart}
           >
-            로컬 데모 시작
+            {devnet ? "devnet 데모 시작" : "로컬 데모 시작"}
           </button>
         </div>
         <Kv label="발행 조건">
@@ -223,6 +231,11 @@ export function StartStep({
           <KvRow k="데모 시간">
             {quarterName(observation)} 보고 기한 {DEMO_WINDOW_SECONDS}초 · 만기 {DEMO_MATURITY_SECONDS}초
           </KvRow>
+          {devnet ? (
+            <KvRow k="방문 키">
+              이 탭만의 발행 키입니다. 다른 방문자는 다른 채권을 만듭니다. SOL은 미리 충전된 데모 지갑이 보냅니다.
+            </KvRow>
+          ) : null}
           <KvRow k="RPC">
             <code>{RPC_URL}</code>
           </KvRow>

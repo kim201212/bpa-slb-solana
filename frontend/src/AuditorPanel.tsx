@@ -7,6 +7,7 @@ import { DEMO_SALT_HEX, commitDocument, parseSalt } from "../../services/verifie
 import { auditReport, type AuditKind } from "./auditReport";
 import { quarterName } from "./bondTerms";
 import { channelClient, signatureBase58, type AuditPolicyView, type AuditView } from "./chain";
+import { usesBrowserChannel } from "./demoMode";
 import { Kv, KvRow, Sig, TxList, formatUnix, type TxEntry } from "./Ledger";
 import { auditFigures, auditStanding, type AuditStanding } from "./observation";
 import { disclosedDocumentFor } from "./periodCommitment";
@@ -357,6 +358,12 @@ export function AuditorPanel({
         </Kv>
       )}
 
+      {usesBrowserChannel() ? (
+        <p className="channel-stand-in" role="note">
+          비공개 채널은 이 브라우저 안의 대역(stand-in)입니다. 실제 Solana Private Channels 게이트웨이가 아니며, 이 탭을
+          닫으면 공급 원문이 사라집니다.
+        </p>
+      ) : null}
       <div className="auditor-fields">
         <label htmlFor="auditor-kpi" className="auditor-kpi">
           KPI JSON
@@ -384,7 +391,7 @@ export function AuditorPanel({
           />
         </label>
         <label htmlFor="auditor-channel-token">
-          채널 토큰 · 로컬 stub은 비움
+          {usesBrowserChannel() ? "채널 토큰 · 브라우저 대역(stand-in)은 비움" : "채널 토큰 · 로컬 stub은 비움"}
           <input
             id="auditor-channel-token"
             type="password"

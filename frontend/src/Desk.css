@@ -793,6 +793,15 @@ button.supply-tab[aria-pressed="true"] {
   outline-offset: -2px;
 }
 
+.channel-stand-in {
+  margin: 0;
+  padding: var(--space-2xs) var(--space-s);
+  border: 1px solid var(--color-brass);
+  background: #faf6ee;
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+}
+
 .channel-note {
   font-weight: 600;
   color: var(--color-met);

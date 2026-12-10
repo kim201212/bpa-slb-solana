@@ -13,8 +13,9 @@
 // - Everything else is -32601.
 //
 // It keeps transactions in a Map. It is not the channel: no Postgres, no
-// sequencer, no escrow. It exists so tests, `npm run demo`, and the Vite dev
-// server exercise the same client code without Docker.
+// sequencer, no escrow. It exists so tests, `npm run demo`, the Vite dev
+// server, and the static demo page exercise the same client code without
+// Docker. The page imports this file and calls `handle` in the browser.
 //
 // No Node-only import here, so the Vite config can bundle this file.
 

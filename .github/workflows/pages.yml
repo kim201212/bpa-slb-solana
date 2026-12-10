@@ -1,0 +1,92 @@
+name: pages
+
+# Static devnet demo. Push to main publishes it. A pull request does not:
+# the funder key is a secret, and a PR must not fail CI for lack of it.
+# The window closes after 2026-12-15. The last deploy stays up until Pages
+# is turned off. See docs/DEMO_PAGES.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: github-pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Demo window
+        id: window
+        run: |
+          set -euo pipefail
+          today=$(date -u +%Y%m%d)
+          if [ "$today" -gt 20261215 ]; then
+            echo "open=false" >> "$GITHUB_OUTPUT"
+            echo "Public demo window ended 2026-12-15. Not deploying. Turn Pages off and drain the funder wallet."
+          else
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.window.outputs.open == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        if: steps.window.outputs.open == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Check the funder secret and print its public key
+        if: steps.window.outputs.open == 'true'
+        working-directory: frontend
+        env:
+          VITE_DEMO_FUNDER_KEYPAIR: ${{ secrets.DEVNET_DEMO_FUNDER_KEYPAIR }}
+        run: node scripts/print-funder-pubkey.mjs
+
+      - name: Build
+        if: steps.window.outputs.open == 'true'
+        working-directory: frontend
+        env:
+          VITE_DEMO_FUNDER_KEYPAIR: ${{ secrets.DEVNET_DEMO_FUNDER_KEYPAIR }}
+          VITE_RPC_URL: ${{ secrets.DEVNET_DEMO_RPC_URL }}
+          VITE_BASE: /${{ github.event.repository.name }}/
+        run: |
+          set -euo pipefail
+          if [ -z "${VITE_RPC_URL}" ]; then
+            export VITE_RPC_URL="https://api.devnet.solana.com"
+            echo "DEVNET_DEMO_RPC_URL is unset. Using https://api.devnet.solana.com"
+            echo "A page that polls every 2 seconds may be rate-limited. Set that secret to a devnet RPC URL if it is."
+          else
+            echo "RPC URL comes from the DEVNET_DEMO_RPC_URL secret. The URL is not printed."
+          fi
+          echo "Vite base: ${VITE_BASE}"
+          npm run build
+
+      - uses: actions/configure-pages@v5
+        if: steps.window.outputs.open == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.window.outputs.open == 'true'
+        with:
+          path: frontend/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.window.outputs.open == 'true'
+        uses: actions/deploy-pages@v4
