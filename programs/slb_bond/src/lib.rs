@@ -7,6 +7,7 @@
 //! mint authority, the freeze authority, and the interest-rate authority.
 //! Admin instructions maintain the verifier registry and the KYC allowlist.
 //! `mint_to_investor` thaws and mints only for an active KYC record.
+//! `deactivate_kyc` freezes that token account again.
 //! `submit_kpi_report` stores an external verifier's report after an ed25519
 //! precompile instruction. `crank_period` closes a period after its deadline
 //! and, on the first miss, steps the interest rate once. `open_next_period`
@@ -183,7 +184,8 @@ pub mod slb_bond {
         instructions::add_kyc::handler(ctx, bond_id)
     }
 
-    /// Mark a KYC record inactive. Admin only.
+    /// Mark a KYC record inactive and freeze the investor's token account.
+    /// Admin only. A missing or already frozen account is left as it is.
     pub fn deactivate_kyc(ctx: Context<DeactivateKyc>, bond_id: u64) -> Result<()> {
         instructions::deactivate_kyc::handler(ctx, bond_id)
     }

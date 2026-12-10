@@ -10,6 +10,7 @@ import {
   TOKEN_2022_PROGRAM_ID,
   createAssociatedTokenAccountInstruction,
   createInitializeDefaultAccountStateInstruction,
+  createTransferCheckedInstruction,
   createInitializeInterestBearingMintInstruction,
   createInitializeMint2Instruction,
   createThawAccountInstruction,
@@ -411,35 +412,16 @@ describe("slb_bond", () => {
     assert.ok(kycAccount.investor.equals(investor));
     assert.ok(kycAccount.bond.equals(bond));
 
-    await expectUnauthorized(
-      program.methods
-        .deactivateKyc(new anchor.BN(bondId))
-        .accounts({
-          admin: stranger.publicKey,
-          bond,
-          investor,
-          kyc,
-        })
-        .signers([stranger])
-        .rpc(),
-    );
+    await expectUnauthorized(deactivateKyc(bondId, investor, stranger));
     kycAccount = await program.account.kycRecord.fetch(kyc);
     assert.equal(kycAccount.active, true);
 
-    await program.methods
-      .deactivateKyc(new anchor.BN(bondId))
-      .accounts({
-        admin: admin.publicKey,
-        bond,
-        investor,
-        kyc,
-      })
-      .rpc();
+    await deactivateKyc(bondId, investor);
     kycAccount = await program.account.kycRecord.fetch(kyc);
     assert.equal(kycAccount.active, false);
   });
 
-  it("thaws and mints only for an active KYC record, and a direct admin thaw fails", async () => {
+  it("thaws and mints only for an active KYC record, freezes that account on deactivate, and a direct admin thaw fails", async () => {
     const bondId = 6;
     const now = await chainUnixTime();
     const verifier = Keypair.generate().publicKey;
@@ -544,22 +526,50 @@ describe("slb_bond", () => {
       BigInt(MINT_AMOUNT.add(SECOND_MINT_AMOUNT).toString()),
     );
 
+    const recipient = Keypair.generate();
+    const recipientToken = investorAta(mint, recipient.publicKey);
     await program.methods
-      .deactivateKyc(new anchor.BN(bondId))
+      .addKyc(new anchor.BN(bondId))
       .accounts({
         admin: admin.publicKey,
         bond,
-        investor: investor.publicKey,
-        kyc,
+        investor: recipient.publicKey,
+        kyc: kycPda(bond, recipient.publicKey),
+        systemProgram: SystemProgram.programId,
       })
       .rpc();
+    await mintToInvestor(bondId, recipient.publicKey, recipientToken, new anchor.BN(1));
+
+    await deactivateKyc(bondId, investor.publicKey);
     try {
       await mintToInvestor(bondId, investor.publicKey, investorToken, new anchor.BN(1));
       assert.fail("mint with an inactive KYC record should fail");
     } catch (err) {
       assert.include(errorText(err), "KycNotActive", errorText(err));
     }
+    try {
+      await provider.sendAndConfirm(
+        new Transaction().add(
+          createTransferCheckedInstruction(
+            investorToken,
+            mint,
+            recipientToken,
+            investor.publicKey,
+            1,
+            0,
+            [],
+            TOKEN_2022_PROGRAM_ID,
+          ),
+        ),
+        [investor],
+      );
+      assert.fail("transfer from a deactivated investor should fail");
+    } catch (err) {
+      const text = errorText(err);
+      assert.match(text, /frozen|AccountFrozen|custom program error: 0x11/i, text);
+    }
     held = await readToken(investorToken, "after deactivated kyc");
+    assert.isTrue(held.isFrozen, "deactivated investor token account should be frozen");
     assert.equal(
       held.amount,
       BigInt(MINT_AMOUNT.add(SECOND_MINT_AMOUNT).toString()),
@@ -693,6 +703,30 @@ describe("slb_bond", () => {
       const text = errorText(err);
       assert.include(text, code, text);
     }
+  }
+
+  async function deactivateKyc(
+    bondId: number,
+    investor: PublicKey,
+    signer: Keypair | null = null,
+  ) {
+    const bond = bondPda(bondId);
+    const mint = mintPda(bond);
+    const builder = program.methods
+      .deactivateKyc(new anchor.BN(bondId))
+      .accounts({
+        admin: signer === null ? admin.publicKey : signer.publicKey,
+        bond,
+        mint,
+        investor,
+        kyc: kycPda(bond, investor),
+        investorToken: investorAta(mint, investor),
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+      });
+    if (signer !== null) {
+      builder.signers([signer]);
+    }
+    await builder.rpc();
   }
 
   async function mintToInvestor(
