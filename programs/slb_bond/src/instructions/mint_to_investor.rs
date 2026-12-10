@@ -66,10 +66,12 @@ pub fn handler(ctx: Context<MintToInvestor>, bond_id: u64, amount: u64) -> Resul
         unpacked.base.state == AccountState::Frozen
     };
 
-    let admin_key = ctx.accounts.bond.admin;
+    let original_admin = ctx.accounts.bond.original_admin;
     let bond_id_le = bond_id.to_le_bytes();
     let bump = [ctx.accounts.bond.bump];
-    let signer: &[&[u8]] = &[b"bond", admin_key.as_ref(), &bond_id_le, &bump];
+    // The freeze and mint authorities are the bond PDA. The seeds stay on
+    // `original_admin` after `accept_admin` moves `current_admin`.
+    let signer: &[&[u8]] = &[b"bond", original_admin.as_ref(), &bond_id_le, &bump];
 
     if frozen {
         thaw_account(CpiContext::new_with_signer(
@@ -104,12 +106,12 @@ pub fn handler(ctx: Context<MintToInvestor>, bond_id: u64, amount: u64) -> Resul
 pub struct MintToInvestor<'info> {
     #[account(
         mut,
-        constraint = admin.key() == bond.admin @ SlbBondError::Unauthorized,
+        constraint = admin.key() == bond.current_admin @ SlbBondError::Unauthorized,
     )]
     pub admin: Signer<'info>,
 
     #[account(
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
     )]
     pub bond: Account<'info, Bond>,

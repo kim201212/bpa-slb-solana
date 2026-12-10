@@ -56,7 +56,9 @@ pub fn handler(
     require_period_window(period_start, period_end, report_deadline)?;
 
     let bond = &mut ctx.accounts.bond;
-    bond.admin = ctx.accounts.admin.key();
+    bond.original_admin = ctx.accounts.admin.key();
+    bond.current_admin = ctx.accounts.admin.key();
+    bond.pending_admin = Pubkey::default();
     bond.mint = ctx.accounts.mint.key();
     bond.vessel_imo = vessel_imo;
     bond.capacity_unit = capacity_unit;

@@ -306,6 +306,12 @@ interface Builder {
 }
 
 interface BondAccount {
+  /** Bond PDA seed. Unchanged by `accept_admin`. */
+  originalAdmin: PublicKey;
+  /** Key that may sign admin-only instructions. */
+  currentAdmin: PublicKey;
+  /** Successor named by `propose_admin`. The default pubkey means none. */
+  pendingAdmin: PublicKey;
   mint: PublicKey;
   vesselImo: BN;
   currentRateBps: number;
@@ -424,6 +430,8 @@ interface SlbMethods {
   payCoupon(bondId: BN, periodIndex: BN): Builder;
   fundPrincipal(bondId: BN): Builder;
   redeemPrincipal(bondId: BN): Builder;
+  proposeAdmin(bondId: BN, newAdmin: PublicKey): Builder;
+  acceptAdmin(bondId: BN): Builder;
 }
 
 interface SlbProgram {

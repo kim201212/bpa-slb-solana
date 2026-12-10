@@ -11,7 +11,7 @@ Labels, fixtures, and docs only. This pass adds no account, instruction, or IDL 
 | Issuer | BPA. Screen label `BPA`. Full name Busan Port Authority (부산항만공사). |
 | Verifier | External verifier. The demo key in `fixtures/keys/verifier.json` is that signer. It is not a BPA key. |
 | KPI unit | `%`. `target_scaled` and `attained_scaled` stay integers times `1_000_000`. `5_000_000` is **5.000%**. Met `3_114_000` is **3.114%** and leaves the coupon at 500 bp. Miss `6_228_000` is **6.228%** and steps it to 525 bp. |
-| Admin succession | The pitch presents the admin as a BPA multisig. The bond account still stores one `admin` pubkey. No multisig account is created. |
+| Admin succession | The pitch presents the admin as a BPA multisig. The bond stores `original_admin` (the PDA seed, never changed) and `current_admin` (who signs admin instructions). `propose_admin` / `accept_admin` move `current_admin`. No multisig account is created. |
 | LNG | LNG is not counted as clean (decided 2026-12-04, #86). When a `busan-port-bunkering-supply/v1` file omits `clean_fuels`, the default is `ammonia, biofuel, hydrogen, methanol`. LNG is not in that list. |
 
 `vessel_imo` and the capacity fields keep their names. The mapping is in [PLAN.md](PLAN.md#field-mapping-frozen-names) and [fixtures/bunkering/README.md](../fixtures/bunkering/README.md). `npm run demo` submits `share-miss-period-11.json` for the observation quarter, and sends `share-met.json` to period 0 only to show the program refuse it. Both are `busan-port-bunkering-supply/v1` example data with `clean_fuels` stated. `fixtures/auditor/matching.json` is the same bytes as `share-met.json`. The page's **달성 제출** button commits those rows with `period_index` set to the open period, which is 11 when a report is accepted. The DCS voyage commitments in the section below stay the verifier-test vectors.
@@ -84,16 +84,16 @@ Program: `slb_bond`.
 One PDA signs for the mint. Seeds:
 
 ```
-bond      = ["bond", admin_pubkey, bond_id_le_u64]
+bond      = ["bond", original_admin_pubkey, bond_id_le_u64]
 ```
 
-`bond_id` is a `u64` chosen at init (the demo uses `0`), little-endian, so one admin can init a second bond for the bulk fixture later without a code change.
+`original_admin` is the signer of `initialize_bond` and is never written again. `bond_id` is a `u64` chosen at init (the demo uses `0`), little-endian, so one original admin can init a second bond for the bulk fixture later without a code change.
 
 Derived addresses that are separate accounts:
 
 | Account | Seeds | Owner |
 | --- | --- | --- |
-| Bond | `["bond", admin, bond_id_le]` | `slb_bond` |
+| Bond | `["bond", original_admin, bond_id_le]` | `slb_bond` |
 | Mint | `["mint", bond_pubkey]` | Token-2022 |
 | Period | `["period", bond_pubkey, period_index_le_u64]` | `slb_bond` |
 | KpiReport | `["kpi", bond_pubkey, period_index_le_u64]` | `slb_bond` |
@@ -110,7 +110,7 @@ The bond PDA is the mint authority, the freeze authority, and the `InterestBeari
 
 | Field | Type | Demo value |
 | --- | --- | --- |
-| `admin` | Pubkey | One demo pubkey. The pitch calls this a BPA multisig; the account is still a single key. |
+| `original_admin` | Pubkey | The key in the bond PDA seeds. Set at init and never written again. Mint-authority signatures use this key. |
 | `mint` | Pubkey | mint PDA |
 | `vessel_imo` | u64 | `1234567`, the numeric supply-series ID. The field name stays. The voyage key `imo` carries the same number. |
 | `capacity_unit` | u8 | `0` = DWT. Init rejects anything else in the MVP. GT is reserved for a later ro-ro bond. |
@@ -129,6 +129,8 @@ The bond PDA is the mint authority, the freeze authority, and the `InterestBeari
 | `resolver` | Pubkey | Signs `resolve_audit`. In the demo, a demo key. |
 | `audit_window_secs` | i64 | Seconds after the report deadline in which the audit is due. Demo `3600`. |
 | `resolve_window_secs` | i64 | Seconds after the audit window in which the resolver may rule on a mismatch. Demo `3600`. |
+| `current_admin` | Pubkey | Starts as `original_admin`. Admin-only instructions require this signer. `accept_admin` replaces it. |
+| `pending_admin` | Pubkey | The key named by `propose_admin`. The default pubkey means no proposal. |
 
 `base_rate_bps + step_up_bps` must fit in `i16` (Token-2022's rate type). Init checks that. The only rate the program ever writes to the mint is `base + step`.
 
@@ -136,7 +138,7 @@ While `schedule_set` is false the three fields after it are not read for the KPI
 
 While `audit_set` is false the four fields after it are not read, and a period closes on the verifier's signed figure alone. See [Audit on chain](#audit-on-chain).
 
-The four schedule fields and the five audit fields sit after `bump`, in that order, so the earlier fields keep their offsets. There is no migration: a `Bond` written by a build without the audit fields is 81 bytes shorter, one without the schedule fields is 99 bytes shorter, and neither deserializes as this `Bond`.
+The four schedule fields and the five audit fields sit after `bump`, in that order. `current_admin` and `pending_admin` sit after the audit fields. There is no migration. A `Bond` written without those two fields is 64 bytes shorter. One written without the audit fields as well is 145 bytes shorter. One written without the schedule fields as well is 163 bytes shorter. None of those deserialize as this `Bond`.
 
 ### Period
 
@@ -231,26 +233,36 @@ These two accounts are the cash leg (#118, #120). A bond without a `Settlement` 
 
 | Instruction | Signer | Effect |
 | --- | --- | --- |
-| `initialize_bond` | admin | Creates the bond PDA, the mint PDA, period `0`, and the first `VerifierRecord`. |
-| `add_verifier` / `deactivate_verifier` | admin | Registry. |
-| `add_kyc` | admin | Allowlist. |
-| `deactivate_kyc` | admin | Marks the KYC record inactive. Also takes the bond mint, the investor's Token-2022 associated token account, and the Token-2022 program. A thawed account is frozen with the bond PDA. A missing account, or one that is already frozen, is left as it is. |
-| `mint_to_investor` | admin | Requires an active `KycRecord`. Creates the investor's token account if needed, thaws it with the bond PDA, mints `amount` units. |
-| `set_schedule` | admin | Once per bond, while period `0` is the only period and is still open. Stores `total_periods`, `coupons_per_year`, and `observation_period`. |
-| `open_next_period` | admin | Previous period must already be cranked. Creates the next `Period` with caller-supplied start, end, deadline, and target. On a bond with a schedule, an index at or past `total_periods` fails with `ScheduleComplete`. |
+| `initialize_bond` | admin | Creates the bond PDA, the mint PDA, period `0`, and the first `VerifierRecord`. `original_admin` and `current_admin` both start as this signer. |
+| `propose_admin` | current admin | Stores `pending_admin`. A later proposal replaces one that has not been accepted. The bond PDA does not move. |
+| `accept_admin` | proposed admin | Copies `pending_admin` into `current_admin` and clears the proposal. |
+| `add_verifier` / `deactivate_verifier` | current admin | Registry. |
+| `add_kyc` | current admin | Allowlist. |
+| `deactivate_kyc` | current admin | Marks the KYC record inactive. Also takes the bond mint, the investor's Token-2022 associated token account, and the Token-2022 program. A thawed account is frozen with the bond PDA, which signs with `original_admin`. A missing account, or one that is already frozen, is left as it is. |
+| `mint_to_investor` | current admin | Requires an active `KycRecord`. Creates the investor's token account if needed, thaws it with the bond PDA, mints `amount` units. The PDA signs with `original_admin`. |
+| `set_schedule` | current admin | Once per bond, while period `0` is the only period and is still open. Stores `total_periods`, `coupons_per_year`, and `observation_period`. |
+| `open_next_period` | current admin | Previous period must already be cranked. Creates the next `Period` with caller-supplied start, end, deadline, and target. On a bond with a schedule, an index at or past `total_periods` fails with `ScheduleComplete`. |
 | `submit_kpi_report` | registered verifier, via the ed25519 instruction | Writes the on-time slot or the late slot. On a bond with a schedule, only the observation period takes a report. |
 | `crank_period` | none (payer only) | After the deadline, once. Maybe CPI `UpdateRate`. A period that is not observed closes as NotObserved and leaves the rate. On a bond with an audit policy, an observed period with an on-time report closes only on an audit of that report. |
-| `set_audit_policy` | admin | Once per bond, while period `0` is the only period and is still open. Stores the auditor, the resolver, and the two windows. |
+| `set_audit_policy` | current admin | Once per bond, while period `0` is the only period and is still open. Stores the auditor, the resolver, and the two windows. |
 | `submit_audit` | auditor | The verdict on a period's on-time report: match or mismatch. Creates or overwrites the `Audit`. |
 | `resolve_audit` | resolver | Once, on a mismatch, after the report deadline: uphold or overturn. Does not touch the rate. |
-| `init_settlement` | admin | Once per bond. Stores the payment mint, `face_value`, and `maturity_ts`, and creates the vault. The payment mint must have no Token-2022 extensions. |
-| `pay_coupon` | admin | The period must be cranked, and periods are paid in order. Pays every holder `per_unit * units held` from the admin's payment account in one instruction and creates the `CouponPayment`. `per_unit` uses `Period.coupon_rate_bps` and `Bond.coupons_per_year`. |
-| `fund_principal` | admin | Tops the vault up to `face_value * outstanding supply`. |
-| `redeem_principal` | investor | At or after `maturity_ts`, once the coupon of every period cranked before maturity is paid. If the investor's bond account is frozen, thaws it with the bond PDA immediately before the burn, then burns the units and pays `face_value * units` from the vault. |
+| `init_settlement` | current admin | Once per bond. Stores the payment mint, `face_value`, and `maturity_ts`, and creates the vault. The payment mint must have no Token-2022 extensions. |
+| `pay_coupon` | current admin | The period must be cranked, and periods are paid in order. Pays every holder `per_unit * units held` from the admin's payment account in one instruction and creates the `CouponPayment`. `per_unit` uses `Period.coupon_rate_bps` and `Bond.coupons_per_year`. |
+| `fund_principal` | current admin | Tops the vault up to `face_value * outstanding supply`. |
+| `redeem_principal` | investor | At or after `maturity_ts`, once the coupon of every period cranked before maturity is paid. If the investor's bond account is frozen, thaws it with the bond PDA (seeds `original_admin`) immediately before the burn, then burns the units and pays `face_value * units` from the vault. |
 
 `mint_to_investor` is the thaw that lets a wallet transfer. `redeem_principal` thaws only in the same instruction as the burn. A wallet with no `KycRecord` can still create a token account elsewhere; that account stays frozen because the default state is frozen, and a frozen account cannot receive tokens.
 
 There is no transfer hook.
+
+### Admin succession
+
+`original_admin` is the bond PDA seed and never changes, so the mint authority address stays put. `current_admin` starts as that key. Every admin-only instruction requires the signer to be `current_admin`.
+
+`propose_admin(bond_id, new_admin)` is signed by the current admin and stores `new_admin` in `pending_admin`, replacing a proposal that has not been accepted. The proposed key must differ from the current admin and must not be the default pubkey (`AdminProposalInvalid`, 6063). When an audit policy is set, the proposed key also must not be the auditor or the resolver (`AdminNotIndependent`, 6065). `accept_admin` checks that again, so a key proposed before the policy, then named as auditor or resolver, cannot accept.
+
+`accept_admin(bond_id)` is signed by `pending_admin`. It copies that key into `current_admin` and clears `pending_admin`. Any other signer fails with `AdminNotProposed` (6064), including when no proposal is open. The bond PDA does not move. CPI signatures for the mint, the freeze authority, and the vault keep using `["bond", original_admin, bond_id, bump]`.
 
 ### set_schedule
 
@@ -259,7 +271,7 @@ Arguments: `bond_id: u64`, `total_periods: u64`, `coupons_per_year: u8`, `observ
 - `total_periods` and `coupons_per_year` are at least 1, and `observation_period < total_periods` (`ScheduleInvalid`, 6045).
 - The bond has no schedule yet (`ScheduleAlreadySet`, 6046).
 - `bond.next_period_index == 1` and period `0` is still Open (`ScheduleTooLate`, 6047). The schedule decides how period `0` is cranked, so it has to come first.
-- A signer other than `bond.admin` fails with `Unauthorized`.
+- A signer other than `bond.current_admin` fails with `Unauthorized`.
 
 What a schedule changes:
 
@@ -300,11 +312,11 @@ Three keys, three roles:
 
 `set_audit_policy(bond_id, auditor, resolver, audit_window_secs, resolve_window_secs)`. Accounts: admin (signer), bond, period `0`.
 
-- The auditor and the resolver are two different keys, and neither is the admin. The issuer gains from an overturned mismatch. Both windows are positive (`AuditPolicyInvalid`, 6050).
+- The auditor and the resolver are two different keys, and neither is the current admin. The issuer gains from an overturned mismatch. Both windows are positive (`AuditPolicyInvalid`, 6050).
 - Neither is the verifier that signed the report in question. `submit_audit` and `resolve_audit` compare the signer with the report's `on_time_verifier` and fail with `AuditNotIndependent` (6062): a verifier does not audit its own report, or rule on that audit.
 - The bond has no policy yet (`AuditPolicyAlreadySet`, 6051).
 - `bond.next_period_index == 1` and period `0` is still Open (`AuditPolicyTooLate`, 6052).
-- A signer other than `bond.admin` fails with `Unauthorized`.
+- A signer other than `bond.current_admin` fails with `Unauthorized`.
 
 The audit window runs from the report deadline. The resolver's window runs from the end of the audit window.
 
@@ -838,7 +850,7 @@ On a bond with an audit policy, an observer also learns the auditor's verdict, t
 
 What an observer of the chain learns: the bond exists, the supply-series ID in `vessel_imo`, the period timestamps, the target, the attained integer, the rating letter, who verified it, and whether the crank stepped the rate. That is the disclosure an SLB investor needs.
 
-What they do not learn from the chain: the supply rows or the salt. The hidden preimage is those supply rows, not a distance. The chain also shows the signature of a private-channel transaction, which is a pointer and reveals nothing without channel read access. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. The external verifier writes that package into the private channel, where BPA and the regulator read it with an operator token, and it stays off the public RPC. The pitch admin at BPA is a multisig; this program still stores one admin pubkey.
+What they do not learn from the chain: the supply rows or the salt. The hidden preimage is those supply rows, not a distance. The chain also shows the signature of a private-channel transaction, which is a pointer and reveals nothing without channel read access. The demo commits the preimage in `fixtures/` so a judge can recompute the hash. The external verifier writes that package into the private channel, where BPA and the regulator read it with an operator token, and it stays off the public RPC. The pitch admin at BPA is a multisig; this program stores `original_admin` and `current_admin`, and has no multisig account.
 
 Salt secrecy only hides a high-entropy payload. Supply totals are low-entropy, so a short salt guessed from a small range would not hold. The demo salt is published on purpose. The property being demonstrated is the shape (hash on-chain, file off-chain), and the fixture README says the salt is public.
 

@@ -1,3 +1,4 @@
+pub mod accept_admin;
 pub mod add_kyc;
 pub mod add_verifier;
 pub mod crank_period;
@@ -9,6 +10,7 @@ pub mod initialize_bond;
 pub mod mint_to_investor;
 pub mod open_next_period;
 pub mod pay_coupon;
+pub mod propose_admin;
 pub mod redeem_principal;
 pub mod resolve_audit;
 pub mod set_audit_policy;

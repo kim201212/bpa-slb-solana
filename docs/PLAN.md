@@ -21,7 +21,7 @@ The demo is a hackathon prototype. It is an illustration of the operational gap 
 Four seats, one bond. The issuer is BPA.
 
 1. **Investor.** A KYC'd wallet holds bond units. New token accounts start frozen, so an unknown wallet cannot receive the bond. The wallet's displayed coupon follows the mint's interest rate.
-2. **BPA admin.** Busan Port Authority allowlists wallets, mints units, registers the external verifier, and opens the next period. **Succession is a multisig**: the pitch presents that admin as BPA's designated signers acting together, so a later change of signers is a multisig membership change. The frozen program stores one admin pubkey and has no multisig account. This build does not add one.
+2. **BPA admin.** Busan Port Authority allowlists wallets, mints units, registers the external verifier, and opens the next period. **Succession is a multisig** in the pitch: that admin is BPA's designated signers acting together. The program stores `original_admin` (the bond PDA seed, never changed) and `current_admin`. `propose_admin` / `accept_admin` move `current_admin` (#140). There is still no multisig account.
 3. **External verifier.** A demo ed25519 key signs the attained non-clean-fuel share, the rating, and a salted commitment to the off-chain file. The raw file never lands on-chain. The key is not a BPA key.
 4. **Anyone, including a regulator.** After the deadline they crank the period. Since #128 a bond can name an auditor and a resolver, and the demo bond does: the period that tests the KPI then closes only once the auditor's verdict on the report is on chain. They can recompute the commitment from the disclosed file and salt, and they can read the verifier registry, the report, and the crank outcome.
 
@@ -82,7 +82,7 @@ Illustrative demo target. The same scaled integers as before, labeled as percent
 
 - The external verifier is a demo keypair in `fixtures/keys/`. It is not a BPA key and not a class-society API.
 - `fixtures/bunkering/busan-supply.example.json` is example data and not a BPA statistic. `share-met.json`, `share-miss.json`, `share-miss-period-1.json`, and `share-miss-period-11.json` are the same schema and are also example data. `npm run demo` submits `share-miss-period-11.json`, not the synthetic DCS voyage JSON. Ship-level IMO DCS is not public (anonymized publication is scheduled after 2027-09-01).
-- KYC is the admin writing an allowlist account. There is no identity provider. Admin succession in the pitch is a multisig; the program still stores one admin pubkey.
+- KYC is the admin writing an allowlist account. There is no identity provider. Admin succession in the pitch is a multisig. The program has `propose_admin` / `accept_admin` for a single successor key, and no multisig account.
 - Proceeds are a story. No instruction takes a payment for the bond units, and nothing on chain records an allocation to the fuel-supply terminal.
 - Coupon and principal are paid in a token the demo mints for itself (#118), a stand-in for a KRW stablecoin and not money. `InterestBearingConfig` is separate: it changes the Token-2022 UI amount over time, mints nothing, and pays nothing. The headline number is the basis-point field.
 - THETIS-MRV is a committed extract of the public annual workbook, used to show fuel, CO2, time at sea, CO2 per distance, and the recognized verifier. That workbook has no CII column.

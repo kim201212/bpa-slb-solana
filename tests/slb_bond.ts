@@ -129,7 +129,9 @@ describe("slb_bond", () => {
     );
 
     const bondAccount = await program.account.bond.fetch(bond);
-    assert.ok(bondAccount.admin.equals(admin.publicKey));
+    assert.ok(bondAccount.originalAdmin.equals(admin.publicKey));
+    assert.ok(bondAccount.currentAdmin.equals(admin.publicKey));
+    assert.ok(bondAccount.pendingAdmin.equals(PublicKey.default));
     assert.ok(bondAccount.mint.equals(mint));
     assert.ok(bondAccount.vesselImo.eq(DEMO_VESSEL_IMO));
     assert.equal(bondAccount.capacityUnit, CAPACITY_UNIT_DWT);

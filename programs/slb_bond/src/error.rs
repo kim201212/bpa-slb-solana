@@ -216,6 +216,21 @@ pub enum SlbBondError {
     /// A verifier cannot audit, or rule on the audit of, a report it signed.
     #[msg("the auditor and the resolver must not be the verifier that signed the report")]
     AuditNotIndependent,
+
+    // Admin succession. Appended so every code above keeps its number.
+    /// `propose_admin` was given the default pubkey or the current admin.
+    #[msg("the proposed admin must be a different key")]
+    AdminProposalInvalid,
+
+    /// `accept_admin` was signed by someone other than `pending_admin`,
+    /// including when no proposal is open.
+    #[msg("signer is not the proposed admin")]
+    AdminNotProposed,
+
+    /// The successor would be the auditor or the resolver. The issuer gains
+    /// from an overturned mismatch, so those roles stay separate.
+    #[msg("the new admin cannot be the bond auditor or resolver")]
+    AdminNotIndependent,
 }
 
 #[cfg(test)]
@@ -247,6 +262,22 @@ mod tests {
         assert_eq!(
             ERROR_CODE_OFFSET + (SlbBondError::FaceValueZero as u32),
             6029
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::AuditNotIndependent as u32),
+            6062
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::AdminProposalInvalid as u32),
+            6063
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::AdminNotProposed as u32),
+            6064
+        );
+        assert_eq!(
+            ERROR_CODE_OFFSET + (SlbBondError::AdminNotIndependent as u32),
+            6065
         );
     }
 }
