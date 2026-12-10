@@ -363,8 +363,9 @@ pub mod slb_bond {
     }
 
     /// At or after maturity, burn the investor's units and pay their face
-    /// value from the vault. The investor signs. Refused while the coupon
-    /// of a period cranked before maturity is unpaid.
+    /// value from the vault. The investor signs. A frozen bond account is
+    /// thawed with the bond PDA immediately before the burn. Refused while
+    /// the coupon of a period cranked before maturity is unpaid.
     pub fn redeem_principal(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         instructions::redeem_principal::handler(ctx, bond_id)
     }

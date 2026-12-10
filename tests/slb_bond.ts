@@ -421,6 +421,52 @@ describe("slb_bond", () => {
     assert.equal(kycAccount.active, false);
   });
 
+  it("deactivates KYC when the associated token account exists and is still frozen", async () => {
+    const bondId = 7;
+    const now = await chainUnixTime();
+    await sendInitialize(
+      bondId,
+      DEMO_BASE_RATE_BPS,
+      DEMO_STEP_UP_BPS,
+      CAPACITY_UNIT_DWT,
+      demoWindow(now, Keypair.generate().publicKey),
+    );
+    const bond = bondPda(bondId);
+    const mint = mintPda(bond);
+    const investor = Keypair.generate().publicKey;
+    const tokenAccount = investorAta(mint, investor);
+    await provider.sendAndConfirm(
+      new Transaction().add(
+        createAssociatedTokenAccountInstruction(
+          admin.publicKey,
+          tokenAccount,
+          investor,
+          mint,
+          TOKEN_2022_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        ),
+      ),
+    );
+    await assertFrozenZero(tokenAccount, "before deactivate");
+
+    const kyc = kycPda(bond, investor);
+    await program.methods
+      .addKyc(new anchor.BN(bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond,
+        investor,
+        kyc,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+    await deactivateKyc(bondId, investor);
+
+    const kycAccount = await program.account.kycRecord.fetch(kyc);
+    assert.equal(kycAccount.active, false);
+    await assertFrozenZero(tokenAccount, "after deactivate of a never-minted account");
+  });
+
   it("thaws and mints only for an active KYC record, freezes that account on deactivate, and a direct admin thaw fails", async () => {
     const bondId = 6;
     const now = await chainUnixTime();

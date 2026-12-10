@@ -9,11 +9,15 @@
 //! must not lock funded principal behind the admin's next payment.
 //!
 //! Burns every unit in the investor's associated token account and pays
-//! `face_value` for each from the vault's principal cash.
+//! `face_value` for each from the vault's principal cash. A frozen account
+//! is thawed with the bond PDA immediately before that burn, so a holder
+//! removed from the allowlist can still redeem and cannot transfer before
+//! this instruction.
 
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::{get_associated_token_address_with_program_id, AssociatedToken};
-use anchor_spl::token_2022::{burn, Burn, Token2022};
+use anchor_spl::token_2022::spl_token_2022::state::AccountState;
+use anchor_spl::token_2022::{burn, thaw_account, Burn, ThawAccount, Token2022};
 use anchor_spl::token_interface::{
     transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked,
 };
@@ -63,6 +67,24 @@ pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         return err!(SlbBondError::PrincipalNotFunded);
     }
 
+    let admin = ctx.accounts.bond.admin;
+    let bond_id_le = bond_id.to_le_bytes();
+    let bump = [ctx.accounts.bond.bump];
+    let signer: &[&[u8]] = &[b"bond", admin.as_ref(), &bond_id_le, &bump];
+
+    // The same transaction burns the units, so the thaw cannot be used to transfer.
+    if ctx.accounts.investor_bond_token.state == AccountState::Frozen {
+        thaw_account(CpiContext::new_with_signer(
+            ctx.accounts.bond_token_program.key(),
+            ThawAccount {
+                account: ctx.accounts.investor_bond_token.to_account_info(),
+                mint: ctx.accounts.bond_mint.to_account_info(),
+                authority: ctx.accounts.bond.to_account_info(),
+            },
+            &[signer],
+        ))?;
+    }
+
     burn(
         CpiContext::new(
             ctx.accounts.bond_token_program.key(),
@@ -75,10 +97,6 @@ pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         units,
     )?;
 
-    let admin = ctx.accounts.bond.admin;
-    let bond_id_le = bond_id.to_le_bytes();
-    let bump = [ctx.accounts.bond.bump];
-    let signer: &[&[u8]] = &[b"bond", admin.as_ref(), &bond_id_le, &bump];
     transfer_checked(
         CpiContext::new_with_signer(
             ctx.accounts.payment_token_program.key(),
