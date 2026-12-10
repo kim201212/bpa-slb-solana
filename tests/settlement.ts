@@ -8,6 +8,7 @@ import {
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccount,
   createInitializeMintInstruction,
+  createTransferCheckedInstruction,
   createInitializeTransferFeeConfigInstruction,
   createMint,
   getAccount,
@@ -474,6 +475,75 @@ describe("settlement", () => {
         .accounts({ admin: admin.publicKey, bond: late.bond, firstPeriod: periodPda(late.bond, 0) })
         .rpc(),
       "ScheduleTooLate",
+    );
+  });
+
+  it("redeems a frozen account after deactivate_kyc and leaves a zero balance", async () => {
+    const opened = await openBond(218, Keypair.generate().publicKey, "future");
+    const holder = await fundedInvestor();
+    const recipient = await fundedInvestor();
+    const units = 4;
+    await mintUnits(opened, holder.publicKey, units);
+    await mintUnits(opened, recipient.publicKey, 1);
+
+    await program.methods
+      .deactivateKyc(new anchor.BN(opened.bondId))
+      .accounts({
+        admin: admin.publicKey,
+        bond: opened.bond,
+        mint: opened.mint,
+        investor: holder.publicKey,
+        kyc: kycPda(opened.bond, holder.publicKey),
+        investorToken: bondToken(opened.mint, holder.publicKey),
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+      })
+      .rpc();
+    const frozen = await getAccount(
+      connection,
+      bondToken(opened.mint, holder.publicKey),
+      COMMITMENT,
+      TOKEN_2022_PROGRAM_ID,
+    );
+    assert.isTrue(frozen.isFrozen);
+    assert.equal(frozen.amount, BigInt(units));
+
+    await expectText(
+      provider.sendAndConfirm(
+        new Transaction().add(
+          createTransferCheckedInstruction(
+            bondToken(opened.mint, holder.publicKey),
+            opened.mint,
+            bondToken(opened.mint, recipient.publicKey),
+            holder.publicKey,
+            1,
+            0,
+            [],
+            TOKEN_2022_PROGRAM_ID,
+          ),
+        ),
+        [holder],
+      ),
+      /frozen|AccountFrozen|custom program error: 0x11/i,
+    );
+    assert.equal(
+      await balance(bondToken(opened.mint, holder.publicKey), TOKEN_2022_PROGRAM_ID),
+      BigInt(units),
+    );
+
+    const cash = await createCash(opened.bond, TOKEN_PROGRAM_ID);
+    const maturity = (await chainUnixTime()) + 5;
+    await initSettlement(opened, cash, FACE_VALUE, maturity);
+    await fundPrincipal(opened, cash);
+    await waitUntilClockAtLeast(maturity);
+    await redeem(opened, cash, holder);
+
+    assert.equal(
+      await balance(bondToken(opened.mint, holder.publicKey), TOKEN_2022_PROGRAM_ID),
+      0n,
+    );
+    assert.equal(
+      await balance(cashToken(cash, holder.publicKey), cash.program),
+      BigInt(FACE_VALUE * units),
     );
   });
 

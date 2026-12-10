@@ -339,7 +339,8 @@
     {
       "name": "deactivate_kyc",
       "docs": [
-        "Mark a KYC record inactive. Admin only."
+        "Mark a KYC record inactive and freeze the investor's token account.",
+        "Admin only. A missing or already frozen account is left as it is."
       ],
       "discriminator": [
         2,
@@ -382,6 +383,26 @@
           }
         },
         {
+          "name": "mint",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond"
+              }
+            ]
+          }
+        },
+        {
           "name": "investor"
         },
         {
@@ -407,6 +428,14 @@
               }
             ]
           }
+        },
+        {
+          "name": "investor_token",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         }
       ],
       "args": [
@@ -1397,8 +1426,9 @@
       "name": "redeem_principal",
       "docs": [
         "At or after maturity, burn the investor's units and pay their face",
-        "value from the vault. The investor signs. Refused while the coupon",
-        "of a period cranked before maturity is unpaid."
+        "value from the vault. The investor signs. A frozen bond account is",
+        "thawed with the bond PDA immediately before the burn. Refused while",
+        "the coupon of a period cranked before maturity is unpaid."
       ],
       "discriminator": [
         146,
