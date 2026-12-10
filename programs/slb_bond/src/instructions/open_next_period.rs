@@ -53,13 +53,13 @@ pub fn handler(
 pub struct OpenNextPeriod<'info> {
     #[account(
         mut,
-        constraint = admin.key() == bond.admin @ SlbBondError::Unauthorized,
+        constraint = admin.key() == bond.current_admin @ SlbBondError::Unauthorized,
     )]
     pub admin: Signer<'info>,
 
     #[account(
         mut,
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
         constraint = period_index > 0 @ SlbBondError::NextPeriodIndexMismatch,
         constraint = period_index == bond.next_period_index @ SlbBondError::NextPeriodIndexMismatch,

@@ -42,11 +42,16 @@ pub const AUDIT_OVERTURNED: u8 = 2;
 /// One sustainability-linked bond.
 ///
 /// The bond PDA is the mint authority, the freeze authority, and the
-/// interest-bearing rate authority.
+/// interest-bearing rate authority. Its seeds are
+/// `["bond", original_admin, bond_id]` and do not change when the issuer
+/// changes. `current_admin` is who may sign admin-only instructions.
 #[account]
 #[derive(InitSpace)]
 pub struct Bond {
-    pub admin: Pubkey,
+    /// Immutable. The bond PDA seed, and the key the program uses when it
+    /// signs as the mint authority. Not the key that authorizes admin
+    /// instructions after `accept_admin`.
+    pub original_admin: Pubkey,
     pub mint: Pubkey,
     pub vessel_imo: u64,
     /// `CAPACITY_UNIT_DWT` (`0`). GT is reserved for a later bond.
@@ -79,12 +84,23 @@ pub struct Bond {
     pub audit_window_secs: i64,
     /// Seconds after the audit window in which the resolver may rule on a mismatch.
     pub resolve_window_secs: i64,
+    /// Who may sign admin-only instructions. Starts equal to `original_admin`.
+    /// `accept_admin` replaces it. Appended so the fields above keep their offsets.
+    pub current_admin: Pubkey,
+    /// Successor named by `propose_admin`. [`Pubkey::default`] means no proposal.
+    pub pending_admin: Pubkey,
 }
 
 impl Bond {
     /// Whether `period_index` tests the KPI.
     pub fn observes(&self, period_index: u64) -> bool {
         !self.schedule_set || period_index == self.observation_period
+    }
+
+    /// The issuer must not also be the auditor or the resolver. Before a
+    /// policy is set those two keys are unused, so any successor is allowed.
+    pub fn successor_allowed(&self, key: Pubkey) -> bool {
+        !self.audit_set || (key != self.auditor && key != self.resolver)
     }
 }
 

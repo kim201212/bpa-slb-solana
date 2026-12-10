@@ -11,7 +11,8 @@
 //! `submit_kpi_report` stores an external verifier's report after an ed25519
 //! precompile instruction. `crank_period` closes a period after its deadline
 //! and, on the first miss, steps the interest rate once. `open_next_period`
-//! opens the following window.
+//! opens the following window. `propose_admin` / `accept_admin` move
+//! `current_admin`. The bond PDA stays seeded with `original_admin`.
 //!
 //! Settlement is the cash leg. `init_settlement` names a payment token, the
 //! face value of a unit, and the maturity. After each crank the admin pays
@@ -36,6 +37,7 @@ pub mod period;
 pub mod settlement;
 pub mod state;
 
+use instructions::accept_admin::AcceptAdmin;
 use instructions::add_kyc::AddKyc;
 use instructions::add_verifier::AddVerifier;
 use instructions::crank_period::CrankPeriod;
@@ -47,6 +49,7 @@ use instructions::initialize_bond::InitializeBond;
 use instructions::mint_to_investor::MintToInvestor;
 use instructions::open_next_period::OpenNextPeriod;
 use instructions::pay_coupon::PayCoupon;
+use instructions::propose_admin::ProposeAdmin;
 use instructions::redeem_principal::RedeemPrincipal;
 use instructions::resolve_audit::ResolveAudit;
 use instructions::set_audit_policy::SetAuditPolicy;
@@ -56,6 +59,10 @@ use instructions::submit_kpi_report::SubmitKpiReport;
 
 // `#[program]` re-exports these from the crate root. `#[derive(Accounts)]`
 // emits them next to the struct, which lives in the instruction module.
+#[doc(hidden)]
+pub use instructions::accept_admin::__client_accounts_accept_admin;
+#[doc(hidden)]
+pub use instructions::accept_admin::__cpi_client_accounts_accept_admin;
 #[doc(hidden)]
 pub use instructions::add_kyc::__client_accounts_add_kyc;
 #[doc(hidden)]
@@ -101,6 +108,10 @@ pub use instructions::pay_coupon::__client_accounts_pay_coupon;
 #[doc(hidden)]
 pub use instructions::pay_coupon::__cpi_client_accounts_pay_coupon;
 #[doc(hidden)]
+pub use instructions::propose_admin::__client_accounts_propose_admin;
+#[doc(hidden)]
+pub use instructions::propose_admin::__cpi_client_accounts_propose_admin;
+#[doc(hidden)]
 pub use instructions::redeem_principal::__client_accounts_redeem_principal;
 #[doc(hidden)]
 pub use instructions::redeem_principal::__cpi_client_accounts_redeem_principal;
@@ -136,7 +147,9 @@ pub mod slb_bond {
     /// The mint is Token-2022, decimals 0, with `DefaultAccountState = Frozen`
     /// and `InterestBearingConfig` initialized before `InitializeMint`.
     /// `capacity_unit` stays an argument from issue 2.1. Decimals are not an
-    /// argument; the program fixes them at 0.
+    /// argument; the program fixes them at 0. `original_admin` and
+    /// `current_admin` both start as the signer. The PDA seeds keep
+    /// `original_admin`.
     // Flat arguments, matching the architecture's `initialize_bond` list
     // (plus `capacity_unit` from issue 2.1). A params struct would change
     // the IDL shape the tests and the later CLI call.
@@ -190,6 +203,24 @@ pub mod slb_bond {
         instructions::deactivate_kyc::handler(ctx, bond_id)
     }
 
+    /// Name a successor. The current admin signs. A later proposal replaces
+    /// one that has not been accepted. `original_admin` does not change, so
+    /// the bond PDA stays put.
+    pub fn propose_admin(
+        ctx: Context<ProposeAdmin>,
+        bond_id: u64,
+        new_admin: Pubkey,
+    ) -> Result<()> {
+        instructions::propose_admin::handler(ctx, bond_id, new_admin)
+    }
+
+    /// The proposed admin takes over `current_admin`. The signer must be
+    /// `pending_admin`. The bond PDA and its mint-authority seeds stay on
+    /// `original_admin`.
+    pub fn accept_admin(ctx: Context<AcceptAdmin>, bond_id: u64) -> Result<()> {
+        instructions::accept_admin::handler(ctx, bond_id)
+    }
+
     /// Thaw and mint to an investor who has an active KYC record. Admin only.
     pub fn mint_to_investor(ctx: Context<MintToInvestor>, bond_id: u64, amount: u64) -> Result<()> {
         instructions::mint_to_investor::handler(ctx, bond_id, amount)
@@ -229,7 +260,7 @@ pub mod slb_bond {
     ///
     /// On a miss, the first time, CPI `interest_bearing_mint_update_rate` to
     /// `base_rate_bps + step_up_bps`. The bond PDA signs with seeds
-    /// `["bond", admin, bond_id_le, bump]`. Met, and every later period, leave
+    /// `["bond", original_admin, bond_id_le, bump]`. Met, and every later period, leave
     /// the mint rate unchanged.
     pub fn crank_period(ctx: Context<CrankPeriod>, bond_id: u64, period_index: u64) -> Result<()> {
         instructions::crank_period::handler(ctx, bond_id, period_index)

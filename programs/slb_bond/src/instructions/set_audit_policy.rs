@@ -14,7 +14,7 @@
 //! runs from the end of the audit window.
 //!
 //! The issuer gains from an overturned mismatch, so neither key may be the
-//! admin, and one key cannot hold both roles. Neither may be the verifier
+//! current admin, and one key cannot hold both roles. Neither may be the verifier
 //! that signed the report in question either: `submit_audit` and
 //! `resolve_audit` check that against the report itself.
 
@@ -31,7 +31,7 @@ pub fn handler(
     audit_window_secs: i64,
     resolve_window_secs: i64,
 ) -> Result<()> {
-    let admin = ctx.accounts.bond.admin;
+    let admin = ctx.accounts.bond.current_admin;
     if auditor == admin || resolver == admin || auditor == resolver {
         return err!(SlbBondError::AuditPolicyInvalid);
     }
@@ -51,13 +51,13 @@ pub fn handler(
 #[instruction(bond_id: u64)]
 pub struct SetAuditPolicy<'info> {
     #[account(
-        constraint = admin.key() == bond.admin @ SlbBondError::Unauthorized,
+        constraint = admin.key() == bond.current_admin @ SlbBondError::Unauthorized,
     )]
     pub admin: Signer<'info>,
 
     #[account(
         mut,
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
         constraint = !bond.audit_set @ SlbBondError::AuditPolicyAlreadySet,
         constraint = bond.next_period_index == 1 @ SlbBondError::AuditPolicyTooLate,

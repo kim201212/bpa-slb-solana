@@ -83,7 +83,7 @@ pub struct SubmitAudit<'info> {
     pub auditor: Signer<'info>,
 
     #[account(
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
         constraint = bond.audit_set @ SlbBondError::AuditNotConfigured,
     )]

@@ -8,6 +8,62 @@
   },
   "instructions": [
     {
+      "name": "accept_admin",
+      "docs": [
+        "The proposed admin takes over `current_admin`. The signer must be",
+        "`pending_admin`. The bond PDA and its mint-authority seeds stay on",
+        "`original_admin`."
+      ],
+      "discriminator": [
+        112,
+        42,
+        45,
+        90,
+        116,
+        181,
+        13,
+        170
+      ],
+      "accounts": [
+        {
+          "name": "new_admin",
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.original_admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "add_kyc",
       "docs": [
         "Allowlist an investor. Admin only. Seeds `[\"kyc\", bond, investor]`."
@@ -43,7 +99,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -128,7 +184,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -190,7 +246,7 @@
         "",
         "On a miss, the first time, CPI `interest_bearing_mint_update_rate` to",
         "`base_rate_bps + step_up_bps`. The bond PDA signs with seeds",
-        "`[\"bond\", admin, bond_id_le, bump]`. Met, and every later period, leave",
+        "`[\"bond\", original_admin, bond_id_le, bump]`. Met, and every later period, leave",
         "the mint rate unchanged."
       ],
       "discriminator": [
@@ -227,7 +283,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -372,7 +428,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -480,7 +536,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -565,7 +621,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -670,7 +726,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -807,7 +863,9 @@
         "The mint is Token-2022, decimals 0, with `DefaultAccountState = Frozen`",
         "and `InterestBearingConfig` initialized before `InitializeMint`.",
         "`capacity_unit` stays an argument from issue 2.1. Decimals are not an",
-        "argument; the program fixes them at 0."
+        "argument; the program fixes them at 0. `original_admin` and",
+        "`current_admin` both start as the signer. The PDA seeds keep",
+        "`original_admin`."
       ],
       "discriminator": [
         135,
@@ -1030,7 +1088,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -1163,7 +1221,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -1299,7 +1357,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -1423,6 +1481,66 @@
       ]
     },
     {
+      "name": "propose_admin",
+      "docs": [
+        "Name a successor. The current admin signs. A later proposal replaces",
+        "one that has not been accepted. `original_admin` does not change, so",
+        "the bond PDA stays put."
+      ],
+      "discriminator": [
+        121,
+        214,
+        199,
+        212,
+        87,
+        39,
+        117,
+        234
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "bond",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bond.original_admin",
+                "account": "Bond"
+              },
+              {
+                "kind": "arg",
+                "path": "bond_id"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "bond_id",
+          "type": "u64"
+        },
+        {
+          "name": "new_admin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "redeem_principal",
       "docs": [
         "At or after maturity, burn the investor's units and pay their face",
@@ -1461,7 +1579,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -1668,7 +1786,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -1807,7 +1925,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -1917,7 +2035,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -2028,7 +2146,7 @@
               },
               {
                 "kind": "account",
-                "path": "bond.admin",
+                "path": "bond.original_admin",
                 "account": "Bond"
               },
               {
@@ -2716,6 +2834,21 @@
       "code": 6062,
       "name": "AuditNotIndependent",
       "msg": "the auditor and the resolver must not be the verifier that signed the report"
+    },
+    {
+      "code": 6063,
+      "name": "AdminProposalInvalid",
+      "msg": "the proposed admin must be a different key"
+    },
+    {
+      "code": 6064,
+      "name": "AdminNotProposed",
+      "msg": "signer is not the proposed admin"
+    },
+    {
+      "code": 6065,
+      "name": "AdminNotIndependent",
+      "msg": "the new admin cannot be the bond auditor or resolver"
     }
   ],
   "types": [
@@ -2810,13 +2943,20 @@
         "One sustainability-linked bond.",
         "",
         "The bond PDA is the mint authority, the freeze authority, and the",
-        "interest-bearing rate authority."
+        "interest-bearing rate authority. Its seeds are",
+        "`[\"bond\", original_admin, bond_id]` and do not change when the issuer",
+        "changes. `current_admin` is who may sign admin-only instructions."
       ],
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "admin",
+            "name": "original_admin",
+            "docs": [
+              "Immutable. The bond PDA seed, and the key the program uses when it",
+              "signs as the mint authority. Not the key that authorizes admin",
+              "instructions after `accept_admin`."
+            ],
             "type": "pubkey"
           },
           {
@@ -2928,6 +3068,21 @@
               "Seconds after the audit window in which the resolver may rule on a mismatch."
             ],
             "type": "i64"
+          },
+          {
+            "name": "current_admin",
+            "docs": [
+              "Who may sign admin-only instructions. Starts equal to `original_admin`.",
+              "`accept_admin` replaces it. Appended so the fields above keep their offsets."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_admin",
+            "docs": [
+              "Successor named by `propose_admin`. [`Pubkey::default`] means no proposal."
+            ],
+            "type": "pubkey"
           }
         ]
       }

@@ -126,6 +126,9 @@ interface MethodBuilder {
 }
 
 interface BondAccount {
+  originalAdmin: PublicKey;
+  currentAdmin: PublicKey;
+  pendingAdmin: PublicKey;
   currentRateBps: number;
   baseRateBps: number;
   stepUpBps: number;
@@ -178,6 +181,8 @@ interface DemoProgram {
     payCoupon: (bondId: BN, periodIndex: BN) => MethodBuilder;
     fundPrincipal: (bondId: BN) => MethodBuilder;
     redeemPrincipal: (bondId: BN) => MethodBuilder;
+    proposeAdmin: (bondId: BN, newAdmin: PublicKey) => MethodBuilder;
+    acceptAdmin: (bondId: BN) => MethodBuilder;
   };
   account: {
     bond: { fetch: (address: PublicKey) => Promise<BondAccount> };

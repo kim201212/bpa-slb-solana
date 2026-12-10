@@ -17,12 +17,12 @@ pub fn handler(ctx: Context<DeactivateVerifier>, _bond_id: u64) -> Result<()> {
 #[instruction(bond_id: u64)]
 pub struct DeactivateVerifier<'info> {
     #[account(
-        constraint = admin.key() == bond.admin @ SlbBondError::Unauthorized,
+        constraint = admin.key() == bond.current_admin @ SlbBondError::Unauthorized,
     )]
     pub admin: Signer<'info>,
 
     #[account(
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
     )]
     pub bond: Account<'info, Bond>,

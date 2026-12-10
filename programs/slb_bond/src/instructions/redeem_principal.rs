@@ -67,10 +67,12 @@ pub fn handler(ctx: Context<RedeemPrincipal>, bond_id: u64) -> Result<()> {
         return err!(SlbBondError::PrincipalNotFunded);
     }
 
-    let admin = ctx.accounts.bond.admin;
+    // Freeze authority and vault authority are the bond PDA. Both CPIs
+    // sign with `original_admin`, including after `accept_admin`.
+    let original_admin = ctx.accounts.bond.original_admin;
     let bond_id_le = bond_id.to_le_bytes();
     let bump = [ctx.accounts.bond.bump];
-    let signer: &[&[u8]] = &[b"bond", admin.as_ref(), &bond_id_le, &bump];
+    let signer: &[&[u8]] = &[b"bond", original_admin.as_ref(), &bond_id_le, &bump];
 
     // The same transaction burns the units, so the thaw cannot be used to transfer.
     if ctx.accounts.investor_bond_token.state == AccountState::Frozen {
@@ -127,7 +129,7 @@ pub struct RedeemPrincipal<'info> {
     pub investor: Signer<'info>,
 
     #[account(
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
     )]
     pub bond: Box<Account<'info, Bond>>,

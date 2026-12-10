@@ -86,12 +86,14 @@ pub fn handler(ctx: Context<CrankPeriod>, bond_id: u64, _period_index: u64) -> R
             ctx.accounts.bond.base_rate_bps,
             ctx.accounts.bond.step_up_bps,
         )?;
-        let admin = ctx.accounts.bond.admin;
+        let original_admin = ctx.accounts.bond.original_admin;
         let bond_id_le = bond_id.to_le_bytes();
         let bump = [ctx.accounts.bond.bump];
-        // Same seeds `initialize_bond` used for the bond PDA. `UpdateRate`
-        // succeeds only when this signature matches the mint's rate authority.
-        let signer: &[&[u8]] = &[b"bond", admin.as_ref(), &bond_id_le, &bump];
+        // Same seeds `initialize_bond` used for the bond PDA. This is
+        // `original_admin`, not `current_admin`: a successor does not move
+        // the mint authority. `UpdateRate` succeeds only when this signature
+        // matches that authority.
+        let signer: &[&[u8]] = &[b"bond", original_admin.as_ref(), &bond_id_le, &bump];
         interest_bearing_mint_update_rate(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
@@ -161,7 +163,7 @@ pub struct CrankPeriod<'info> {
     /// The rate authority. Passed once; the CPI signs this same account.
     #[account(
         mut,
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
     )]
     pub bond: Account<'info, Bond>,

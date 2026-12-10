@@ -55,12 +55,12 @@ pub fn handler(
 pub struct InitSettlement<'info> {
     #[account(
         mut,
-        constraint = admin.key() == bond.admin @ SlbBondError::Unauthorized,
+        constraint = admin.key() == bond.current_admin @ SlbBondError::Unauthorized,
     )]
     pub admin: Signer<'info>,
 
     #[account(
-        seeds = [b"bond", bond.admin.as_ref(), &bond_id.to_le_bytes()],
+        seeds = [b"bond", bond.original_admin.as_ref(), &bond_id.to_le_bytes()],
         bump = bond.bump,
     )]
     pub bond: Box<Account<'info, Bond>>,
