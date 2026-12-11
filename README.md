@@ -1,3 +1,5 @@
+[![ci](https://github.com/kim201212/bpa-slb-solana/actions/workflows/ci.yml/badge.svg)](https://github.com/kim201212/bpa-slb-solana/actions/workflows/ci.yml)
+
 # BPA 북극항로 연계 지속가능연계채권 (온체인 데모)
 
 Busan Blockchain Hackathon 2026 · Track 01 Busan RWA
@@ -102,9 +104,12 @@ flowchart LR
 
 ## 실행 방법
 
-필요한 것: Node 22, Anchor CLI 1.2.2, Solana CLI 4.1.2, Rust 1.89.0. 저장소 루트에서 실행합니다.
+필요한 것: Node 22, Anchor CLI 1.2.2, Solana CLI 4.1.2, Rust 1.89.0. Anchor 1.2.2와 Solana CLI는 [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)에 있습니다.
 
 ```bash
+git clone https://github.com/kim201212/bpa-slb-solana && cd bpa-slb-solana
+npm ci
+npm ci --prefix frontend
 npm run stage
 ```
 
@@ -171,6 +176,17 @@ python3 -m unittest discover -s tests/plugin
 - 이자는 발행사가 지급 트랜잭션을 보내야 나갑니다. 금액과 대상은 프로그램이 정하지만, 지급일에 자동으로 실행되지는 않습니다.
 - KPI는 부산항 전체 벙커링 공급량 기준입니다. 북극항로를 운항하는 개별 선박을 측정하지 않습니다. LNG는 청정 연료로 치지 않습니다.
 
+## Trust assumptions / 신뢰 가정
+
+해커톤 프로토타입입니다. 프로그램이 지금 허용하는 일과, 운영에 올릴 때 바꿀 일입니다.
+
+- **발행 한도가 없습니다.** 채권 관리자(`current_admin`)는 KYC 허용 목록에 있는 지갑에, 원하는 수량만큼, 만기 이후를 포함해 언제든 발행할 수 있습니다 (`programs/slb_bond/src/instructions/mint_to_investor.rs`).
+- **devnet 프로그램은 바꿀 수 있습니다.** 프로그램 `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`의 업그레이드 권한은 `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6`입니다. 이 키가 프로그램을 다른 바이너리로 바꿀 수 있습니다.
+- **KYC 동결·해동 권한은 본드 PDA입니다.** 발행 권한과 동결 권한 모두 본드 PDA입니다. `mint_to_investor`가 해동하고, `deactivate_kyc`가 다시 동결합니다.
+- **운영 버전이라면.** 발행 상한을 두거나 정산 뒤에 발행을 잠그고, 업그레이드 권한을 멀티시그로 옮기거나 프로그램을 불변으로 둡니다.
+- **`fixtures/keys/verifier.json`은 공개된 데모 전용 키입니다.** 로컬 테스트와 화면이 같은 서명을 만들려고 저장소에 넣었습니다. 메인넷에 자금을 넣으면 안 됩니다.
+- **초기 git 이력에 로컬넷 프로그램 키페어가 있습니다.** `target/deploy/slb_bond-keypair.json`은 초기에 들어 있었고 #79에서 빠졌습니다. devnet 프로그램 키도, 배포자 키도 아닙니다.
+
 ## 기술 구성
 
 | 위치 | 내용 |
@@ -192,3 +208,7 @@ python3 -m unittest discover -s tests/plugin
 - [아키텍처](docs/ARCHITECTURE.md): 계정, 명령, 감사 규칙, 비공개 채널
 - [참고 자료](docs/REFERENCE.md): 저장소 구조, 대역 목록, 입력 형식, 도구 버전, 실행 옵션
 - [명령줄 데모](docs/DEMO.md), [개발 계획](docs/PLAN.md), [devnet 배포](docs/DEPLOY_DEVNET.md)
+
+## 라이선스 / License
+
+[MIT](LICENSE). Copyright (c) 2026 kim201212.

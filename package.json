@@ -1,6 +1,7 @@
 {
+  "name": "bpa-slb-solana",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "test": "ts-mocha -p ./tsconfig.json -t 1000000 \"tests/**/*.ts\"",
     "verifier": "ts-node -P tsconfig.json --transpile-only services/verifier/src/cli.ts",
