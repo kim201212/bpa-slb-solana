@@ -2,7 +2,7 @@
 
 부산 블록체인 해커톤 2026 심사위원용 실행 기록입니다. 아래 숫자는 2026-12-11에 이 저장소에서 실제로 돌린 결과입니다. 돌리지 못한 항목은 그렇게 적고, GitHub Actions의 통과 기록으로 대신 가리킵니다. 키페어, 시드 구문, `DEVNET_RPC_URL`은 이 문서에 없습니다.
 
-통과한 온체인 스위트가 읽은 `tests/`는 이 트리와 같습니다. 그 파일은 커밋 `6f7fded63becdeb511820fea2b24959f8feefce7`에 처음 들어갔습니다. 그 커밋의 부모는 `main`의 `20d1c7f23e4c375246129d8ff811a4cb0267c90a`입니다. 로그는 그 커밋을 만들기 직전, 같은 파일 내용으로 남겼습니다. `programs/`는 `20d1c7f`와 같고, 이 문서는 테스트가 읽지 않습니다.
+통과한 온체인 스위트가 읽은 `tests/`는 이 트리와 같고, `main`의 커밋 `dbac0a392a4fdd56a5b39a07858f4a75609f344e`의 `tests/`와도 같습니다. 그 커밋의 부모는 `20d1c7f23e4c375246129d8ff811a4cb0267c90a`입니다. 로그는 그 커밋과 같은 `tests/`·`programs/` 내용으로 남겼습니다. `programs/`는 `20d1c7f`와 같고, 이 문서는 테스트가 읽지 않습니다.
 
 ## 요약 / Summary
 
@@ -26,7 +26,7 @@ Anchor의 pending 4건은 `tests/private_channel_spc.ts`의 실제 Solana Privat
 | 항목 | 값 |
 | --- | --- |
 | 시각 | 2026-12-11, 온체인 통과 로그 종료 14:34:10 UTC |
-| 테스트 파일 커밋 | `6f7fded63becdeb511820fea2b24959f8feefce7` |
+| 테스트 파일 커밋 | `dbac0a392a4fdd56a5b39a07858f4a75609f344e` |
 | 프로그램 소스 | `20d1c7f23e4c375246129d8ff811a4cb0267c90a`와 동일 |
 | Anchor CLI | 1.2.2 |
 | Solana CLI | 4.1.2 (Agave) |
@@ -136,18 +136,19 @@ OK
 
 ## GitHub Actions
 
-`gh run list -R kim201212/bpa-slb-solana --branch main` (2026-12-11 조회). `main`의 최근 초록색 `ci`는 커밋 `20d1c7f23e4c375246129d8ff811a4cb0267c90a`입니다. 그 커밋은 테스트 파일 커밋 `6f7fded`의 부모이고, 이 트리의 프로그램 소스와 같습니다. job 세 개(anchor, frontend, plugin)가 모두 성공했습니다. anchor job 안에는 빌드, devnet 임대 검사, `cargo fmt`, clippy, `NO_DNA=1 anchor test --validator legacy`, `npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999`, `cargo audit`가 들어 있습니다.
+2026-12-11에 `gh run view 48808975024 -R kim201212/bpa-slb-solana`로 확인했습니다. `main`의 최근 초록색 `ci`는 커밋 `dbac0a392a4fdd56a5b39a07858f4a75609f344e`입니다. 제목은 "docs: detailed test evidence for judges (#145)"이고, push로 `main`에 올라갔으며, 결과는 success입니다. 그 커밋의 부모는 `20d1c7f23e4c375246129d8ff811a4cb0267c90a`이고, `programs/`는 그 부모와 같습니다. job 세 개(anchor, frontend, plugin)가 모두 성공했습니다. anchor job 안에는 빌드, devnet 임대 검사, `cargo fmt`, clippy, `NO_DNA=1 anchor test --validator legacy`, `npm run demo -- --period-secs 10 --report-window-secs 5 --rpc-port 18999`, `cargo audit`가 들어 있습니다.
 
 | 실행 | 결과 | 커밋 | URL |
 | --- | --- | --- | --- |
+| ci, docs: detailed test evidence for judges (#145), 2026-12-11 | success | `dbac0a392a4fdd56a5b39a07858f4a75609f344e` | https://github.com/kim201212/bpa-slb-solana/actions/runs/48808975024 |
 | ci, Add two-step propose_admin / accept_admin (#144), 2026-12-10 | success | `20d1c7f23e4c375246129d8ff811a4cb0267c90a` | https://github.com/kim201212/bpa-slb-solana/actions/runs/48448961871 |
 | ci, Freeze the investor token account in deactivate_kyc (#143) | success | `6443a51c20697d12dda67dd395da4802d0d7e65b` | https://github.com/kim201212/bpa-slb-solana/actions/runs/48446675213 |
 | ci, Host the demo page on devnet as a static site | success | `9e9c803dc0d4739c478fd0a2e9a374e8231f6aa3` | https://github.com/kim201212/bpa-slb-solana/actions/runs/48443871912 |
 | deploy-devnet, 2026-12-08, workflow_dispatch | success | 그 시점의 `main` | https://github.com/kim201212/bpa-slb-solana/actions/runs/47998485620 |
 
-이 세션에서는 `cargo fmt`, clippy, `cargo audit`, `npm run demo`를 다시 돌리지 않았습니다. 위 48448961871의 해당 step이 성공입니다.
+이 세션에서는 `cargo fmt`, clippy, `cargo audit`, `npm run demo`를 다시 돌리지 않았습니다. 위 48448961871의 해당 step이 성공입니다. 같은 워크플로의 run 48808975024도 anchor, frontend, plugin job이 성공입니다.
 
-같은 시각의 pages 실행은 실패입니다. https://github.com/kim201212/bpa-slb-solana/actions/runs/48448961783 job `github-pages`가 "Check the funder secret and print its public key"에서 실패했습니다. 시크릿 값은 보지 않았습니다.
+48448961871과 같은 시각의 pages 실행은 실패입니다. https://github.com/kim201212/bpa-slb-solana/actions/runs/48448961783 job `github-pages`가 "Check the funder secret and print its public key"에서 실패했습니다. 시크릿 값은 보지 않았습니다.
 
 ## Devnet
 
@@ -211,4 +212,4 @@ cargo audit
 - 실제 Private Channels 게이트웨이 테스트 4건은 이번 로컬 실행과 `main` CI에서 건너뛰었습니다. README가 적듯, 20분기 흐름은 실제 게이트웨이로 돌린 적이 없습니다.
 - 공개 페이지 https://kim201212.github.io/bpa-slb-solana/ 는 2026-12-11에 404입니다.
 - devnet에 올라가 있는 바이너리는 2026-12-08 배포(524,064바이트)입니다. 이 트리의 ELF는 544,896바이트이고, `docs/DEPLOY_DEVNET.md`의 임대 계산과 맞습니다. 두 크기가 다른 것은 배포가 `main`보다 뒤처져 있기 때문입니다.
-- `npm run demo`, `cargo fmt`, clippy, `cargo audit`는 이 세션에서 다시 돌리지 않았습니다. 프로그램 소스 커밋 `20d1c7f`의 CI run 48448961871이 그 step을 통과했습니다.
+- `npm run demo`, `cargo fmt`, clippy, `cargo audit`는 이 세션에서 다시 돌리지 않았습니다. 프로그램 소스 커밋 `20d1c7f`의 CI run 48448961871이 그 step을 통과했습니다. 같은 `programs/`를 가진 `dbac0a392a4fdd56a5b39a07858f4a75609f344e`의 CI run 48808975024도 anchor job이 성공입니다.
