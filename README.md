@@ -6,6 +6,10 @@ Busan Blockchain Hackathon 2026 · Track 01 Busan RWA
 
 > 해커톤 프로토타입입니다. 발행사, 검증기관, 감사인의 키와 공급량 자료, 결제 토큰은 모두 데모용 대역입니다. [실제인 것과 데모용인 것](#실제인-것과-데모용인-것)에 구분해 두었습니다.
 
+## 테스트 증빙 / Test evidence
+
+심사에 제출하는 실행 기록은 [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)에 있습니다. 온체인 스위트, 프론트엔드 빌드, 플러그인 테스트의 통과 수, 명령별 매트릭스, devnet 프로그램 계정을 적었습니다.
+
 ## 한눈에 보기
 
 | | |
