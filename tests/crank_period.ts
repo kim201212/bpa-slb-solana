@@ -331,7 +331,7 @@ describe("crank_period", () => {
     assert.equal(await mintRate(opened.mint), STEPPED_RATE_BPS);
   });
 
-  it("refuses open_next_period before the previous period is cranked", async () => {
+  it("refuses open_next_period from anyone but the admin, and before the previous period is cranked", async () => {
     const verifier = Keypair.generate();
     const opened = await openBond(89, verifier.publicKey, "past");
     const now = await chainUnixTime();
@@ -343,6 +343,26 @@ describe("crank_period", () => {
       assert.include(text, "PreviousPeriodNotCranked", text);
     }
     assert.equal((await program.account.bond.fetch(opened.bond)).nextPeriodIndex.toNumber(), 1);
+
+    // `init` pays the new period's rent from the admin signer before the
+    // admin constraint runs. An empty key fails that transfer first.
+    const stranger = Keypair.generate();
+    await provider.sendAndConfirm(
+      new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: admin.publicKey,
+          toPubkey: stranger.publicKey,
+          lamports: 100_000_000,
+        }),
+      ),
+    );
+    await crankBuilder(opened, 0, admin.publicKey, opened.mint, opened.kpi).rpc();
+    await expectCode(
+      openNext(opened, 1, now - 10, now + 20, now + 20, stranger),
+      "Unauthorized",
+    );
+    assert.equal((await program.account.bond.fetch(opened.bond)).nextPeriodIndex.toNumber(), 1);
+    assert.isNull(await provider.connection.getAccountInfo(periodPda(opened.bond, 1)));
   });
 
   it("keeper crank sends the instruction and refuses a deadline still ahead", async () => {
@@ -453,14 +473,15 @@ describe("crank_period", () => {
     };
   }
 
-  async function openNext(
+  function openNext(
     opened: Opened,
     periodIndex: number,
     start: number,
     end: number,
     deadline: number,
+    signer?: Keypair,
   ) {
-    await program.methods
+    const builder = program.methods
       .openNextPeriod(
         new anchor.BN(opened.bondId),
         new anchor.BN(periodIndex),
@@ -470,13 +491,16 @@ describe("crank_period", () => {
         DEMO_TARGET_SCALED,
       )
       .accounts({
-        admin: admin.publicKey,
+        admin: signer?.publicKey ?? admin.publicKey,
         bond: opened.bond,
         previousPeriod: periodPda(opened.bond, periodIndex - 1),
         period: periodPda(opened.bond, periodIndex),
         systemProgram: SystemProgram.programId,
-      })
-      .rpc();
+      });
+    if (signer) {
+      return builder.signers([signer]).rpc();
+    }
+    return builder.rpc();
   }
 
   function crankBuilder(
