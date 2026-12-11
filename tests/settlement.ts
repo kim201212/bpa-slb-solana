@@ -221,6 +221,12 @@ describe("settlement", () => {
     );
 
     await expectCode(redeem(opened, cash, alice), "PrincipalNotFunded");
+    const stranger = await fundedInvestor();
+    await expectCode(fundPrincipal(opened, cash, stranger), "Unauthorized");
+    assert.equal(
+      (await program.account.settlement.fetch(settlementPda(opened.bond))).principalFunded.toNumber(),
+      0,
+    );
     await fundPrincipal(opened, cash);
     const funded = await program.account.settlement.fetch(settlementPda(opened.bond));
     assert.equal(funded.principalFunded.toNumber(), 1_500_000_000);
@@ -535,12 +541,22 @@ describe("settlement", () => {
     await initSettlement(opened, cash, FACE_VALUE, maturity);
     await fundPrincipal(opened, cash);
     await waitUntilClockAtLeast(maturity);
+    const outsider = await fundedInvestor();
+    await expectCode(
+      redeem(opened, cash, outsider, holder.publicKey),
+      "InvestorTokenNotAta",
+    );
     await redeem(opened, cash, holder);
 
-    assert.equal(
-      await balance(bondToken(opened.mint, holder.publicKey), TOKEN_2022_PROGRAM_ID),
-      0n,
+    const redeemed = await getAccount(
+      connection,
+      bondToken(opened.mint, holder.publicKey),
+      COMMITMENT,
+      TOKEN_2022_PROGRAM_ID,
     );
+    assert.equal(redeemed.amount, 0n);
+    // Thaw is only so the burn can run. The empty account is left thawed.
+    assert.isFalse(redeemed.isFrozen);
     assert.equal(
       await balance(cashToken(cash, holder.publicKey), cash.program),
       BigInt(FACE_VALUE * units),
@@ -1052,11 +1068,11 @@ describe("settlement", () => {
     return mint.publicKey;
   }
 
-  function fundPrincipal(opened: Opened, cash: Cash) {
-    return program.methods
+  function fundPrincipal(opened: Opened, cash: Cash, signer?: Keypair) {
+    const builder = program.methods
       .fundPrincipal(new anchor.BN(opened.bondId))
       .accounts({
-        admin: admin.publicKey,
+        admin: signer?.publicKey ?? admin.publicKey,
         bond: opened.bond,
         settlement: settlementPda(opened.bond),
         bondMint: opened.mint,
@@ -1064,11 +1080,14 @@ describe("settlement", () => {
         adminPayment: cash.adminAccount,
         vault: cash.vault,
         paymentTokenProgram: cash.program,
-      })
-      .rpc();
+      });
+    if (signer) {
+      return builder.signers([signer]).rpc();
+    }
+    return builder.rpc();
   }
 
-  async function redeem(opened: Opened, cash: Cash, investor: Keypair) {
+  async function redeem(opened: Opened, cash: Cash, investor: Keypair, tokenOwner?: PublicKey) {
     // The first period whose coupon is not paid. The account may not exist.
     const { couponsPaid } = await program.account.settlement.fetch(settlementPda(opened.bond));
     return program.methods
@@ -1079,7 +1098,7 @@ describe("settlement", () => {
         settlement: settlementPda(opened.bond),
         nextCouponPeriod: periodPda(opened.bond, couponsPaid.toNumber()),
         bondMint: opened.mint,
-        investorBondToken: bondToken(opened.mint, investor.publicKey),
+        investorBondToken: bondToken(opened.mint, tokenOwner ?? investor.publicKey),
         paymentMint: cash.mint,
         investorPayment: cashToken(cash, investor.publicKey),
         vault: cash.vault,
