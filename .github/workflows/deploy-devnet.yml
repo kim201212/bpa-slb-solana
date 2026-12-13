@@ -183,6 +183,8 @@ jobs:
           set -euo pipefail
           # The program keypair is already at target/deploy/slb_bond-keypair.json,
           # so this build does not generate a new one. declare_id! is PROGRAM_ID.
+          # The rent check below measures this file. Deploy ships the
+          # solana-verify binary staged in a later step.
           anchor build --no-idl
 
       - name: Check the built program against the funded amount
@@ -194,11 +196,6 @@ jobs:
             --require-program-id "$PROGRAM_ID" \
             --reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
-      - name: Save the anchor build
-        run: |
-          set -euo pipefail
-          cp target/deploy/slb_bond.so "$RUNNER_TEMP/anchor-slb_bond.so"
-
       - name: Cache solana-verify
         uses: actions/cache@v4
         with:
@@ -207,15 +204,13 @@ jobs:
 
       - name: Install solana-verify 0.6.1
         id: verify-cli
-        continue-on-error: true
         run: |
           set -euo pipefail
           dest="$HOME/.local/bin"
           mkdir -p "$dest"
           bin="$dest/solana-verify"
           version="0.6.1"
-          # A hung download fails this step. continue-on-error then deploys
-          # the anchor build. A step timeout would cancel the job instead.
+          # Deploy ships this build. A failed download fails the job.
           version_text="$(timeout 30 "$bin" --version 2>/dev/null || true)"
           if ! printf '%s\n' "$version_text" | grep -q "$version"; then
             timeout 120 curl -fsSL --retry 5 --retry-delay 2 --max-time 30 -o "$bin" \
@@ -226,40 +221,34 @@ jobs:
           timeout 30 "$bin" --version
 
       - name: Reproducible build
-        continue-on-error: true
         run: |
           set -euo pipefail
           # No RPC URL. SBPF v3 matches the Solana CLI 4.1.2 program.
-          # `timeout` exits non-zero on a hang, so continue-on-error applies
-          # and Deploy still runs. A step-level timeout would cancel the job.
+          # This is the binary Deploy ships. `timeout` fails the step on a hang.
           timeout 35m solana-verify build \
             --library-name slb_bond \
             --base-image solanafoundation/solana-verifiable-build:4.1.2 \
             --arch v3
-          timeout 60 solana-verify get-executable-hash target/deploy/slb_bond.so >"$RUNNER_TEMP/repro.out"
-          python3 scripts/devnet_hash.py "$RUNNER_TEMP/repro.out" >"$RUNNER_TEMP/repro.hash"
 
-      - name: Choose the deploy binary
+      - name: Stage the verifiable binary
         run: |
           set -euo pipefail
-          anchor="$RUNNER_TEMP/anchor-slb_bond.so"
-          deploy="$RUNNER_TEMP/deploy-slb_bond.so"
           so="target/deploy/slb_bond.so"
+          deploy="$RUNNER_TEMP/deploy-slb_bond.so"
           # solana-verify build runs `docker run` with no --user. The image
           # has no USER, so the compiler replaces target/deploy/slb_bond.so
-          # with a root-owned file. Copy the chosen bytes out of that tree.
-          # Do not write back into it: cp cannot truncate a root-owned file,
-          # and that exit skips Deploy. A missing file, a size mismatch, or a
-          # failed copy still deploys the anchor build this job already checked.
-          cp "$anchor" "$deploy"
-          anchor_size=$(stat -c%s "$deploy")
-          so_size="$(stat -c%s "$so" 2>/dev/null || true)"
-          if [ -s "$RUNNER_TEMP/repro.hash" ] && [ -n "$so_size" ] && [ "$anchor_size" = "$so_size" ] && cp "$so" "$deploy"; then
-            echo "Deploying the reproducible build (${so_size} bytes)."
-          else
-            cp "$anchor" "$deploy"
-            echo "Deploying the anchor build (${anchor_size} bytes)."
-          fi
+          # with a root-owned file. Copy it out. Do not write back into target/.
+          test -s "$so"
+          cp "$so" "$deploy"
+          echo "Deploying the verifiable build ($(stat -c%s "$deploy") bytes)."
+
+      - name: Check the verifiable program id
+        run: |
+          set -euo pipefail
+          python3 scripts/devnet_rent.py \
+            --so "$RUNNER_TEMP/deploy-slb_bond.so" \
+            --require-program-id "$PROGRAM_ID" \
+            --reject-program-id "6ZKhigkzAnaLgBsZmqmheDRurTXL3MHw3wgG2ZvKjkw5"
 
       - name: Create the buffer keypair
         run: |
@@ -274,17 +263,71 @@ jobs:
           echo "BUFFER_PUBKEY=$pubkey" >> "$GITHUB_ENV"
           echo "Buffer: ${pubkey}"
 
+      - name: Extend the program data account
+        run: |
+          set -euo pipefail
+          # `solana program show` dataLen is the largest ELF that fits
+          # (account length minus the 45-byte loader header). When the new
+          # .so is larger, extend by the difference plus the 10240-byte
+          # margin in scripts/devnet_extend.py. Error files can contain the
+          # RPC URL, so they are redacted and deleted.
+          so="$RUNNER_TEMP/deploy-slb_bond.so"
+          show="$RUNNER_TEMP/program-show.json"
+          err="$RUNNER_TEMP/program-show.err"
+          set +e
+          solana program show "$PROGRAM_ID" --url "$RPC_URL" --output json >"$show" 2>"$err"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if grep -q "Unable to find the account" "$err"; then
+              echo "Program account is not on this cluster yet. Skipping extend."
+              rm -f "$err" "$show"
+              exit 0
+            fi
+            echo "Could not read the program account before extend."
+            python3 scripts/devnet_extend.py --redact "$err" || true
+            rm -f "$err" "$show"
+            exit "$status"
+          fi
+          rm -f "$err"
+          additional="$(python3 scripts/devnet_extend.py --so "$so" --show "$show")"
+          rm -f "$show"
+          echo "Program extend additional bytes: ${additional}"
+          if [ "$additional" -eq 0 ]; then
+            echo "Program data capacity already fits the new binary."
+            exit 0
+          fi
+          ext_out="$RUNNER_TEMP/extend.out"
+          ext_err="$RUNNER_TEMP/extend.err"
+          set +e
+          solana program extend "$PROGRAM_ID" "$additional" \
+            --url "$RPC_URL" \
+            --keypair "$RUNNER_TEMP/deployer.json" \
+            --payer "$RUNNER_TEMP/deployer.json" \
+            >"$ext_out" 2>"$ext_err"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "solana program extend failed."
+            python3 scripts/devnet_extend.py --redact "$ext_err" || true
+            rm -f "$ext_err" "$ext_out"
+            exit "$status"
+          fi
+          python3 scripts/devnet_extend.py --redact "$ext_out"
+          rm -f "$ext_err" "$ext_out"
+
       - name: Deploy
         timeout-minutes: 70
         run: |
           set -euo pipefail
+          # $RUNNER_TEMP/deploy-slb_bond.so is the solana-verify build staged above.
           # Same program id `anchor deploy` would use: the pubkey of
           # target/deploy/slb_bond-keypair.json, checked above against declare_id!.
           # Anchor 1.2.2 picks a priority fee from the cluster and its
           # deprecated `anchor deploy` alias cannot pass --use-rpc, so this
           # step stays on `solana program deploy` with a fixed price.
-          # The buffer file was created in the previous step. A retry reuses
-          # it, so writes resume into the same account.
+          # The buffer file was created in "Create the buffer keypair". A retry
+          # reuses it, so writes resume into the same account.
           buffer="$RUNNER_TEMP/buffer.json"
           ok=0
           for attempt in 1 2 3; do
@@ -353,25 +396,22 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/program.json" "$RUNNER_TEMP/buffer.json" target/deploy/slb_bond-keypair.json target/deploy/slb_bond-upgrade-buffer.json
 
-      - name: Write executable hashes
+      - name: Compare executable hashes
         if: success()
-        # The program is already deployed. A missing hash is reported in the
-        # summary and does not roll that deploy back.
-        continue-on-error: true
         run: |
           set -euo pipefail
+          # The upgrade has landed. This step fails the job when the on-chain
+          # executable hash and the verifiable build hash differ. stderr can
+          # contain the RPC URL, so those files are deleted without printing.
           dest="$HOME/.local/bin"
-          bin="$dest/solana-verify"
-          if [ ! -x "$bin" ]; then
-            mkdir -p "$dest"
-            timeout 120 curl -fsSL --retry 5 --retry-delay 2 --max-time 30 -o "$bin" \
-              "https://github.com/solana-foundation/solana-verifiable-build/releases/download/v0.6.1/solana-verify-0.6.1-linux"
-            chmod 0755 "$bin"
-          fi
-          echo "$dest" >> "$GITHUB_PATH"
           export PATH="$dest:$PATH"
+          if [ ! -x "$dest/solana-verify" ]; then
+            echo "solana-verify is not installed."
+            exit 1
+          fi
+          so="$RUNNER_TEMP/deploy-slb_bond.so"
           local_hash=""
-          if timeout 60 solana-verify get-executable-hash "$RUNNER_TEMP/deploy-slb_bond.so" >"$RUNNER_TEMP/local.out" 2>"$RUNNER_TEMP/local.err"; then
+          if timeout 60 solana-verify get-executable-hash "$so" >"$RUNNER_TEMP/local.out" 2>"$RUNNER_TEMP/local.err"; then
             local_hash="$(python3 scripts/devnet_hash.py "$RUNNER_TEMP/local.out" || true)"
           fi
           on_chain=""
@@ -384,12 +424,7 @@ jobs:
             on_chain=""
             sleep "$attempt"
           done
-          # stderr can contain the RPC URL. Do not print it.
           rm -f "$RUNNER_TEMP/local.err" "$RUNNER_TEMP/onchain.err"
-          repro=""
-          if [ -s "$RUNNER_TEMP/repro.hash" ]; then
-            repro="$(tr -d '[:space:]' <"$RUNNER_TEMP/repro.hash")"
-          fi
           {
             echo "## Executable hashes"
             echo ""
@@ -398,15 +433,12 @@ jobs:
             echo "| | |"
             echo "| --- | --- |"
             echo "| On-chain | \`${on_chain:-unavailable}\` |"
-            echo "| Local build | \`$local_hash\` |"
-            if [ -n "$repro" ] && [ "$repro" != "$local_hash" ]; then
-              echo "| Reproducible build | \`$repro\` |"
-            fi
+            echo "| Verifiable build | \`${local_hash:-unavailable}\` |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
           echo "On-chain executable hash: ${on_chain:-unavailable}"
-          echo "Local build executable hash: ${local_hash}"
-          if [ -n "$repro" ]; then
-            echo "Reproducible build executable hash: ${repro}"
+          echo "Verifiable build executable hash: ${local_hash:-unavailable}"
+          if [ -z "$local_hash" ] || [ -z "$on_chain" ] || [ "$local_hash" != "$on_chain" ]; then
+            echo "Executable hashes differ."
+            exit 1
           fi
-          test -n "$local_hash"

@@ -54,32 +54,38 @@ The workflow calls `solana program deploy` with `--program-id target/deploy/slb_
 
 `anchor deploy` reads the same program keypair, so it would land at that program id, with the provider wallet set to the deployer secret. Anchor 1.2.2 picks a priority fee from recent cluster fees, and the deprecated `anchor deploy` alias cannot pass `--use-rpc`. Either change moves this figure, so the job stays on `solana program deploy`.
 
-The workflow prints the deployer balance and stops before the build when the balance is below 1446734975 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
+The workflow prints the deployer balance and stops before the build when the balance is below 1446734975 lamports. After the anchor build it measures that `.so` again and stops when the size no longer matches this page. That measurement is the anchor binary this page prices. Deploy ships the verifiable build in the next section.
 
 ## Verifiable build
 
-The deploy artifact stays the `anchor build --no-idl` binary this page's rent figure was measured from (Solana CLI 4.1.2, platform-tools v1.57, SBPF v3). After that check, the job also builds with `solana-verify` 0.6.1 inside `solanafoundation/solana-verifiable-build:4.1.2`. That build runs Docker as root and replaces `target/deploy/slb_bond.so`, so the job copies the chosen file to a runner-owned path and does not write back into `target/`. If that binary is the same size, Deploy ships the copy. If the build does not finish, the size differs, or the copy fails, Deploy ships the anchor build. Either way the rent check has already passed for that size, and the buffer, the retries, and the cleanup are unchanged.
+Deploy ships the binary from `solana-verify` 0.6.1 inside `solanafoundation/solana-verifiable-build:4.1.2`, with `--library-name slb_bond` and `--arch v3`. The anchor build above is only the rent measurement for this page. The source is unchanged, so the IDL and the account layout stay as they are.
 
-After Deploy, the job summary lists the executable hash of the on-chain program and the executable hash of the file that was deployed. When the reproducible build's hash differs, that hash is a third row. The commands do not print `DEVNET_RPC_URL`.
+That Docker build runs as root and replaces `target/deploy/slb_bond.so`. The job copies that file to a runner-owned path, `solana program deploy` ships the copy, and the job leaves `target/` alone after the copy.
 
-Reproduce the Docker build and compare the hashes locally. Docker is required. The URL is an environment variable; the commands below do not echo it.
+`solana program show` reports Data Length as the program-data account length minus the 45-byte loader header. That number is the largest ELF that fits. When the new `.so` is larger, the job runs `solana program extend` before the upgrade. The added length is the difference plus 10240 bytes. 10240 bytes is also the smallest extension the loader accepts, aside from an extension that lands exactly on the maximum account size.
+
+After the upgrade, the job summary lists both executable hashes: `solana-verify get-program-hash` for `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`, and `solana-verify get-executable-hash` for the file that was deployed. The job fails when they differ. The log omits `DEVNET_RPC_URL`. The digest is in that job summary.
+
+Anyone can reproduce the check with Docker and solana-verify 0.6.1. The workspace `Cargo.toml` and the release profile are at the repository root, and from that root the tool resolves library `slb_bond` to `programs/slb_bond`, so the mount path stays the default (the repository root). `<commit>` is the commit the deploy built. The default architecture is v0, which builds a different binary, so the command passes `--arch v3` and the same image the workflow uses. Answer no if the tool asks to upload verification data.
 
 ```bash
 curl -fsSL -o solana-verify \
   https://github.com/solana-foundation/solana-verifiable-build/releases/download/v0.6.1/solana-verify-0.6.1-linux
 chmod +x solana-verify
 
-./solana-verify build \
+./solana-verify verify-from-repo \
+  -u devnet \
+  --program-id DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo \
+  https://github.com/kim201212/bpa-slb-solana \
+  --commit-hash <commit> \
   --library-name slb_bond \
   --base-image solanafoundation/solana-verifiable-build:4.1.2 \
   --arch v3
-./solana-verify get-executable-hash target/deploy/slb_bond.so
-./solana-verify get-program-hash -u "$DEVNET_RPC_URL" DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
 ```
 
-`--arch v3` is the SBPF version this program builds with Solana CLI 4.1.2. `get-program-hash` reads the executable hash of the deployed program. It does not upgrade it. Omit `-u` and the CLI uses whatever cluster `solana config` points at, which is not necessarily devnet.
+`get-program-hash` reads the executable hash of the deployed program. `-u devnet` selects the public devnet RPC.
 
-A later run upgrades the same program id. The balance check still requires the first-deploy figure above.
+A later run upgrades the same program id. The balance check still requires the first-deploy figure above. An extend also pays rent on the added bytes, 2575 lamports each, and that rent stays in the program-data account.
 
 ## Keypairs
 
