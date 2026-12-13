@@ -123,7 +123,13 @@ class DeployVerifyWorkflowTest(unittest.TestCase):
         self.assertIn("solana-verify get-executable-hash", self.text)
         self.assertIn("solana-verify get-program-hash", self.text)
         self.assertIn("GITHUB_STEP_SUMMARY", self.text)
-        self.assertIn('cp "$anchor" "$so"', self.text)
+        # The Docker build owns target/deploy/slb_bond.so. The chosen file
+        # is copied out, and a failed choice still copies the anchor build.
+        self.assertIn('deploy="$RUNNER_TEMP/deploy-slb_bond.so"', self.text)
+        self.assertIn('cp "$anchor" "$deploy"', self.text)
+        self.assertIn('cp "$so" "$deploy"', self.text)
+        self.assertNotIn('cp "$anchor" "$so"', self.text)
+        self.assertIn('"$RUNNER_TEMP/deploy-slb_bond.so"', self.text)
         anchor = self.text.index("name: Build")
         rent = self.text.index("Check the built program")
         save = self.text.index("Save the anchor build")
