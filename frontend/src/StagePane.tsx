@@ -106,7 +106,11 @@ export function StagePane({
           observation={observation}
         />
       )}
-      {timelines.error !== null && view !== null ? (
+      {timelines.stale ? (
+        <p className="stale-data" role="status">
+          stale data
+        </p>
+      ) : timelines.error !== null && view !== null ? (
         <p className="error" role="alert">
           {timelines.error}
         </p>
