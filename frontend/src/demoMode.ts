@@ -1,3 +1,5 @@
+import { readRpcUrls } from "./rpcRead";
+
 /**
  * Local stage (`npm run stage`) leaves `VITE_RPC_URL` unset, so the page
  * talks to the validator on this machine and asks it for an airdrop.
@@ -12,6 +14,14 @@ function present(value: string | undefined): string | undefined {
 }
 
 export const RPC_URL = present(import.meta.env.VITE_RPC_URL) ?? "http://127.0.0.1:8899";
+
+/**
+ * Read endpoints. An env URL stays first and is not logged. Loopback stays
+ * on that one validator. Any other URL is followed by the public devnet list.
+ */
+export function demoRpcUrls(): string[] {
+  return readRpcUrls(RPC_URL);
+}
 
 /** GitHub Actions secret that holds the pre-funded demo wallet. Not a program key. */
 export const FUNDER_SECRET_NAME = "DEVNET_DEMO_FUNDER_KEYPAIR";

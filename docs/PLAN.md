@@ -1,3 +1,5 @@
+> **Archived / historical.** This is the build plan for 1–15 December 2026. The milestone calendar, the day-by-day order, and the two-period demo script describe that plan. The program now has a 20-quarter schedule and an on-chain audit. For the behavior that ships, read [ARCHITECTURE.md](ARCHITECTURE.md), [DEMO.md](DEMO.md), and [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md). A map of the docs is in [INDEX.md](INDEX.md).
+
 # BPA bunkering SLB — development plan
 
 Busan Blockchain Hackathon 2026, Track 01 Busan RWA. DSRV.

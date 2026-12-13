@@ -94,6 +94,8 @@ class DevnetRunWorkflowTest(unittest.TestCase):
         self.assertIn("docs/TEST_EVIDENCE.md", self.text)
         self.assertIn("contents: write", self.text)
         self.assertIn("pull-requests: write", self.text)
+        self.assertIn("timeout-minutes: 80", self.text)
+        self.assertNotIn("timeout-minutes: 50", self.text)
 
     def test_script_reads_paths_and_does_not_print_the_url(self) -> None:
         self.assertIn("DEVNET_RPC_URL", self.script)
@@ -113,7 +115,8 @@ class DeployVerifyWorkflowTest(unittest.TestCase):
     def test_verifiable_build_does_not_replace_the_deploy_command(self) -> None:
         self.assertIn("anchor build --no-idl", self.text)
         self.assertIn("solana program deploy", self.text)
-        self.assertIn("solana-verify build", self.text)
+        self.assertIn("timeout 35m solana-verify build", self.text)
+        self.assertNotIn("timeout-minutes: 40", self.text)
         self.assertIn("--library-name slb_bond", self.text)
         self.assertIn("--arch v3", self.text)
         self.assertIn("solanafoundation/solana-verifiable-build:4.1.2", self.text)

@@ -6,6 +6,7 @@ import { commitDocument, parseSalt } from "./commitment";
 import { DEFAULT_VERIFIER_KEYPAIR, loadKeypair } from "./keypair";
 import { bindCleanFuels, prepareReport } from "./report";
 import { ratingByte, signReport, verifySignature } from "./sign";
+import { DEVNET_PROGRAM_ID, rpcUrlFrom, runKeylessCheck } from "./check";
 import { DEFAULT_IDL, defaultPayerPath, defaultRpcUrl, submitKpiReport } from "./submit";
 import {
   isBunkeringSupply,
@@ -21,8 +22,10 @@ const USAGE = `usage:
   verifier submit --fixture <file> --salt <hex> --rating <A-E> --bond <pubkey> [--attained-scaled <u64>] [--allow-mismatch] [--period <u64>] [--clean-fuels <csv>] [--keypair <file>] [--url <rpc>] [--payer <file>] [--idl <file>] [--channel-url <gateway>]
   verifier audit --bond <pubkey> --period <u64> [--slot <on-time|late>] [--url <rpc>] [--idl <file>] [--channel-url <gateway>]
   verifier verify-local --pubkey <base58> --message <hex> --signature <hex>
+  verifier check --bond <pubkey> [--url <rpc>] [--program <pubkey>] [--fixtures <repo>]
 
 The private-channel gateway is --channel-url or SLB_CHANNEL_URL. Its token is read from SLB_CHANNEL_TOKEN.
+check reads the cluster from --url, ANCHOR_PROVIDER_URL, or DEVNET_RPC_URL. It prints no URL and uses no keypair.
 `;
 
 const CHANNEL_URL_ENV = "SLB_CHANNEL_URL";
@@ -55,6 +58,10 @@ const COMMANDS: Record<string, { flags: Set<string>; booleanFlags: Set<string> }
   },
   "verify-local": {
     flags: new Set(["pubkey", "message", "signature"]),
+    booleanFlags: new Set(),
+  },
+  check: {
+    flags: new Set(["bond", "url", "program", "fixtures"]),
     booleanFlags: new Set(),
   },
 };
@@ -166,6 +173,20 @@ export async function main(argv: string[]): Promise<void> {
     );
     if (!audit.match) {
       throw new Error("the channel disclosure does not match the on-chain report");
+    }
+    return;
+  }
+  if (command === "check") {
+    const checked = await runKeylessCheck({
+      bond: parsePubkey(required(flags, "bond"), "bond"),
+      programId:
+        flags.program === undefined ? DEVNET_PROGRAM_ID : parsePubkey(flags.program, "program"),
+      rpcUrl: rpcUrlFrom(flags.url, process.env),
+      fixturesRoot: flags.fixtures ?? process.cwd(),
+    });
+    process.stdout.write(checked.table);
+    if (!checked.ok) {
+      throw new Error("on-chain state does not match the fixtures");
     }
     return;
   }

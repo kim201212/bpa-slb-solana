@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AuditorPanel } from "./AuditorPanel";
 import { useBondTimelines } from "./BondTimeline";
 import { quarterName, scheduleCells, type BondTerms, type QuarterCell } from "./bondTerms";
@@ -32,6 +32,7 @@ import {
 } from "./chain";
 import { demoFlow, type FlowInput, type FlowStepId, type FlowView } from "./demoFlow";
 import { observationOf, type ObservationView } from "./observation";
+import { keepSnapshot, publicRpcError } from "./rpcRead";
 import "./Desk.css";
 
 const TX_LOG_KEY = "slb-demo-tx-log";
@@ -40,6 +41,10 @@ const STEP_ORDER: FlowStepId[] = ["start", "early", "report", "audit", "crank", 
 export function App() {
   const [view, setView] = useState<DemoView | null>(null);
   const [rpcError, setRpcError] = useState<string | null>(null);
+  /** The last successful read is still on screen after a later read failed. */
+  const [stale, setStale] = useState(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<ActionId | null>(null);
@@ -51,17 +56,30 @@ export function App() {
   /** Bumped after each action, so the period records reload with the click. */
   const [pulse, setPulse] = useState(0);
 
+  const applyRead = useCallback((next: DemoView | null): DemoView | null => {
+    viewRef.current = next;
+    setView(next);
+    setStale(false);
+    setRpcError(null);
+    return next;
+  }, []);
+
+  const applyReadFailure = useCallback((err: unknown): void => {
+    const kept = keepSnapshot(viewRef.current, true, null);
+    viewRef.current = kept.snapshot;
+    setView(kept.snapshot);
+    setStale(kept.stale);
+    setRpcError(kept.stale ? null : publicRpcError(err));
+  }, []);
+
   const refresh = useCallback(async (): Promise<DemoView | null | undefined> => {
     try {
-      const next = await loadDemo(demoConnection());
-      setView(next);
-      setRpcError(null);
-      return next;
+      return applyRead(await loadDemo(demoConnection()));
     } catch (err) {
-      setRpcError(errorText(err));
+      applyReadFailure(err);
       return undefined;
     }
-  }, []);
+  }, [applyRead, applyReadFailure]);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,12 +87,11 @@ export function App() {
       try {
         const next = await loadDemo(demoConnection());
         if (!cancelled) {
-          setView(next);
-          setRpcError(null);
+          applyRead(next);
         }
       } catch (err) {
         if (!cancelled) {
-          setRpcError(errorText(err));
+          applyReadFailure(err);
         }
       }
     };
@@ -91,7 +108,7 @@ export function App() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [busy]);
+  }, [applyRead, applyReadFailure, busy]);
 
   // The payment mint is new on every start, so it names one run of the demo.
   // The log survives a reload of that run and is dropped on a fresh validator.
@@ -238,6 +255,11 @@ export function App() {
         />
 
         <div className="desk-body">
+          {stale ? (
+            <p className="stale-data" role="status">
+              stale data
+            </p>
+          ) : null}
           {rpcError !== null ? (
             <p className="error" role="alert">
               {rpcError}

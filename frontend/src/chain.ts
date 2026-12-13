@@ -42,7 +42,8 @@ import {
 import { ChannelClient, postDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment";
 import { browserChannelClient } from "./browserChannel";
-import { FUNDER_SECRET_NAME, RPC_URL, isDevnetDemo, usesBrowserChannel } from "./demoMode";
+import { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, usesBrowserChannel } from "./demoMode";
+import { resilientConnection } from "./rpcRead";
 import {
   demoDataCommitment,
   demoDocument,
@@ -52,7 +53,7 @@ import {
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
-export { FUNDER_SECRET_NAME, RPC_URL, isDevnetDemo, usesBrowserChannel };
+export { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, usesBrowserChannel };
 
 /**
  * Private-channel gateway. With no `VITE_CHANNEL_URL`, the Vite dev server
@@ -1408,12 +1409,8 @@ function client(connection: Connection): SlbProgram {
   return new Program(idl as Idl, provider) as unknown as SlbProgram;
 }
 
-function connectionOf(url: string): Connection {
-  return new Connection(url, "confirmed");
-}
-
 export function demoConnection(): Connection {
-  return connectionOf(RPC_URL);
+  return resilientConnection(demoRpcUrls());
 }
 
 async function requireDemo(connection: Connection): Promise<DemoView> {

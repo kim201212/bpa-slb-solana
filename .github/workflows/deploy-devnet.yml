@@ -214,26 +214,29 @@ jobs:
           mkdir -p "$dest"
           bin="$dest/solana-verify"
           version="0.6.1"
-          if ! "$bin" --version 2>/dev/null | grep -q "$version"; then
-            curl -fsSL --retry 5 --retry-delay 2 -o "$bin" \
+          # A hung download fails this step. continue-on-error then deploys
+          # the anchor build. A step timeout would cancel the job instead.
+          version_text="$(timeout 30 "$bin" --version 2>/dev/null || true)"
+          if ! printf '%s\n' "$version_text" | grep -q "$version"; then
+            timeout 120 curl -fsSL --retry 5 --retry-delay 2 --max-time 30 -o "$bin" \
               "https://github.com/solana-foundation/solana-verifiable-build/releases/download/v${version}/solana-verify-${version}-linux"
             chmod 0755 "$bin"
           fi
           echo "$dest" >> "$GITHUB_PATH"
-          "$bin" --version
+          timeout 30 "$bin" --version
 
       - name: Reproducible build
         continue-on-error: true
-        timeout-minutes: 40
         run: |
           set -euo pipefail
           # No RPC URL. SBPF v3 matches the Solana CLI 4.1.2 program.
-          # A failure leaves the anchor build in place for Deploy.
-          solana-verify build \
+          # `timeout` exits non-zero on a hang, so continue-on-error applies
+          # and Deploy still runs. A step-level timeout would cancel the job.
+          timeout 35m solana-verify build \
             --library-name slb_bond \
             --base-image solanafoundation/solana-verifiable-build:4.1.2 \
             --arch v3
-          solana-verify get-executable-hash target/deploy/slb_bond.so >"$RUNNER_TEMP/repro.out"
+          timeout 60 solana-verify get-executable-hash target/deploy/slb_bond.so >"$RUNNER_TEMP/repro.out"
           python3 scripts/devnet_hash.py "$RUNNER_TEMP/repro.out" >"$RUNNER_TEMP/repro.hash"
 
       - name: Choose the deploy binary
@@ -358,19 +361,19 @@ jobs:
           bin="$dest/solana-verify"
           if [ ! -x "$bin" ]; then
             mkdir -p "$dest"
-            curl -fsSL --retry 5 --retry-delay 2 -o "$bin" \
+            timeout 120 curl -fsSL --retry 5 --retry-delay 2 --max-time 30 -o "$bin" \
               "https://github.com/solana-foundation/solana-verifiable-build/releases/download/v0.6.1/solana-verify-0.6.1-linux"
             chmod 0755 "$bin"
           fi
           echo "$dest" >> "$GITHUB_PATH"
           export PATH="$dest:$PATH"
           local_hash=""
-          if solana-verify get-executable-hash target/deploy/slb_bond.so >"$RUNNER_TEMP/local.out" 2>"$RUNNER_TEMP/local.err"; then
+          if timeout 60 solana-verify get-executable-hash target/deploy/slb_bond.so >"$RUNNER_TEMP/local.out" 2>"$RUNNER_TEMP/local.err"; then
             local_hash="$(python3 scripts/devnet_hash.py "$RUNNER_TEMP/local.out" || true)"
           fi
           on_chain=""
           for attempt in 1 2 3 4 5; do
-            if solana-verify get-program-hash -u "$RPC_URL" "$PROGRAM_ID" >"$RUNNER_TEMP/onchain.out" 2>"$RUNNER_TEMP/onchain.err"; then
+            if timeout 60 solana-verify get-program-hash -u "$RPC_URL" "$PROGRAM_ID" >"$RUNNER_TEMP/onchain.out" 2>"$RUNNER_TEMP/onchain.err"; then
               if on_chain="$(python3 scripts/devnet_hash.py "$RUNNER_TEMP/onchain.out")"; then
                 break
               fi

@@ -4,10 +4,18 @@ import * as path from "path";
 import { assert } from "chai";
 import { Keypair } from "@solana/web3.js";
 import {
+  BOND_RATE_OFFSET,
+  BOND_STEPPED_OFFSET,
+  DEPLOYED_BOND_LEN,
   EVIDENCE_END,
   EVIDENCE_START,
+  MATURITY_AFTER_SECS,
+  OBSERVATION_WINDOW_SECS,
+  ON_TIME_PRESENT_OFFSET,
   PROGRAM_ID_TEXT,
   PUBLIC_DEVNET_RPC,
+  deadlineRejection,
+  readBondRate,
   evidenceBody,
   explorerTxUrl,
   loadKeypairFile,
@@ -114,6 +122,37 @@ describe("devnet run record", () => {
     fs.writeFileSync(good, JSON.stringify(Array.from(key.secretKey)));
     assert.equal(loadKeypairFile(good).publicKey.toBase58(), key.publicKey.toBase58());
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reads the coupon fields from the deployed bond and from a longer one", () => {
+    const deployed = Buffer.alloc(DEPLOYED_BOND_LEN);
+    deployed.writeUInt16LE(500, BOND_RATE_OFFSET);
+    deployed[BOND_STEPPED_OFFSET] = 0;
+    assert.deepEqual(readBondRate(deployed), { currentRateBps: 500, steppedUp: false });
+    const upgraded = Buffer.alloc(DEPLOYED_BOND_LEN + 64);
+    upgraded.writeUInt16LE(525, BOND_RATE_OFFSET);
+    upgraded[BOND_STEPPED_OFFSET] = 1;
+    assert.deepEqual(readBondRate(upgraded), { currentRateBps: 525, steppedUp: true });
+    assert.throws(() => readBondRate(Buffer.alloc(DEPLOYED_BOND_LEN - 1)));
+    assert.equal(ON_TIME_PRESENT_OFFSET, 56);
+    assert.isAtLeast(OBSERVATION_WINDOW_SECS, 600);
+    assert.isAtLeast(MATURITY_AFTER_SECS, OBSERVATION_WINDOW_SECS + 1_200);
+  });
+
+  it("accepts DeadlineNotReached from the log line or custom code 6022", () => {
+    const logged = {
+      meta: { err: { InstructionError: [2, { Custom: 1 }] }, logMessages: ["Program log: Error Code: DeadlineNotReached."] },
+    } as unknown as Parameters<typeof deadlineRejection>[0];
+    assert.isTrue(deadlineRejection(logged));
+    const coded = {
+      meta: { err: { InstructionError: [3, { Custom: 6022 }] }, logMessages: [] },
+    } as unknown as Parameters<typeof deadlineRejection>[0];
+    assert.isTrue(deadlineRejection(coded));
+    const other = {
+      meta: { err: { InstructionError: [3, { Custom: 6023 }] }, logMessages: ["Error Code: PeriodAlreadyClosed"] },
+    } as unknown as Parameters<typeof deadlineRejection>[0];
+    assert.isFalse(deadlineRejection(other));
+    assert.isFalse(deadlineRejection(null));
   });
 
   it("matches the pending pages committed in the repo", () => {

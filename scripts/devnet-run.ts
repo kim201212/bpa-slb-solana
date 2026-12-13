@@ -68,10 +68,30 @@ const TOTAL_PERIODS = 20;
 const COUPONS_PER_YEAR = 4;
 const OBSERVATION_PERIOD = 11;
 const AUDIT_WINDOW_SECS = 3_600;
-/** Long enough to land the report, the rejected crank, and the audit. */
-const OBSERVATION_WINDOW_SECS = 180;
-/** Maturity is fixed at settlement init. The rest of the run has to finish first. */
-const MATURITY_AFTER_SECS = 1_800;
+/**
+ * Quarter 12's deadline is fixed when that quarter opens. The open transaction
+ * has to confirm, and the rejected crank has to land, while the clock is still
+ * at or before that deadline. 20 minutes covers a devnet confirmation that
+ * burns several blockhashes. The report is sent after that rejection, and it
+ * still has to land on time.
+ */
+export const OBSERVATION_WINDOW_SECS = 1_200;
+/**
+ * Fixed when settlement is created, before the quarters and the report wait.
+ * It has to stay ahead of the report window plus the remaining coupons.
+ */
+export const MATURITY_AFTER_SECS = 3_000;
+/**
+ * The bond deployed on 2026-12-08 is 196 bytes. `current_admin` and
+ * `pending_admin` were appended later (260 bytes) and do not move the fields
+ * below. `program.account.bond.fetch` follows the longer IDL and rejects the
+ * account that is on devnet now.
+ */
+export const DEPLOYED_BOND_LEN = 196;
+export const BOND_RATE_OFFSET = 85;
+export const BOND_STEPPED_OFFSET = 87;
+/** `KpiReport.on_time_present`. Same offset on the deployed program. */
+export const ON_TIME_PRESENT_OFFSET = 56;
 const OUTCOME_MISSED_ABOVE_TARGET = 3;
 const OUTCOME_NOT_OBSERVED = 4;
 const AUDIT_VERDICT_MATCH = 1;
@@ -434,7 +454,8 @@ async function waitUntil(connection: Connection, target: number, inclusive: bool
     if (inclusive ? clock >= target : clock > target) {
       return clock;
     }
-    if (Date.now() - started > 40 * 60 * 1000) {
+    // One wait. The report window and maturity do not stack into this cap.
+    if (Date.now() - started > 65 * 60 * 1000) {
       throw new Error(`clock stayed at ${clock}; waiting for ${target}`);
     }
     log(`clock ${clock}; waiting for ${target}`);
@@ -442,8 +463,35 @@ async function waitUntil(connection: Connection, target: number, inclusive: bool
   }
 }
 
-async function pollTx(connection: Connection, signature: string): Promise<VersionedTransactionResponse | null> {
-  const deadline = Date.now() + 45_000;
+/** `current_rate_bps` and `stepped_up` from either bond layout. */
+export function readBondRate(data: Uint8Array): { currentRateBps: number; steppedUp: boolean } {
+  if (data.length < DEPLOYED_BOND_LEN) {
+    throw new Error(`bond account is ${data.length} bytes; the deployed layout is ${DEPLOYED_BOND_LEN}`);
+  }
+  const view = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  return {
+    currentRateBps: view.readUInt16LE(BOND_RATE_OFFSET),
+    steppedUp: view[BOND_STEPPED_OFFSET] === 1,
+  };
+}
+
+async function fetchBondRate(
+  connection: Connection,
+  bond: PublicKey,
+): Promise<{ currentRateBps: number; steppedUp: boolean }> {
+  const info = await connection.getAccountInfo(bond, "confirmed");
+  if (info === null || info.owner.toBase58() !== PROGRAM_ID_TEXT) {
+    throw new Error("bond account is missing");
+  }
+  return readBondRate(info.data);
+}
+
+async function pollTx(
+  connection: Connection,
+  signature: string,
+  timeoutMs: number,
+): Promise<VersionedTransactionResponse | null> {
+  const deadline = Date.now() + timeoutMs;
   for (;;) {
     const info = await connection.getTransaction(signature, {
       commitment: "confirmed",
@@ -465,6 +513,40 @@ function failureLine(info: VersionedTransactionResponse): string {
   return code !== undefined ? `transaction failed on chain (${code})` : "transaction failed on chain";
 }
 
+/** Anchor logs the name. The deployed program's custom code is 6022. */
+export function deadlineRejection(info: VersionedTransactionResponse | null): boolean {
+  const logs = info?.meta?.logMessages ?? [];
+  if (logs.some((line) => line.includes("DeadlineNotReached"))) {
+    return true;
+  }
+  const err = info?.meta?.err;
+  if (err === null || err === undefined || typeof err !== "object") {
+    return false;
+  }
+  const instruction = (err as { InstructionError?: unknown }).InstructionError;
+  if (!Array.isArray(instruction) || instruction.length < 2) {
+    return false;
+  }
+  const detail = instruction[1];
+  return (
+    typeof detail === "object" &&
+    detail !== null &&
+    (detail as { Custom?: unknown }).Custom === 6022
+  );
+}
+
+function outcomeError(info: VersionedTransactionResponse, mode: "ok" | "fail"): string | null {
+  const failed = info.meta?.err != null;
+  if ((mode === "ok" && !failed) || (mode === "fail" && failed)) {
+    return null;
+  }
+  return mode === "ok" ? failureLine(info) : "expected the transaction to fail on chain";
+}
+
+function isChainOutcome(message: string): boolean {
+  return message.startsWith("transaction failed on chain") || message === "expected the transaction to fail on chain";
+}
+
 async function land(
   connection: Connection,
   payer: Keypair,
@@ -473,8 +555,52 @@ async function land(
   hidden: readonly string[],
   mode: "ok" | "fail",
 ): Promise<string> {
+  const prior: string[] = [];
   let last = "transaction was not confirmed";
+
+  // A retry must not replace a signature that already landed. Devnet often
+  // confirms after getTransaction has already given up.
+  const take = async (signature: string, timeoutMs: number): Promise<string | null> => {
+    const info = await pollTx(connection, signature, timeoutMs);
+    if (info === null) {
+      return null;
+    }
+    const problem = outcomeError(info, mode);
+    if (problem === null) {
+      return signature;
+    }
+    for (const earlier of prior) {
+      if (earlier === signature) {
+        continue;
+      }
+      const previous = await pollTx(connection, earlier, 30_000);
+      if (previous !== null && outcomeError(previous, mode) === null) {
+        return earlier;
+      }
+    }
+    throw new Error(problem);
+  };
+
+  const finish = async (signature: string, timeoutMs: number): Promise<string | null> => {
+    try {
+      return await take(signature, timeoutMs);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (isChainOutcome(message)) {
+        throw new Error(redact(message, hidden));
+      }
+      last = redact(message, hidden);
+      return null;
+    }
+  };
+
   for (let attempt = 1; attempt <= 5; attempt += 1) {
+    for (const signature of prior) {
+      const found = await finish(signature, 5_000);
+      if (found !== null) {
+        return found;
+      }
+    }
     try {
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       const tx = new Transaction({ feePayer: payer.publicKey, recentBlockhash: blockhash }).add(
@@ -487,37 +613,30 @@ async function land(
         skipPreflight: mode === "fail",
         maxRetries: 3,
       });
+      prior.push(signature);
       try {
         await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
       } catch (err) {
         last = redact(err instanceof Error ? err.message : String(err), hidden);
       }
-      const info = await pollTx(connection, signature);
-      if (info === null) {
-        await sleep(1_000 * attempt);
-        continue;
+      const found = await finish(signature, 60_000);
+      if (found !== null) {
+        return found;
       }
-      const failed = info.meta?.err != null;
-      if (mode === "ok" && !failed) {
-        return signature;
-      }
-      if (mode === "fail" && failed) {
-        return signature;
-      }
-      if (mode === "ok") {
-        throw new Error(failureLine(info));
-      }
-      throw new Error("expected the transaction to fail on chain");
+      await sleep(1_000 * attempt);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (
-        message.startsWith("transaction failed on chain") ||
-        message === "expected the transaction to fail on chain"
-      ) {
+      if (isChainOutcome(message)) {
         throw new Error(redact(message, hidden));
       }
       last = redact(message, hidden);
       await sleep(1_000 * attempt);
+    }
+  }
+  for (const signature of prior) {
+    const found = await finish(signature, 15_000);
+    if (found !== null) {
+      return found;
     }
   }
   throw new Error(last);
@@ -846,11 +965,29 @@ async function runScenario(
     ]);
   }
 
-  const afterEarly = await program.account.bond.fetch(bond);
+  const afterEarly = await fetchBondRate(connection, bond);
   const closed = await program.account.period.fetch(periodPda(bond, 0));
   if (closed.outcome !== OUTCOME_NOT_OBSERVED || afterEarly.currentRateBps !== BASE_RATE_BPS || afterEarly.steppedUp) {
     throw new Error("early quarters changed the coupon; the schedule did not hold the rate at 500 bp");
   }
+
+  // DeadlineNotReached is the first check in crank_period, before it reads a
+  // report. Send it now, while the open transaction's confirmation is the only
+  // time that has passed since the deadline was stored.
+  const opened = await program.account.period.fetch(periodPda(bond, OBSERVATION_PERIOD));
+  const openedDeadline = opened.reportDeadline.toNumber();
+  const beforeReject = await clockUnixTime(connection);
+  if (beforeReject > openedDeadline) {
+    throw new Error(
+      `clock ${beforeReject} is already past the quarter 12 deadline ${openedDeadline}; the rejected crank would not be DeadlineNotReached`,
+    );
+  }
+  const rejected = await land(connection, admin, [await crankIx(OBSERVATION_PERIOD)], [], hidden, "fail");
+  const rejectedInfo = await pollTx(connection, rejected, 45_000);
+  if (!deadlineRejection(rejectedInfo)) {
+    throw new Error("early crank did not fail with DeadlineNotReached");
+  }
+  await record("Rejection", "crank_period before the report deadline (DeadlineNotReached)", rejected);
 
   const document = JSON.parse(fs.readFileSync(MISS_FIXTURE, "utf8")) as unknown;
   const commitment = commitDocument(document, parseSalt(DEMO_SALT_HEX)).commitment;
@@ -897,21 +1034,14 @@ async function runScenario(
     },
   );
   await send("KPI report", "submit_kpi_report quarter 12 miss (6.228%)", [ed25519, reportIx]);
-
-  const rejected = await land(
-    connection,
-    admin,
-    [await crankIx(OBSERVATION_PERIOD)],
-    [],
-    hidden,
-    "fail",
-  );
-  const rejectedInfo = await pollTx(connection, rejected);
-  const rejectedLogs = rejectedInfo?.meta?.logMessages ?? [];
-  if (!rejectedLogs.some((line) => line.includes("DeadlineNotReached"))) {
-    throw new Error("early crank did not fail with DeadlineNotReached");
+  const reportAccount = await connection.getAccountInfo(kpiPda(bond, OBSERVATION_PERIOD), "confirmed");
+  const onTime =
+    reportAccount !== null &&
+    reportAccount.data.length > ON_TIME_PRESENT_OFFSET &&
+    reportAccount.data[ON_TIME_PRESENT_OFFSET] === 1;
+  if (!onTime) {
+    throw new Error("quarter 12 report is not in the on-time slot; the deadline passed before it landed");
   }
-  await record("Rejection", "crank_period before the report deadline (DeadlineNotReached)", rejected);
 
   await send(
     "Audit",
@@ -944,7 +1074,7 @@ async function runScenario(
   await send("Rate step-up", "crank_period quarter 12 steps the coupon from 500 bp to 525 bp", [
     await crankIx(OBSERVATION_PERIOD),
   ]);
-  const stepped = await program.account.bond.fetch(bond);
+  const stepped = await fetchBondRate(connection, bond);
   const observed = await program.account.period.fetch(periodPda(bond, OBSERVATION_PERIOD));
   if (
     !stepped.steppedUp ||

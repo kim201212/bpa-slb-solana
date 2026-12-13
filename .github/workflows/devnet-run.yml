@@ -16,7 +16,9 @@ jobs:
   evidence:
     name: devnet evidence
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # Quarter 12 stays open for 20 minutes, and maturity is 50 minutes after
+    # settlement is created. Both waits follow the devnet clock.
+    timeout-minutes: 80
     # Same environment as deploy-devnet, so the keypair secrets are readable
     # whether they live on the repository or on that environment. A reviewer
     # approves the run. See docs/DEPLOY_DEVNET.md.
