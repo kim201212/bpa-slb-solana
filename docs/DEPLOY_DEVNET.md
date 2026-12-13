@@ -58,7 +58,7 @@ The workflow prints the deployer balance and stops before the build when the bal
 
 ## Verifiable build
 
-The deploy artifact stays the `anchor build --no-idl` binary this page's rent figure was measured from (Solana CLI 4.1.2, platform-tools v1.57, SBPF v3). After that check, the job also builds with `solana-verify` 0.6.1 inside `solanafoundation/solana-verifiable-build:4.1.2`. If that binary is the same size, Deploy ships it. If the build does not finish, or the size differs, Deploy ships the anchor build. Either way the rent check has already passed for that size, and the buffer, the retries, and the cleanup are unchanged.
+The deploy artifact stays the `anchor build --no-idl` binary this page's rent figure was measured from (Solana CLI 4.1.2, platform-tools v1.57, SBPF v3). After that check, the job also builds with `solana-verify` 0.6.1 inside `solanafoundation/solana-verifiable-build:4.1.2`. That build runs Docker as root and replaces `target/deploy/slb_bond.so`, so the job copies the chosen file to a runner-owned path and does not write back into `target/`. If that binary is the same size, Deploy ships the copy. If the build does not finish, the size differs, or the copy fails, Deploy ships the anchor build. Either way the rent check has already passed for that size, and the buffer, the retries, and the cleanup are unchanged.
 
 After Deploy, the job summary lists the executable hash of the on-chain program and the executable hash of the file that was deployed. When the reproducible build's hash differs, that hash is a third row. The commands do not print `DEVNET_RPC_URL`.
 
