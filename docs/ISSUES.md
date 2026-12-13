@@ -1,3 +1,5 @@
+> **Archived / historical.** These are the issue texts filed for the build. The checkboxes were not ticked when the issues merged. Issue 3 still describes a 97-byte `SLBKPI_1` message. The program checks a 161-byte `SLBKPI_2` message (`programs/slb_bond/src/message.rs`, `MESSAGE_LEN`). Current behavior is in [ARCHITECTURE.md](ARCHITECTURE.md). A map of the docs is in [INDEX.md](INDEX.md).
+
 # Shipping SLB — issue breakdown
 
 File these as GitHub issues. Numbers match the build list from the data/plugin pass. Days match [PLAN.md](PLAN.md). Field names, seeds, and the 97-byte message match [ARCHITECTURE.md](ARCHITECTURE.md). An issue is done when every acceptance box is checked by a command someone else can re-run.
