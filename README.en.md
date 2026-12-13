@@ -34,7 +34,7 @@ A sustainability-linked bond is a promise to pay more interest if the issuer mis
 
 This project answers with three rules.
 
-1. **The rules live on a public chain.** The program executes the step-up condition and the coupon math. The issuer cannot rewrite them.
+1. **The rules live on a public chain.** The program executes the step-up condition and the coupon math. No instruction lets the admin rewrite that formula. The upgrade authority can still replace the program; [Trust assumptions](#trust-assumptions) names that key.
 2. **The raw file stays private.** The supply document goes to a [Solana Private Channel](https://github.com/solana-foundation/solana-private-channels). The public chain stores the signed figure and the hash of the document.
 3. **A report is not taken on its own.** An auditor compares the document with the report and puts the result on chain before the KPI is final. On a mismatch the rate does not move until a third party rules, or that party's window ends.
 
