@@ -1,3 +1,5 @@
+[English](README.en.md)
+
 [![ci](https://github.com/kim201212/bpa-slb-solana/actions/workflows/ci.yml/badge.svg)](https://github.com/kim201212/bpa-slb-solana/actions/workflows/ci.yml)
 
 # BPA 북극항로 연계 지속가능연계채권 (온체인 데모)
@@ -178,7 +180,7 @@ python3 -m unittest discover -s tests/plugin
 
 ## Trust assumptions / 신뢰 가정
 
-해커톤 프로토타입입니다. 프로그램이 지금 허용하는 일과, 운영에 올릴 때 바꿀 일입니다.
+역할별 권한, 한계, 거부 테스트는 [SECURITY.md](SECURITY.md)에 있습니다. 해커톤 프로토타입입니다. 프로그램이 지금 허용하는 일과, 운영에 올릴 때 바꿀 일입니다.
 
 - **발행 한도가 없습니다.** 채권 관리자(`current_admin`)는 KYC 허용 목록에 있는 지갑에, 원하는 수량만큼, 만기 이후를 포함해 언제든 발행할 수 있습니다 (`programs/slb_bond/src/instructions/mint_to_investor.rs`).
 - **devnet 프로그램은 바꿀 수 있습니다.** 프로그램 `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`의 업그레이드 권한은 `PDfJikR2Lw2mq9V6z4WjWPHH4xuxqdeGNM42ryMqLp6`입니다. 이 키가 프로그램을 다른 바이너리로 바꿀 수 있습니다.
@@ -204,10 +206,13 @@ python3 -m unittest discover -s tests/plugin
 
 ## 문서
 
+- [문서 지도](docs/INDEX.md): 심사위원이 어떤 문서를 보면 되는지
+- [보안](SECURITY.md): 위협 모델, 역할과 권한, 알려진 한계, 거부 테스트
 - [데모 런북](docs/DEMO_RUNBOOK.md): 시연 클릭 순서와 화면 문구
 - [아키텍처](docs/ARCHITECTURE.md): 계정, 명령, 감사 규칙, 비공개 채널
 - [참고 자료](docs/REFERENCE.md): 저장소 구조, 대역 목록, 입력 형식, 도구 버전, 실행 옵션
-- [명령줄 데모](docs/DEMO.md), [개발 계획](docs/PLAN.md), [devnet 배포](docs/DEPLOY_DEVNET.md)
+- [테스트 증빙](docs/TEST_EVIDENCE.md), [명령줄 데모](docs/DEMO.md), [devnet 배포](docs/DEPLOY_DEVNET.md)
+- [개발 계획](docs/PLAN.md)과 [이슈 분해](docs/ISSUES.md)는 보관용입니다. 맨 위의 Archived / historical 배너를 보세요.
 
 ## 라이선스 / License
 
