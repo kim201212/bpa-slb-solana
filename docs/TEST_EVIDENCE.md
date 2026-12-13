@@ -1,8 +1,8 @@
 # 테스트 증빙 / Test evidence
 
-부산 블록체인 해커톤 2026 심사위원용 실행 기록입니다. 아래 숫자는 2026-12-11에 이 저장소에서 실제로 돌린 결과입니다. 돌리지 못한 항목은 그렇게 적고, GitHub Actions의 통과 기록으로 대신 가리킵니다. 키페어, 시드 구문, `DEVNET_RPC_URL`은 이 문서에 없습니다.
+부산 블록체인 해커톤 2026 심사위원용 실행 기록입니다. 아래 숫자는 2026-12-11에 이 저장소에서 실제로 돌린 결과입니다. 키 없는 대조 17건만 2026-12-13 측정이고, 그 절에 적습니다. 돌리지 못한 항목은 그렇게 적고, GitHub Actions의 통과 기록으로 대신 가리킵니다. 키페어, 시드 구문, `DEVNET_RPC_URL`은 이 문서에 없습니다.
 
-통과한 온체인 스위트가 읽은 `tests/`는 이 트리와 같고, `main`의 커밋 `dbac0a392a4fdd56a5b39a07858f4a75609f344e`의 `tests/`와도 같습니다. 그 커밋의 부모는 `20d1c7f23e4c375246129d8ff811a4cb0267c90a`입니다. 로그는 그 커밋과 같은 `tests/`·`programs/` 내용으로 남겼습니다. `programs/`는 `20d1c7f`와 같고, 이 문서는 테스트가 읽지 않습니다.
+2026-12-11에 통과한 온체인 스위트가 읽은 `tests/`는 `main`의 커밋 `dbac0a392a4fdd56a5b39a07858f4a75609f344e`의 `tests/`와 같습니다. 그 커밋의 부모는 `20d1c7f23e4c375246129d8ff811a4cb0267c90a`입니다. 로그는 그 커밋과 같은 `tests/`·`programs/` 내용으로 남겼습니다. `programs/`는 `20d1c7f`와 같고, 이 문서는 테스트가 읽지 않습니다. 그 뒤에 더한 파일은 `tests/keyless_check.ts`와 `tests/rpc_read.ts`뿐입니다.
 
 ## 요약 / Summary
 
@@ -14,6 +14,7 @@
 | 프론트엔드 타입 검사 | 테스트 러너 없음 | 통과 (exit 0) | `npm run lint` (`frontend/`) |
 | 프론트엔드 빌드 | 테스트 러너 없음 | 통과 (exit 0, 2.07s) | `npm run build` (`frontend/`) |
 | 플러그인 | 41 통과, 0 실패 | 통과 | `python3 -m unittest discover -s tests/plugin -v` |
+| 키 없는 대조와 devnet 읽기 (mocha, 오프라인) | 17 통과 (대조 11, 읽기 6), 0 실패 | 통과 | `npx ts-mocha -p ./tsconfig.json -t 1000000 tests/keyless_check.ts tests/rpc_read.ts` |
 
 Anchor의 pending 4건은 `tests/private_channel_spc.ts`의 실제 Solana Private Channels 게이트웨이 테스트입니다. `SLB_SPC_URL`이 없으면 mocha가 건너뜁니다. 이 실행도, `main`의 CI도 그 변수를 넣지 않습니다. 메모리 대역 채널 테스트 11건은 통과했습니다.
 
@@ -75,6 +76,7 @@ Anchor의 pending 4건은 `tests/private_channel_spc.ts`의 실제 Solana Privat
 | 감사인 화면의 해시와 수치 | `audit_report.ts` 6건, `auditor_verify.ts` 5건, `miss_commitment.ts` 4건 | 원문 해시가 맞을 때만 수치를 비교 |
 | 채널 대역 | `browser_channel.ts` 1건, `private_channel.ts` 11건 | 브라우저 스텁, 메모만 접수, 연산자 토큰만 조회. 실제 게이트웨이 4건은 `private_channel_spc.ts`에서 pending |
 | 검증기관 CLI | `verifier_cli.ts` 17건, `verifier_cli_chain.ts` 4건 | 161바이트, 메인넷 제출 거절, 온체인 525 bp |
+| 키 없는 대조 | `keyless_check.ts` 11건, `rpc_read.ts` 6건 | 픽스처로 해시·감사·금리 스텝을 다시 계산하고, devnet 읽기는 429에서 재시도. RPC와 키 없음 |
 | 벙커링 비중 | `bunkering_share.ts` 13건 | 3.114%와 6.228%, LNG는 기본 청정 연료가 아님 |
 | CII 플러그인 | `tests/plugin/` 41건 | MEPC 산술, MCP stdio, THETIS 스냅샷. 표준 라이브러리만 |
 | 배포 임대 | `tests/devnet/test_devnet_rent.py` 13건 | 수수료 공식, 워크플로가 키를 출력하지 않음, 빌드된 `.so`가 `docs/DEPLOY_DEVNET.md`와 맞음 |
@@ -203,6 +205,14 @@ cargo audit
 ```
 
 실제 게이트웨이 4건만 보려면 게이트웨이를 띄운 뒤 `SLB_SPC_URL=http://127.0.0.1:38899 NO_DNA=1 anchor test --validator legacy`입니다. 이번 증빙에는 그 실행이 없습니다.
+
+## 키 없는 대조 / Keyless check
+
+2026-12-13에 저장소 루트에서 측정했습니다. `tests/keyless_check.ts` 11건과 `tests/rpc_read.ts` 6건이 통과했고, 실패는 0입니다. 명령은 위 표와 같습니다. 소요 시간은 169ms였습니다. 이 실행은 픽스처와 테스트가 만든 계정 바이트만 읽고, 클러스터에 접속하지 않으며, 키페어와 `DEVNET_RPC_URL` 값을 출력하지 않습니다.
+
+위의 159는 2026-12-11의 전체 Anchor 실행입니다. 이 17건은 그 숫자에 더하지 않았습니다. 두 파일은 `tests/` 안에 있으므로, 이후의 `anchor test`는 이 건수도 같이 돌립니다.
+
+`npm run verifier -- check --bond <계정>`은 본드 계정을 읽어 `fixtures/bunkering`과 `fixtures/thetis`로 보고 해시, 감사 수치, 쿠폰 스텝을 다시 계산하고 MATCH 또는 MISMATCH 표를 냅니다. 개인키는 쓰지 않습니다. 사용법은 `services/verifier/README.md`에 있습니다.
 
 ## 알려진 한계 / Known limits
 

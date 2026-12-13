@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { paidTotal, quarterName, type BondTerms, type QuarterCell } from "./bondTerms";
-import { demoConnection, errorText, formatCash, POLL_MS, type SettlementView } from "./chain";
+import { demoConnection, formatCash, POLL_MS, type SettlementView } from "./chain";
+import { keepSnapshot, publicRpcError } from "./rpcRead";
 import { annualPercent } from "./demoFlow";
 import { Icon, formatRemaining } from "./Ledger";
 import { loadBondTimelines, type BondTimelineData } from "./loadBondTimeline";
@@ -21,6 +22,8 @@ import "./BondTimeline.css";
 export interface BondTimelines {
   bonds: BondTimelineData[] | null;
   error: string | null;
+  /** The last successful read is still shown after a later read failed. */
+  stale: boolean;
   /** Periods that just became a missed step-up, by `periodMotionKey`. */
   entering: ReadonlySet<string>;
 }
@@ -33,7 +36,10 @@ export interface BondTimelines {
 export function useBondTimelines(pulse: number): BondTimelines {
   const [bonds, setBonds] = useState<BondTimelineData[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [entering, setEntering] = useState<ReadonlySet<string>>(new Set());
+  const bondsRef = useRef(bonds);
+  bondsRef.current = bonds;
   const reduced = usePrefersReducedMotion();
   const reducedRef = useRef(reduced);
   reducedRef.current = reduced;
@@ -63,12 +69,18 @@ export function useBondTimelines(pulse: number): BondTimelines {
               return merged;
             });
           }
+          bondsRef.current = next;
           setBonds(next);
           setError(null);
+          setStale(false);
         }
       } catch (err) {
         if (!cancelled && mine === generation) {
-          setError(errorText(err));
+          const kept = keepSnapshot(bondsRef.current, true, null);
+          bondsRef.current = kept.snapshot;
+          setBonds(kept.snapshot);
+          setStale(kept.stale);
+          setError(kept.stale ? null : publicRpcError(err));
         }
       }
     };
@@ -82,7 +94,7 @@ export function useBondTimelines(pulse: number): BondTimelines {
     };
   }, [pulse]);
 
-  return { bonds, error, entering };
+  return { bonds, error, stale, entering };
 }
 
 const OUTCOME_MET = 1;
