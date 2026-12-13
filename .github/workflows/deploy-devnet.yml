@@ -243,18 +243,21 @@ jobs:
         run: |
           set -euo pipefail
           anchor="$RUNNER_TEMP/anchor-slb_bond.so"
+          deploy="$RUNNER_TEMP/deploy-slb_bond.so"
           so="target/deploy/slb_bond.so"
-          if [ ! -f "$so" ]; then
-            cp "$anchor" "$so"
-          fi
-          anchor_size=$(stat -c%s "$anchor")
-          so_size=$(stat -c%s "$so")
-          # Same size keeps the rent figure. A different size, or a build that
-          # did not finish, deploys the anchor build this job already checked.
-          if [ -s "$RUNNER_TEMP/repro.hash" ] && [ "$anchor_size" = "$so_size" ]; then
+          # solana-verify build runs `docker run` with no --user. The image
+          # has no USER, so the compiler replaces target/deploy/slb_bond.so
+          # with a root-owned file. Copy the chosen bytes out of that tree.
+          # Do not write back into it: cp cannot truncate a root-owned file,
+          # and that exit skips Deploy. A missing file, a size mismatch, or a
+          # failed copy still deploys the anchor build this job already checked.
+          cp "$anchor" "$deploy"
+          anchor_size=$(stat -c%s "$deploy")
+          so_size="$(stat -c%s "$so" 2>/dev/null || true)"
+          if [ -s "$RUNNER_TEMP/repro.hash" ] && [ -n "$so_size" ] && [ "$anchor_size" = "$so_size" ] && cp "$so" "$deploy"; then
             echo "Deploying the reproducible build (${so_size} bytes)."
           else
-            cp "$anchor" "$so"
+            cp "$anchor" "$deploy"
             echo "Deploying the anchor build (${anchor_size} bytes)."
           fi
 
@@ -295,7 +298,7 @@ jobs:
               --with-compute-unit-price 50000 \
               --max-sign-attempts 20 \
               --use-rpc \
-              target/deploy/slb_bond.so
+              "$RUNNER_TEMP/deploy-slb_bond.so"
             then
               ok=1
               break
@@ -368,7 +371,7 @@ jobs:
           echo "$dest" >> "$GITHUB_PATH"
           export PATH="$dest:$PATH"
           local_hash=""
-          if timeout 60 solana-verify get-executable-hash target/deploy/slb_bond.so >"$RUNNER_TEMP/local.out" 2>"$RUNNER_TEMP/local.err"; then
+          if timeout 60 solana-verify get-executable-hash "$RUNNER_TEMP/deploy-slb_bond.so" >"$RUNNER_TEMP/local.out" 2>"$RUNNER_TEMP/local.err"; then
             local_hash="$(python3 scripts/devnet_hash.py "$RUNNER_TEMP/local.out" || true)"
           fi
           on_chain=""
