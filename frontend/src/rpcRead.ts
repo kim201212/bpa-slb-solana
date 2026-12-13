@@ -67,10 +67,19 @@ export function isRetryableRpcError(err: unknown): boolean {
   );
 }
 
-/** Drop URLs and query secrets so a rate-limit message can be shown. */
+/**
+ * The text `errorText` already showed (the message, then the last six logs),
+ * with URLs and query secrets removed so a rate-limit message can be shown.
+ */
 export function publicRpcError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  return raw.replace(/https?:\/\/\S+/gi, "[rpc]").replace(/api[-_]?key=[^\s&]+/gi, "[redacted]");
+  const message = err instanceof Error ? err.message : String(err);
+  const logs = err instanceof Error ? ((err as Error & { logs?: string[] }).logs ?? []) : [];
+  const tail = logs.slice(-6).join("\n");
+  const raw = tail === "" ? message : `${message}\n${tail}`;
+  return raw
+    .replace(/https?:\/\/\S+/gi, "[rpc]")
+    .replace(/wss?:\/\/\S+/gi, "[rpc]")
+    .replace(/api[-_]?key=[^\s&]+/gi, "[redacted]");
 }
 
 /**

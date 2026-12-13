@@ -15,6 +15,7 @@ import {
   rpcUrlFrom,
   runKeylessCheck,
   type AccountData,
+  type ChainSnapshot,
   type CheckRow,
 } from "../services/verifier/src/check";
 
@@ -126,6 +127,7 @@ function encodePeriod(fields: {
   coupon: number;
   attained: number;
   commitment: Buffer;
+  target?: number;
 }): Buffer {
   return new Writer()
     .bytes(disc("Period"))
@@ -134,7 +136,7 @@ function encodePeriod(fields: {
     .i64(1)
     .i64(2)
     .i64(3)
-    .u64(TARGET)
+    .u64(fields.target ?? TARGET)
     .u8(fields.outcome)
     .u16(fields.rateAfter)
     .i64(1_700_000_000)
@@ -182,6 +184,7 @@ function encodeAudit(fields: {
   reported: number;
   recomputed: number;
   commitment: Buffer;
+  resolution?: number;
 }): Buffer {
   return new Writer()
     .bytes(disc("Audit"))
@@ -194,7 +197,7 @@ function encodeAudit(fields: {
     .u64(fields.reported)
     .u64(fields.recomputed)
     .i64(1_700_000_000)
-    .u8(0)
+    .u8(fields.resolution ?? 0)
     .i64(0)
     .u8(252)
     .out();
@@ -216,6 +219,8 @@ function buildMissBond(overrides?: {
   commitment?: Buffer;
   auditVerdict?: number;
   auditRecomputed?: number;
+  auditResolution?: number;
+  target?: number;
 }): Built {
   const bond = Keypair.generate().publicKey;
   const admin = Keypair.generate().publicKey;
@@ -247,6 +252,7 @@ function buildMissBond(overrides?: {
       coupon: overrides?.coupon ?? BASE,
       attained: MISS_ATTAINED,
       commitment,
+      target: overrides?.target,
     }),
   );
   accounts.set(
@@ -262,6 +268,7 @@ function buildMissBond(overrides?: {
       reported: MISS_ATTAINED,
       recomputed: overrides?.auditRecomputed ?? MISS_ATTAINED,
       commitment,
+      resolution: overrides?.auditResolution,
     }),
   );
   return { bond, programId, accounts };
@@ -387,6 +394,154 @@ describe("keyless fixture check", () => {
     assert.equal(row(rows, "observation coupon").chain, "0");
     assert.equal(row(rows, "rate after").chain, "0");
     assert.equal(row(rows, "report hash").result, "MATCH");
+  });
+
+  it("keeps a stepped bond rate while the period is still open", async () => {
+    const built = buildMissBond({
+      currentRate: BASE + STEP,
+      steppedUp: true,
+      outcome: 0,
+      rateAfter: 0,
+      coupon: 0,
+    });
+    const rows = compareSnapshot(await loadChainSnapshot(built.bond, built.programId, reader(built)), loadFixtures(ROOT));
+    assert.equal(row(rows, "outcome").result, "MATCH");
+    assert.equal(row(rows, "outcome").chain, "Open");
+    assert.equal(row(rows, "bond rate").result, "MATCH");
+    assert.equal(row(rows, "bond rate").chain, String(BASE + STEP));
+    assert.equal(row(rows, "bond rate").recomputed, String(BASE + STEP));
+    assert.equal(row(rows, "observation coupon").chain, "0");
+    assert.equal(row(rows, "observation coupon").result, "MATCH");
+    assert.equal(row(rows, "rate after").chain, "0");
+    assert.equal(row(rows, "rate after").result, "MATCH");
+  });
+
+  it("steps a met figure only when the upheld audit says mismatch", async () => {
+    const matched = buildMissBond({
+      target: 7_000_000,
+      currentRate: BASE,
+      steppedUp: false,
+      outcome: 1,
+      rateAfter: BASE,
+      coupon: BASE,
+      auditVerdict: 1,
+    });
+    const metRows = compareSnapshot(
+      await loadChainSnapshot(matched.bond, matched.programId, reader(matched)),
+      loadFixtures(ROOT),
+    );
+    assert.equal(row(metRows, "attained").result, "MATCH");
+    assert.equal(row(metRows, "outcome").chain, "Met");
+    assert.equal(row(metRows, "outcome").result, "MATCH");
+    assert.equal(row(metRows, "bond rate").recomputed, String(BASE));
+    assert.equal(row(metRows, "bond rate").result, "MATCH");
+    assert.equal(row(metRows, "observation coupon").recomputed, String(BASE));
+    assert.equal(row(metRows, "rate after").recomputed, String(BASE));
+
+    const upheld = buildMissBond({
+      target: 7_000_000,
+      currentRate: BASE + STEP,
+      steppedUp: true,
+      outcome: 6,
+      rateAfter: BASE + STEP,
+      coupon: BASE,
+      auditVerdict: 2,
+      auditResolution: 1,
+    });
+    const rows = compareSnapshot(
+      await loadChainSnapshot(upheld.bond, upheld.programId, reader(upheld)),
+      loadFixtures(ROOT),
+    );
+    assert.equal(row(rows, "attained").result, "MATCH");
+    assert.equal(row(rows, "outcome").chain, "MissedAuditMismatch");
+    assert.equal(row(rows, "outcome").result, "MATCH");
+    assert.equal(row(rows, "bond rate").recomputed, String(BASE + STEP));
+    assert.equal(row(rows, "bond rate").result, "MATCH");
+    assert.equal(row(rows, "observation coupon").recomputed, String(BASE));
+    assert.equal(row(rows, "observation coupon").result, "MATCH");
+    assert.equal(row(rows, "rate after").recomputed, String(BASE + STEP));
+    assert.equal(row(rows, "rate after").result, "MATCH");
+
+    const overturned = buildMissBond({
+      target: 7_000_000,
+      currentRate: BASE,
+      steppedUp: false,
+      outcome: 1,
+      rateAfter: BASE,
+      coupon: BASE,
+      auditVerdict: 2,
+      auditResolution: 2,
+    });
+    const turned = compareSnapshot(
+      await loadChainSnapshot(overturned.bond, overturned.programId, reader(overturned)),
+      loadFixtures(ROOT),
+    );
+    assert.equal(row(turned, "outcome").chain, "Met");
+    assert.equal(row(turned, "outcome").result, "MATCH");
+    assert.equal(row(turned, "bond rate").recomputed, String(BASE));
+    assert.equal(row(turned, "bond rate").result, "MATCH");
+    assert.equal(row(turned, "observation coupon").recomputed, String(BASE));
+  });
+
+  it("pays a later miss at the rate an earlier period already stepped", () => {
+    const fixtures = loadFixtures(ROOT);
+    const period1 = fixtures.bunkering.find((entry) => entry.file === "share-miss-period-1.json");
+    assert.isDefined(period1);
+    assert.isAbove(period1?.attainedScaled, TARGET);
+    const commitment = Buffer.from(period1?.commitment ?? "", "hex");
+    const chain: ChainSnapshot = {
+      bond: {
+        vesselImo: 1_234_567,
+        baseRateBps: BASE,
+        stepUpBps: STEP,
+        currentRateBps: BASE + STEP,
+        steppedUp: true,
+        nextPeriodIndex: 2,
+        scheduleSet: false,
+        observationPeriod: 0,
+        auditSet: false,
+      },
+      periods: [
+        {
+          index: 0,
+          targetScaled: TARGET,
+          outcome: 3,
+          rateAfterBps: BASE + STEP,
+          couponRateBps: BASE,
+          onTimeAttainedScaled: MISS_ATTAINED,
+          onTimeCommitment: Buffer.alloc(32),
+        },
+        {
+          index: 1,
+          targetScaled: TARGET,
+          outcome: 3,
+          rateAfterBps: BASE + STEP,
+          couponRateBps: BASE + STEP,
+          onTimeAttainedScaled: period1?.attainedScaled ?? 0,
+          onTimeCommitment: commitment,
+        },
+      ],
+      reports: [
+        {
+          periodIndex: 1,
+          onTimePresent: true,
+          onTimeAttainedScaled: period1?.attainedScaled ?? 0,
+          onTimeCommitment: commitment,
+          onTimeRevision: 1,
+        },
+      ],
+      audits: [],
+    };
+    const rows = compareSnapshot(chain, fixtures);
+    assert.equal(row(rows, "report hash").result, "MATCH");
+    assert.equal(row(rows, "outcome").result, "MATCH");
+    assert.equal(row(rows, "outcome").chain, "MissedAboveTarget");
+    assert.equal(row(rows, "observation coupon").result, "MATCH");
+    assert.equal(row(rows, "observation coupon").recomputed, String(BASE + STEP));
+    assert.equal(row(rows, "bond rate").result, "MATCH");
+    assert.equal(row(rows, "bond rate").recomputed, String(BASE + STEP));
+    assert.equal(row(rows, "rate after").recomputed, String(BASE + STEP));
+    assert.equal(row(rows, "rate after").result, "MATCH");
   });
 
   it("prints MISMATCH when the on-chain report hash is not the fixture hash", async () => {

@@ -30,10 +30,10 @@ The bond's schedule names one observation period. The bunkering fixture with tha
 | attained | On-time attained integer | Non-clean share, times `1000000` |
 | audit verdict | `Audit.verdict` | `match` when the hash and the attained integer both equal the fixture |
 | audit figure | `recomputed_attained_scaled` | The fixture share |
-| outcome | `Period.outcome` | `Open` until crank. After crank, `Met` or `MissedAboveTarget` from the share and the period target |
-| observation coupon | `coupon_rate_bps` | `0` while open. After crank, the base rate: the step applies from the next period |
-| bond rate | `current_rate_bps` | Base rate while open. After a cranked miss, base plus step (500 + 25 on the demo bond) |
-| rate after | `rate_after_bps` | `0` while open. After crank, the same rate the bond holds |
+| outcome | `Period.outcome` | `Open` until crank. After crank, `Met` or `MissedAboveTarget` from the share and the period target. On a bond with an audit policy, a fresh match or an overturned mismatch uses that figure. Any other fresh mismatch is `MissedAuditMismatch`. A closed period with no fresh audit is `MissedUnaudited`. Those last two are misses |
+| observation coupon | `coupon_rate_bps` | `0` while open. After crank, the rate the bond held before that crank: the base rate on the period that steps, and the stepped rate when an earlier period already stepped |
+| bond rate | `current_rate_bps` | Unchanged while open. A miss moves it once from the base rate to base plus step, and a later period leaves it there (500 + 25 on the demo bond) |
+| rate after | `rate_after_bps` | `0` while open. After crank, the bond rate |
 | thetis snapshot hash | Hash of `fixtures/thetis/snapshot.json` | The same hash. `MISMATCH` when the extract has no ships |
 | thetis vessel | `vessel_imo` | `not in THETIS extract` is `MATCH`: the demo id is a supply series, not a published ship. A ship whose CO2-per-distance cell is blank is `MISMATCH` |
 

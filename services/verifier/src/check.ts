@@ -61,6 +61,8 @@ export interface ChainBond {
   nextPeriodIndex: number;
   scheduleSet: boolean;
   observationPeriod: number;
+  /** `set_audit_policy` ran. A closed period then follows `audited_outcome`. */
+  auditSet: boolean;
 }
 
 export interface ChainPeriod {
@@ -78,12 +80,15 @@ export interface ChainReport {
   onTimePresent: boolean;
   onTimeAttainedScaled: number;
   onTimeCommitment: Uint8Array;
+  onTimeRevision: number;
 }
 
 export interface ChainAudit {
   periodIndex: number;
   verdict: number;
+  reportRevision: number;
   recomputedAttainedScaled: number;
+  resolution: number;
 }
 
 export interface ChainSnapshot {
@@ -221,10 +226,15 @@ async function owned(address: PublicKey, programId: PublicKey, getAccount: GetAc
   return info;
 }
 
+const AUDIT_VERDICT_MATCH = 1;
+const AUDIT_VERDICT_MISMATCH = 2;
+const AUDIT_OVERTURNED = 2;
+
 /**
  * Compare one bond's report hash, audit, and coupon step to the fixtures.
- * The observation period is the one the schedule names. Its coupon stays at
- * the pre-step rate; the bond rate moves only after that period is cranked.
+ * The observation period is the one the schedule names. The coupon and the
+ * bond rate follow `crank_period`: the coupon is the rate from before that
+ * crank, and a miss steps the bond once.
  */
 export function compareSnapshot(chain: ChainSnapshot, fixtures: FixtureBundle): CheckRow[] {
   const observation = chain.bond.scheduleSet
@@ -236,19 +246,12 @@ export function compareSnapshot(chain: ChainSnapshot, fixtures: FixtureBundle): 
   const found = chainReport(period, report);
   const candidates = fixtures.bunkering.filter((entry) => entry.periodIndex === observation);
   const fixture = candidates.find((entry) => entry.commitment === found?.commitment) ?? candidates[0] ?? null;
-  const open = period === null || period.outcome === 0;
   const agrees =
     fixture !== null &&
     found !== null &&
     found.commitment === fixture.commitment &&
     found.attained === fixture.attainedScaled;
-  const miss = !open && fixture !== null && period !== null && fixture.attainedScaled > period.targetScaled;
-  const expectedRate = miss ? chain.bond.baseRateBps + chain.bond.stepUpBps : chain.bond.baseRateBps;
-  const expectedOutcome = open
-    ? "Open"
-    : fixture !== null && period !== null && fixture.attainedScaled <= period.targetScaled
-      ? "Met"
-      : "MissedAboveTarget";
+  const rates = ratesFor(chain, period, report, audit, fixture, observation);
 
   const rows: CheckRow[] = [
     {
@@ -281,19 +284,98 @@ export function compareSnapshot(chain: ChainSnapshot, fixtures: FixtureBundle): 
     {
       item: "outcome",
       chain: period === null ? "absent" : (OUTCOME_NAMES[period.outcome] ?? String(period.outcome)),
-      recomputed: expectedOutcome,
+      recomputed: rates.outcome,
       result:
-        period !== null && (OUTCOME_NAMES[period.outcome] ?? String(period.outcome)) === expectedOutcome
+        period !== null && (OUTCOME_NAMES[period.outcome] ?? String(period.outcome)) === rates.outcome
           ? "MATCH"
           : "MISMATCH",
     },
-    numberRow("observation coupon", period === null ? null : period.couponRateBps, open ? 0 : chain.bond.baseRateBps),
-    numberRow("bond rate", chain.bond.currentRateBps, expectedRate),
-    numberRow("rate after", period === null ? null : period.rateAfterBps, open ? 0 : expectedRate),
+    numberRow("observation coupon", period === null ? null : period.couponRateBps, rates.coupon),
+    numberRow("bond rate", chain.bond.currentRateBps, rates.bondRate),
+    numberRow("rate after", period === null ? null : period.rateAfterBps, rates.rateAfter),
     thetisHashRow(fixtures),
     thetisVesselRow(chain.bond.vesselImo, fixtures),
   ];
   return rows;
+}
+
+/**
+ * What `crank_period` writes. `coupon` is the bond rate from before the crank.
+ * A miss (`outcome` other than Met or NotObserved) adds `step_up_bps` once.
+ * An earlier period that already stepped leaves both rates at base + step.
+ * While the period is open the crank has not run, so the coupon and
+ * `rate_after_bps` stay 0 and the bond rate stays where it is.
+ */
+function ratesFor(
+  chain: ChainSnapshot,
+  period: ChainPeriod | null,
+  report: ChainReport | null,
+  audit: ChainAudit | null,
+  fixture: BunkeringFixture | null,
+  observation: number,
+): { outcome: string; coupon: number; bondRate: number; rateAfter: number } {
+  const open = period === null || period.outcome === 0;
+  const base = chain.bond.baseRateBps;
+  const stepped = base + chain.bond.stepUpBps;
+  const closed = open ? null : closedOutcome(chain, period, report, audit, fixture);
+  const thisMiss = closed?.miss ?? false;
+  const earlierStepped = chain.periods.some((entry) => entry.index < observation && entry.rateAfterBps === stepped);
+  const pre = earlierStepped || (chain.bond.steppedUp && (open || !thisMiss)) ? stepped : base;
+  const post = !thisMiss || pre === stepped ? pre : stepped;
+  return {
+    outcome: open ? "Open" : (closed?.outcome ?? "Open"),
+    coupon: open ? 0 : pre,
+    bondRate: open ? pre : post,
+    rateAfter: open ? 0 : post,
+  };
+}
+
+/**
+ * The close `crank_period` stores once the fixture is the on-time report.
+ * `audited_outcome` in `programs/slb_bond/src/period.rs` overrides the figure
+ * when the bond has an audit policy. A mismatch that is not overturned, and
+ * a period that closes with no fresh audit, are misses and step the rate.
+ */
+function closedOutcome(
+  chain: ChainSnapshot,
+  period: ChainPeriod | null,
+  report: ChainReport | null,
+  audit: ChainAudit | null,
+  fixture: BunkeringFixture | null,
+): { outcome: string; miss: boolean } {
+  const figure = figureOutcome(fixture, period);
+  if (!chain.bond.auditSet) {
+    return figure;
+  }
+  const fresh =
+    audit !== null && report !== null && report.onTimePresent && audit.reportRevision === report.onTimeRevision;
+  if (!fresh) {
+    return { outcome: "MissedUnaudited", miss: true };
+  }
+  if (audit.verdict === AUDIT_VERDICT_MATCH) {
+    return figure;
+  }
+  if (audit.verdict === AUDIT_VERDICT_MISMATCH && audit.resolution === AUDIT_OVERTURNED) {
+    return figure;
+  }
+  if (audit.verdict === AUDIT_VERDICT_MISMATCH) {
+    return { outcome: "MissedAuditMismatch", miss: true };
+  }
+  return figure;
+}
+
+/** `classify_on_time_report`: at or below the target is Met. Above it is a miss. */
+function figureOutcome(
+  fixture: BunkeringFixture | null,
+  period: ChainPeriod | null,
+): { outcome: string; miss: boolean } {
+  if (fixture === null || period === null) {
+    return { outcome: "MissedAboveTarget", miss: false };
+  }
+  if (fixture.attainedScaled <= period.targetScaled) {
+    return { outcome: "Met", miss: false };
+  }
+  return { outcome: "MissedAboveTarget", miss: true };
 }
 
 function chainReport(
@@ -409,7 +491,11 @@ async function fetchAccount(rpcUrl: string, address: PublicKey): Promise<Account
 
 function scrub(err: unknown, rpcUrl: string): Error {
   const raw = err instanceof Error ? err.message : String(err);
-  const cleaned = raw.split(rpcUrl).join("[rpc]").replace(/https?:\/\/\S+/g, "[rpc]");
+  const cleaned = raw
+    .split(rpcUrl)
+    .join("[rpc]")
+    .replace(/https?:\/\/\S+/g, "[rpc]")
+    .replace(/wss?:\/\/\S+/g, "[rpc]");
   return new Error(cleaned === "" ? "rpc read failed" : cleaned);
 }
 
@@ -452,6 +538,10 @@ class Reader {
     return this.take(2).readUInt16LE(0);
   }
 
+  u32(): number {
+    return this.take(4).readUInt32LE(0);
+  }
+
   u64(): number {
     return Number(this.take(8).readBigUInt64LE(0));
   }
@@ -490,6 +580,7 @@ function decodeBond(data: Uint8Array): ChainBond {
   reader.skip(8);
   reader.skip(1);
   const observationPeriod = reader.u64();
+  const auditSet = reader.bool();
   return {
     vesselImo,
     baseRateBps,
@@ -499,6 +590,7 @@ function decodeBond(data: Uint8Array): ChainBond {
     nextPeriodIndex,
     scheduleSet,
     observationPeriod,
+    auditSet,
   };
 }
 
@@ -528,7 +620,9 @@ function decodeReport(data: Uint8Array): ChainReport {
   const onTimeAttainedScaled = reader.u64();
   reader.skip(1);
   const onTimeCommitment = reader.bytes(32);
-  return { periodIndex, onTimePresent, onTimeAttainedScaled, onTimeCommitment };
+  reader.skip(64 + 8);
+  const onTimeRevision = reader.u32();
+  return { periodIndex, onTimePresent, onTimeAttainedScaled, onTimeCommitment, onTimeRevision };
 }
 
 function decodeAudit(data: Uint8Array): ChainAudit {
@@ -537,8 +631,11 @@ function decodeAudit(data: Uint8Array): ChainAudit {
   const periodIndex = reader.u64();
   reader.skip(32);
   const verdict = reader.u8();
-  reader.skip(4 + 32);
+  const reportRevision = reader.u32();
+  reader.skip(32);
   reader.skip(8);
   const recomputedAttainedScaled = reader.u64();
-  return { periodIndex, verdict, recomputedAttainedScaled };
+  reader.skip(8);
+  const resolution = reader.u8();
+  return { periodIndex, verdict, reportRevision, recomputedAttainedScaled, resolution };
 }

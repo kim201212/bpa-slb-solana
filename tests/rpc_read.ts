@@ -105,6 +105,15 @@ describe("devnet read fallback", () => {
     assert.notInclude(text, "hidden");
     assert.notInclude(text, "https://");
     assert.match(text, /429/);
+
+    const logged = new Error("Account not found");
+    (logged as Error & { logs?: string[] }).logs = [
+      "Program log: left",
+      "Program log: https://rpc.example.test/secret-token",
+    ];
+    const withLogs = publicRpcError(logged);
+    assert.equal(withLogs, "Account not found\nProgram log: left\nProgram log: [rpc]");
+    assert.notInclude(withLogs, "secret-token");
   });
 
   it("keeps the last snapshot and marks it stale when a later read fails", () => {
