@@ -90,6 +90,10 @@ jobs:
       - name: Install test dependencies
         run: npm ci
 
+      - name: Typecheck the devnet run script
+        # No RPC and no keypair. tsc does not execute the script.
+        run: npx tsc -p tsconfig.devnet-run.json --noEmit --pretty false
+
       - name: Create the localnet payer
         run: |
           mkdir -p "$HOME/.config/solana"

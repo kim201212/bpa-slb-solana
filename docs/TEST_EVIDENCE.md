@@ -168,7 +168,13 @@ Explorer: https://explorer.solana.com/address/DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5
 
 README가 적은 마지막 배포(2026-12-08, 슬롯 530732558, 업그레이드 권한, 524,064바이트)와 계정이 일치합니다. README는 그 배포의 코드를 `e6eab69`로 적습니다. 그 커밋은 `e6eab69bbb809e2f1ec8b3f5d7153356f556954c`, 제목은 "Fix #128: put the audit verdict on chain…", 시각은 2026-12-08 14:14 +0900입니다. `main`의 성공한 `deploy-devnet`는 그 날 실행이 마지막입니다. 그 뒤의 `propose_admin` / `accept_admin`과 `deactivate_kyc`의 ATA 동결은 이 조회 시점의 devnet 바이너리에 없습니다.
 
-저장소에는 devnet 데모 트랜잭션 서명이 없습니다. `docs/DEMO.md`는 서명 값을 적지 않고, 로컬 검증기에서 `npm run demo`가 매번 새로 보내는 단계만 적습니다. `deploy-devnet`는 `initialize_bond`를 호출하지 않습니다 (`docs/DEPLOY_DEVNET.md`).
+devnet 데모 트랜잭션 표는 [DEVNET_RUN.md](DEVNET_RUN.md)입니다. 첫 실행 전에는 pending first run입니다. `docs/DEMO.md`는 로컬 검증기의 단계만 적고 서명 값은 적지 않습니다. `deploy-devnet`는 `initialize_bond`를 호출하지 않습니다 (`docs/DEPLOY_DEVNET.md`).
+
+<!-- DEVNET_RUN_EVIDENCE:START -->
+## Devnet demo run
+
+Pending first run. The transaction table is [DEVNET_RUN.md](DEVNET_RUN.md). `scripts/devnet-run.ts` writes it, and the `devnet-run` workflow opens a pull request with this section filled in.
+<!-- DEVNET_RUN_EVIDENCE:END -->
 
 공개 데모로 적어 둔 주소는 https://kim201212.github.io/bpa-slb-solana/ 입니다. 2026-12-11에 그 URL은 HTTP 404였고, 저장소 Pages API도 404였습니다. 페이지 워크플로가 펀더 시크릿 검사에서 실패했기 때문으로 보는 것이 맞습니다. 로컬 화면은 `npm run stage` (http://127.0.0.1:5173)입니다.
 
