@@ -1,0 +1,128 @@
+name: devnet-run
+
+# Manual only. A push must not spend devnet SOL or open an evidence pull request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: devnet-run
+  cancel-in-progress: false
+
+jobs:
+  evidence:
+    name: devnet evidence
+    runs-on: ubuntu-latest
+    # Quarter 12 stays open for 20 minutes, and maturity is 50 minutes after
+    # settlement is created. Both waits follow the devnet clock.
+    timeout-minutes: 80
+    # Same environment as deploy-devnet, so the keypair secrets are readable
+    # whether they live on the repository or on that environment. A reviewer
+    # approves the run. See docs/DEPLOY_DEVNET.md.
+    environment: devnet
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Write keypairs from repository secrets
+        env:
+          DEVNET_DEPLOYER_KEYPAIR: ${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}
+          DEVNET_DEMO_FUNDER_KEYPAIR: ${{ secrets.DEVNET_DEMO_FUNDER_KEYPAIR }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          github_env = Path(os.environ["GITHUB_ENV"])
+
+          def write_keypair(filename, env_name, required):
+              raw = os.environ.get(env_name, "").strip()
+              if not raw:
+                  if required:
+                      raise SystemExit(f"missing repository secret {env_name}")
+                  return None
+              try:
+                  data = json.loads(raw)
+              except json.JSONDecodeError:
+                  raise SystemExit(f"{env_name} is not JSON")
+              if (
+                  not isinstance(data, list)
+                  or len(data) != 64
+                  or any(type(n) is not int or not 0 <= n <= 255 for n in data)
+              ):
+                  raise SystemExit(f"{env_name} must be a JSON array of 64 byte values")
+              path = root / filename
+              path.write_text(json.dumps(data) + "\n")
+              path.chmod(0o600)
+              return path
+
+          deployer = write_keypair("deployer.json", "DEVNET_DEPLOYER_KEYPAIR", True)
+          funder = write_keypair("funder.json", "DEVNET_DEMO_FUNDER_KEYPAIR", False)
+          with github_env.open("a", encoding="utf-8") as handle:
+              handle.write(f"DEVNET_DEPLOYER_KEYPAIR_PATH={deployer}\n")
+              if funder is not None:
+                  handle.write(f"DEVNET_DEMO_FUNDER_KEYPAIR_PATH={funder}\n")
+          print("wrote keypair files")
+          PY
+
+      - name: Run the devnet demo
+        env:
+          DEVNET_RPC_URL: ${{ secrets.DEVNET_RPC_URL }}
+          DEVNET_DEPLOYER_KEYPAIR: ${{ env.DEVNET_DEPLOYER_KEYPAIR_PATH }}
+          DEVNET_DEMO_FUNDER_KEYPAIR: ${{ env.DEVNET_DEMO_FUNDER_KEYPAIR_PATH }}
+        run: npm run devnet-run
+
+      - name: Delete keypair files
+        if: always()
+        run: |
+          set -euo pipefail
+          umask 077
+          rm -f "$RUNNER_TEMP/deployer.json" "$RUNNER_TEMP/funder.json"
+
+      - name: Open a pull request with the run record
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="devnet-run/${GITHUB_RUN_ID}"
+          git checkout -b "$branch"
+          git add docs/DEVNET_RUN.md docs/TEST_EVIDENCE.md
+          if git diff --cached --quiet; then
+            echo "The run did not change the evidence docs."
+            exit 1
+          fi
+          git commit -m "docs: record the devnet demo run"
+          git push origin "HEAD:${branch}"
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "docs: devnet demo transaction record" \
+            --body "$(cat <<'EOF'
+          ## Summary
+
+          The devnet-run workflow drove the seven-step demo against program `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` and recorded every landed signature.
+
+          - `docs/DEVNET_RUN.md` lists the step, the description, the signature, and the Explorer link, with the timestamp, program id, and commit.
+          - `docs/TEST_EVIDENCE.md` points at that record.
+
+          Keypairs and the RPC URL are not in this diff.
+
+          EOF
+          )"

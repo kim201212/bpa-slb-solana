@@ -8,6 +8,7 @@
     "channel-stub": "ts-node -P tsconfig.json --transpile-only services/channel-stub/src/cli.ts",
     "keeper": "ts-node -P tsconfig.json --transpile-only services/keeper/src/cli.ts",
     "demo": "ts-node -P tsconfig.json --transpile-only scripts/demo.ts",
+    "devnet-run": "ts-node -P tsconfig.json --transpile-only scripts/devnet-run.ts",
     "stage": "bash scripts/stage.sh",
     "stage:spc": "bash scripts/stage.sh --spc",
     "spc": "ts-node -P tsconfig.json --transpile-only scripts/spc-local.ts"

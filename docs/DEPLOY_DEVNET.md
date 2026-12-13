@@ -50,11 +50,34 @@ The workflow calls `solana program deploy` with `--program-id target/deploy/slb_
 
 `--use-rpc` stays. The runner does not reach a leader TPU, and the optional `DEVNET_RPC_URL` repository secret is an RPC URL. When that secret is unset, the URL is `https://api.devnet.solana.com`. The log names which one is in use and does not print the secret.
 
-`--max-sign-attempts` is 20. The default is 5, and each blockhash lasts about 60 seconds, so the default stops after about five minutes with `Max retries exceeded`. Twenty attempts are about 20 minutes. The Deploy step runs at most three of those and has its own limit of 70 minutes. The job limit is 120 minutes, which leaves install, the build, and the buffer close. The attempt cap resends the same messages. It does not change the signature count or `REQUIRED_LAMPORTS`.
+`--max-sign-attempts` is 20. The default is 5, and each blockhash lasts about 60 seconds, so the default stops after about five minutes with `Max retries exceeded`. Twenty attempts are about 20 minutes. The Deploy step runs at most three of those and has its own limit of 70 minutes. The job limit is 180 minutes, which leaves install, the anchor build, the reproducible build below, and the buffer close. The attempt cap resends the same messages. It does not change the signature count or `REQUIRED_LAMPORTS`.
 
 `anchor deploy` reads the same program keypair, so it would land at that program id, with the provider wallet set to the deployer secret. Anchor 1.2.2 picks a priority fee from recent cluster fees, and the deprecated `anchor deploy` alias cannot pass `--use-rpc`. Either change moves this figure, so the job stays on `solana program deploy`.
 
 The workflow prints the deployer balance and stops before the build when the balance is below 1446734975 lamports. After the build it measures the `.so` again and stops when the size no longer matches this page.
+
+## Verifiable build
+
+The deploy artifact stays the `anchor build --no-idl` binary this page's rent figure was measured from (Solana CLI 4.1.2, platform-tools v1.57, SBPF v3). After that check, the job also builds with `solana-verify` 0.6.1 inside `solanafoundation/solana-verifiable-build:4.1.2`. If that binary is the same size, Deploy ships it. If the build does not finish, or the size differs, Deploy ships the anchor build. Either way the rent check has already passed for that size, and the buffer, the retries, and the cleanup are unchanged.
+
+After Deploy, the job summary lists the executable hash of the on-chain program and the executable hash of the file that was deployed. When the reproducible build's hash differs, that hash is a third row. The commands do not print `DEVNET_RPC_URL`.
+
+Reproduce the Docker build and compare the hashes locally. Docker is required. The URL is an environment variable; the commands below do not echo it.
+
+```bash
+curl -fsSL -o solana-verify \
+  https://github.com/solana-foundation/solana-verifiable-build/releases/download/v0.6.1/solana-verify-0.6.1-linux
+chmod +x solana-verify
+
+./solana-verify build \
+  --library-name slb_bond \
+  --base-image solanafoundation/solana-verifiable-build:4.1.2 \
+  --arch v3
+./solana-verify get-executable-hash target/deploy/slb_bond.so
+./solana-verify get-program-hash -u "$DEVNET_RPC_URL" DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo
+```
+
+`--arch v3` is the SBPF version this program builds with Solana CLI 4.1.2. `get-program-hash` reads the executable hash of the deployed program. It does not upgrade it. Omit `-u` and the CLI uses whatever cluster `solana config` points at, which is not necessarily devnet.
 
 A later run upgrades the same program id. The balance check still requires the first-deploy figure above.
 

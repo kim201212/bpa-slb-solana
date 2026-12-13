@@ -153,7 +153,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("--buffer", self.text)
         self.assertIn("--use-rpc", self.text)
         self.assertIn("for attempt in 1 2 3", self.text)
-        self.assertIn("timeout-minutes: 120", self.text)
+        self.assertIn("timeout-minutes: 180", self.text)
         self.assertIn("timeout-minutes: 70", self.text)
         self.assertIn("if: failure() || cancelled()", self.text)
         self.assertNotIn("if: failure()\n", self.text)
