@@ -175,7 +175,7 @@ devnet 데모 트랜잭션 표는 [DEVNET_RUN.md](DEVNET_RUN.md)입니다. 첫 �
 <!-- DEVNET_RUN_EVIDENCE:START -->
 ## Devnet demo run
 
-Pending first run. The transaction table is [DEVNET_RUN.md](DEVNET_RUN.md). `scripts/devnet-run.ts` writes it, and the `devnet-run` workflow opens a pull request with this section filled in.
+Recorded in [DEVNET_RUN.md](DEVNET_RUN.md). Program `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo`, commit `a51a3d81fade8456badd7a2f07babd73813a47cb`, 2026-12-13T23:23:03.845Z.
 <!-- DEVNET_RUN_EVIDENCE:END -->
 
 공개 데모로 적어 둔 주소는 https://kim201212.github.io/bpa-slb-solana/ 입니다. 2026-12-11에 그 URL은 HTTP 404였고, 저장소 Pages API도 404였습니다. 페이지 워크플로가 펀더 시크릿 검사에서 실패했기 때문으로 보는 것이 맞습니다. 로컬 화면은 `npm run stage` (http://127.0.0.1:5173)입니다.
