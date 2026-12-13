@@ -63,7 +63,7 @@ These are properties of this source and this repository.
 
 ## Adversarial and negative tests
 
-Names are the `it(...)` titles under `tests/` and the `test_*` methods under `tests/plugin/` and `tests/devnet/`. The counts for the whole suite are in [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) (159 passing, 4 pending, 0 failed on 2026-12-11). Four tests in `tests/private_channel_spc.ts` stay pending unless `SLB_SPC_URL` is set, and they did not run in that evidence pass. Three of them are rejection cases and are in the table below. The fourth, `submits through the channel and audits the report back out of it`, is the success path.
+Names are the `it(...)` titles under `tests/` and the `test_*` methods under `tests/plugin/` and `tests/devnet/`. The counts for the whole suite are in [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) (159 passing, 4 pending, 0 failed on 2026-12-11). Four tests in `tests/private_channel_spc.ts` stay pending unless `SLB_SPC_URL` is set, and they did not run in that evidence pass. `takes the memo from a key the channel has never seen, with no token` accepts the memo and checks that the audit matches. `reads a transaction back for an operator token only` rejects a missing token, a user token, and a forged token, and serves an operator token. `drops a transaction whose signature does not verify, without an error` checks that the transaction never lands. Those three are in the table below. `submits through the channel and audits the report back out of it` submits a report and audits it back out.
 
 ### Admin, succession, and issuance
 
