@@ -135,7 +135,7 @@ Other ways to run, and the tool versions, are in [docs/REFERENCE.md](docs/REFERE
 
 ## Test evidence
 
-The execution record submitted for judging is [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md). The numbers below are copied from that file. They are the runs on 2026-12-11. This README does not add a count that file does not have. Devnet demo transactions are collected in [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md). Until the first run, that page says pending first run.
+The execution record submitted for judging is [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md). The numbers below are copied from that file. They are the runs on 2026-12-11. This README does not add a count that file does not have. Devnet demo transactions are in [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md).
 
 | Suite | Tests | Result | Command |
 | --- | --- | --- | --- |
@@ -167,7 +167,7 @@ The program is on Solana devnet, at the same program id as the local demo.
 
 - Deploys are manual, so a later change to the program leaves the devnet build behind `main`. The build that is up is the last deploy slot on Explorer. [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) records a `solana program show` on the public RPC that matches the row above (data length 524,064 bytes, the same authority and slot). The ELF in that evidence tree is 544,896 bytes. `propose_admin` / `accept_admin` and the `deactivate_kyc` token-account freeze are not in the binary from that query.
 - The procedure, the rent math, and how to reproduce the build with `solana-verify` are in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). The deploy job writes the on-chain executable hash and the local build hash to the job summary.
-- The seven-step demo's devnet transaction table is [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md). Until the first run, that page says pending first run. The `devnet-run` Actions workflow writes the table and opens a pull request.
+- The seven-step demo's devnet transaction table is [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md). The `devnet-run` Actions workflow writes the table and opens a pull request.
 
 ## Demo link
 

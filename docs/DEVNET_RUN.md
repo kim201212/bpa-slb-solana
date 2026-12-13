@@ -1,10 +1,47 @@
 # Devnet run
 
-Pending first run.
-
-`scripts/devnet-run.ts` writes this page when the seven-step demo finishes on devnet. Until then there is no transaction table.
-
 | | |
 | --- | --- |
+| Timestamp | 2026-12-13T23:23:03.845Z |
 | Program | `DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo` |
-| Status | pending first run |
+| Commit | `a51a3d81fade8456badd7a2f07babd73813a47cb` |
+| Admin | `5E4mv3qFbzNg26HyaYPJdjR1yuEKcWATAxNu6LDR2GA6` |
+| Bond | `9RkkvwTFUKenw6RUJ2SJNNptYsD2RrYAKg2EPEmvtN7L` |
+| Bond id | 0 |
+
+The run follows the demo's seven steps on devnet: issuance and mint, coupons for quarters 1–11, a missed KPI report for quarter 12, an audit that matches that report, the step-up from 500 bp to 525 bp, coupons for quarters 12–20, and redemption. One transaction is an expected rejection: `crank_period` before the report deadline (`DeadlineNotReached`).
+
+| Step | Description | Signature | Explorer |
+| --- | --- | --- | --- |
+| Issuance | initialize_bond | `3aUdvron5zVz9iRkUBUEBqwGCFfmBKS7QWUCpML3WZZHcrTnZA5qEc8kSdJ5tzHtArjfphGANUbFrywZnCLySa9K` | https://explorer.solana.com/tx/3aUdvron5zVz9iRkUBUEBqwGCFfmBKS7QWUCpML3WZZHcrTnZA5qEc8kSdJ5tzHtArjfphGANUbFrywZnCLySa9K?cluster=devnet |
+| Issuance | set_schedule (20 quarters, observation quarter 12) | `4xXF23JdqUDJ3MhTUyr7xVpKTb3u1G6SfqCQbVnjdKm8RMwNuxhoU5Zb7AoY4uqbvG9nRUcgowyRE5ZhUhVcNEtr` | https://explorer.solana.com/tx/4xXF23JdqUDJ3MhTUyr7xVpKTb3u1G6SfqCQbVnjdKm8RMwNuxhoU5Zb7AoY4uqbvG9nRUcgowyRE5ZhUhVcNEtr?cluster=devnet |
+| Issuance | set_audit_policy | `brZXoggUGxcHrXfVsgcPMeB8CVUs1nrw4kmtqcdLqMPFBDA9oV1ueJiVLa38m7BCfxjoaST251ozYKCKNzJfEdd` | https://explorer.solana.com/tx/brZXoggUGxcHrXfVsgcPMeB8CVUs1nrw4kmtqcdLqMPFBDA9oV1ueJiVLa38m7BCfxjoaST251ozYKCKNzJfEdd?cluster=devnet |
+| Issuance | add_kyc | `22HkzTc45B4na3tnVkpR2Kr8kB4GPiqSYWom2ZC4SatbsZ6nq6yo1rEZRrRfywfheBPMnqDY8X1dMvVvAAKP8VGz` | https://explorer.solana.com/tx/22HkzTc45B4na3tnVkpR2Kr8kB4GPiqSYWom2ZC4SatbsZ6nq6yo1rEZRrRfywfheBPMnqDY8X1dMvVvAAKP8VGz?cluster=devnet |
+| Issuance | mint_to_investor (1000 units) | `5ja5uUHGRxv2LEk14uoQEoeDkG2NRdcXLLQ99wXvfbfQMUvcQXcJabt5ybxUQDiDxFVaDS3K6smZKkzwupXNcRsE` | https://explorer.solana.com/tx/5ja5uUHGRxv2LEk14uoQEoeDkG2NRdcXLLQ99wXvfbfQMUvcQXcJabt5ybxUQDiDxFVaDS3K6smZKkzwupXNcRsE?cluster=devnet |
+| Issuance | create payment mint | `4ZidLMmam2N4CtLsr9FUu3EatVXhTmXnyFAUkfJgA6EPKve4vXUrBhgzNqcc4WYWnc7AorgxuNcEvKm6DyYNzBEW` | https://explorer.solana.com/tx/4ZidLMmam2N4CtLsr9FUu3EatVXhTmXnyFAUkfJgA6EPKve4vXUrBhgzNqcc4WYWnc7AorgxuNcEvKm6DyYNzBEW?cluster=devnet |
+| Issuance | init_settlement | `31VSqenyC95uqGEhzZLi1SJ1gtceFPiXuzsfGrMgiWod5ovWmJFjN7rWktvafRz3Dur3fGE5fUcPuYyuzkXYKi3P` | https://explorer.solana.com/tx/31VSqenyC95uqGEhzZLi1SJ1gtceFPiXuzsfGrMgiWod5ovWmJFjN7rWktvafRz3Dur3fGE5fUcPuYyuzkXYKi3P?cluster=devnet |
+| Early coupons | quarter 1: crank_period, pay_coupon, open quarter 2 | `2Q5yAhNWbjFM17NtqBDtnXHBHizrai4oVirRjJzajU5DbU3SpiNo18g5CC2Zx5ieLVp8a2qTVNhpGDveWbAxSV1X` | https://explorer.solana.com/tx/2Q5yAhNWbjFM17NtqBDtnXHBHizrai4oVirRjJzajU5DbU3SpiNo18g5CC2Zx5ieLVp8a2qTVNhpGDveWbAxSV1X?cluster=devnet |
+| Early coupons | quarter 2: crank_period, pay_coupon, open quarter 3 | `26G1zxEwjhqXCnL53G5mgtFonLfLQy4QMhXM4oghUDZewuG6oavSgDp9hFREm6PETfZCeWgHpHQBNbjPpBf5YRuF` | https://explorer.solana.com/tx/26G1zxEwjhqXCnL53G5mgtFonLfLQy4QMhXM4oghUDZewuG6oavSgDp9hFREm6PETfZCeWgHpHQBNbjPpBf5YRuF?cluster=devnet |
+| Early coupons | quarter 3: crank_period, pay_coupon, open quarter 4 | `5JnUvLcxqGY3GusaCG14EndQEdtCtQz38hMMy8aJJGVH5KcZzzy25VMk498KT27cF5YxYVXdo1X3bMH9gS8SCui1` | https://explorer.solana.com/tx/5JnUvLcxqGY3GusaCG14EndQEdtCtQz38hMMy8aJJGVH5KcZzzy25VMk498KT27cF5YxYVXdo1X3bMH9gS8SCui1?cluster=devnet |
+| Early coupons | quarter 4: crank_period, pay_coupon, open quarter 5 | `3wumhtnNWoj3XxaRzuCcudypkvjaX7GJeddPxeWuFw5JH8EK5FETJt2BGTJZ4mhTSbN7vKZdekGXMQNzG3M98tyE` | https://explorer.solana.com/tx/3wumhtnNWoj3XxaRzuCcudypkvjaX7GJeddPxeWuFw5JH8EK5FETJt2BGTJZ4mhTSbN7vKZdekGXMQNzG3M98tyE?cluster=devnet |
+| Early coupons | quarter 5: crank_period, pay_coupon, open quarter 6 | `4wvuEvSX8QuFzM6hsUQNHh537DwZXD15qvNDJrjJJP9px4hyqVMxrLJaXYVxstVPeEvpMuskgBxGCfimwC1aETxK` | https://explorer.solana.com/tx/4wvuEvSX8QuFzM6hsUQNHh537DwZXD15qvNDJrjJJP9px4hyqVMxrLJaXYVxstVPeEvpMuskgBxGCfimwC1aETxK?cluster=devnet |
+| Early coupons | quarter 6: crank_period, pay_coupon, open quarter 7 | `3G5s38ZoS2JfEgqiwrxTszMMRYN4vyxYbzJ8eFQnxJUKyvjLveJsywJKduzzckpmuLHdhocj9CPW3BxxSfxzkvT7` | https://explorer.solana.com/tx/3G5s38ZoS2JfEgqiwrxTszMMRYN4vyxYbzJ8eFQnxJUKyvjLveJsywJKduzzckpmuLHdhocj9CPW3BxxSfxzkvT7?cluster=devnet |
+| Early coupons | quarter 7: crank_period, pay_coupon, open quarter 8 | `4ATbmx3Zb8WVGU8kZ4NYJAop6psv6XR1f4onmKXqCAo3CEDsC6GGL6y1jhqdcUhZHNwoDQGr7rjctkeUWUTA3RdX` | https://explorer.solana.com/tx/4ATbmx3Zb8WVGU8kZ4NYJAop6psv6XR1f4onmKXqCAo3CEDsC6GGL6y1jhqdcUhZHNwoDQGr7rjctkeUWUTA3RdX?cluster=devnet |
+| Early coupons | quarter 8: crank_period, pay_coupon, open quarter 9 | `4jNZrQRrxnp1nDwiZbYTKXGjWd967Poqh7WfTmvuPsEXu3ZrkqcS7Mrh5Hnvgr5C58ESmrJMD1G85RjLnsQtvDip` | https://explorer.solana.com/tx/4jNZrQRrxnp1nDwiZbYTKXGjWd967Poqh7WfTmvuPsEXu3ZrkqcS7Mrh5Hnvgr5C58ESmrJMD1G85RjLnsQtvDip?cluster=devnet |
+| Early coupons | quarter 9: crank_period, pay_coupon, open quarter 10 | `2vdFBMktmcBJfATWuCR4Uae1d6WPLgZzj15kZQ158G4QWmJC29vSh1UZTtSabqm3dtAzaRLRMC3KyBwzmdEEk9QC` | https://explorer.solana.com/tx/2vdFBMktmcBJfATWuCR4Uae1d6WPLgZzj15kZQ158G4QWmJC29vSh1UZTtSabqm3dtAzaRLRMC3KyBwzmdEEk9QC?cluster=devnet |
+| Early coupons | quarter 10: crank_period, pay_coupon, open quarter 11 | `5j6CDTAmkgNrBGP6oSK6HjBna8asJgQYYm9oHfJtrPqsw8nnTWzAzjDAkAU9ARYP6zYXCV4J95n3D3xw3Sna4F64` | https://explorer.solana.com/tx/5j6CDTAmkgNrBGP6oSK6HjBna8asJgQYYm9oHfJtrPqsw8nnTWzAzjDAkAU9ARYP6zYXCV4J95n3D3xw3Sna4F64?cluster=devnet |
+| Early coupons | quarter 11: crank_period, pay_coupon, open quarter 12 | `3Yt27RVHYonV9VHoMsxVQtXC5qrg1VytUjDh3yurssfLuzeS1qJbXS9UK9NJuCpGWWPeo2JhMDk3BLBhPYyFn9hn` | https://explorer.solana.com/tx/3Yt27RVHYonV9VHoMsxVQtXC5qrg1VytUjDh3yurssfLuzeS1qJbXS9UK9NJuCpGWWPeo2JhMDk3BLBhPYyFn9hn?cluster=devnet |
+| Rejection | crank_period before the report deadline (DeadlineNotReached) | `129gKYXr8JRR4uNvUeYi2YevCF1KYVDo8JJwCddFVxy4NmrkHiWwVRydashezPkqmEMJybSjnAPP4Ws1m71FtJKv` | https://explorer.solana.com/tx/129gKYXr8JRR4uNvUeYi2YevCF1KYVDo8JJwCddFVxy4NmrkHiWwVRydashezPkqmEMJybSjnAPP4Ws1m71FtJKv?cluster=devnet |
+| KPI report | submit_kpi_report quarter 12 miss (6.228%) | `3G9jHYx7MtWkrxjWvS8Wnu9cUX1UpFSYgT8jTEgm3DX5UViGkNfkhG5xfqWhxobMqvA7oz6WKKN6qYjXKZx9odJD` | https://explorer.solana.com/tx/3G9jHYx7MtWkrxjWvS8Wnu9cUX1UpFSYgT8jTEgm3DX5UViGkNfkhG5xfqWhxobMqvA7oz6WKKN6qYjXKZx9odJD?cluster=devnet |
+| Audit | submit_audit match on the quarter 12 miss | `3XFubVbeDd3RcqWh6QEu1NprcFKQ3oBx1yPHp9jig9gN8ENWQnP3GZSLNscW9xfffmTrguy2ozw9kP2PeNWXQ5rA` | https://explorer.solana.com/tx/3XFubVbeDd3RcqWh6QEu1NprcFKQ3oBx1yPHp9jig9gN8ENWQnP3GZSLNscW9xfffmTrguy2ozw9kP2PeNWXQ5rA?cluster=devnet |
+| Rate step-up | crank_period quarter 12 steps the coupon from 500 bp to 525 bp | `LS9nwu28hQL9KFAtdTnwNgFiSW6GCDY9tsgWqTcj8CMhMqMbQahQTgjr891Zh1KxFcB6pRobHKtjdrbHA9hvXbF` | https://explorer.solana.com/tx/LS9nwu28hQL9KFAtdTnwNgFiSW6GCDY9tsgWqTcj8CMhMqMbQahQTgjr891Zh1KxFcB6pRobHKtjdrbHA9hvXbF?cluster=devnet |
+| Coupon | quarter 12 pay_coupon at 500 bp, then open quarter 13 | `nXGxEGWQUZEH85PKSewV3FKKgxiogpBjpfekgfxQWJQeSPFk9MgaH3g8CvND3xJ1Rxw3FbqyopgkfMuehMsKCsw` | https://explorer.solana.com/tx/nXGxEGWQUZEH85PKSewV3FKKgxiogpBjpfekgfxQWJQeSPFk9MgaH3g8CvND3xJ1Rxw3FbqyopgkfMuehMsKCsw?cluster=devnet |
+| Coupon | quarter 13: crank_period, pay_coupon at 525 bp, open quarter 14 | `4PkRFqCxFgwWwWciqm1PxjRojXWsKxqGRHwxWVnJSVDrTL7Hq43ZtUMnqQEmep5JBnZAd5MRY5ftc6Un3ogQwap5` | https://explorer.solana.com/tx/4PkRFqCxFgwWwWciqm1PxjRojXWsKxqGRHwxWVnJSVDrTL7Hq43ZtUMnqQEmep5JBnZAd5MRY5ftc6Un3ogQwap5?cluster=devnet |
+| Coupon | quarter 14: crank_period, pay_coupon at 525 bp, open quarter 15 | `3GcVrrMbpnRFoAWf99gbhNVEnVA9AjcjL7UMuAkL11aocsGjmnBiT8e9oRL9ePh3TLnC198vgzn5WZ86DTrjYEtC` | https://explorer.solana.com/tx/3GcVrrMbpnRFoAWf99gbhNVEnVA9AjcjL7UMuAkL11aocsGjmnBiT8e9oRL9ePh3TLnC198vgzn5WZ86DTrjYEtC?cluster=devnet |
+| Coupon | quarter 15: crank_period, pay_coupon at 525 bp, open quarter 16 | `2JCou6YnZikDUDKXFxBtNkPTAUUgVPjwVyr93xzxGaENfi9HGuJ5Af7u38yA8njwGmu69rruL8TfKokxfeak8UCR` | https://explorer.solana.com/tx/2JCou6YnZikDUDKXFxBtNkPTAUUgVPjwVyr93xzxGaENfi9HGuJ5Af7u38yA8njwGmu69rruL8TfKokxfeak8UCR?cluster=devnet |
+| Coupon | quarter 16: crank_period, pay_coupon at 525 bp, open quarter 17 | `4des1BTcs5XC69AQHKd3X2Z9pWk8n4oZD1LoGVs25L9mHw1zTLURSRohStfaxHu5d2Zb3SsNXdfoT1yt8WrZn1MY` | https://explorer.solana.com/tx/4des1BTcs5XC69AQHKd3X2Z9pWk8n4oZD1LoGVs25L9mHw1zTLURSRohStfaxHu5d2Zb3SsNXdfoT1yt8WrZn1MY?cluster=devnet |
+| Coupon | quarter 17: crank_period, pay_coupon at 525 bp, open quarter 18 | `cstLGWLwHnT9anet5jVcBJCBcTAQZPDCNVtBCPfUQSq4uyZDE6RUUusfBG8PtCexFxnqkAynUToMuVwdz4ba8or` | https://explorer.solana.com/tx/cstLGWLwHnT9anet5jVcBJCBcTAQZPDCNVtBCPfUQSq4uyZDE6RUUusfBG8PtCexFxnqkAynUToMuVwdz4ba8or?cluster=devnet |
+| Coupon | quarter 18: crank_period, pay_coupon at 525 bp, open quarter 19 | `5zrq2HVrZJTyJrBPzhKX3yTcJjrvSTpnV6EVSB1U5MdnzYQDA8gfZWeSjTevHBRq8HGwXyyk9FiDNeFXhZEszrus` | https://explorer.solana.com/tx/5zrq2HVrZJTyJrBPzhKX3yTcJjrvSTpnV6EVSB1U5MdnzYQDA8gfZWeSjTevHBRq8HGwXyyk9FiDNeFXhZEszrus?cluster=devnet |
+| Coupon | quarter 19: crank_period, pay_coupon at 525 bp, open quarter 20 | `4S4orGLdZ2WJobSvC9aPK5WwmS9MvoJQNQKjEhJ4Gmq6z85W3S3SvZ5HXQmuXZrkTUx7xrPA5j2mSdWahhamQtbw` | https://explorer.solana.com/tx/4S4orGLdZ2WJobSvC9aPK5WwmS9MvoJQNQKjEhJ4Gmq6z85W3S3SvZ5HXQmuXZrkTUx7xrPA5j2mSdWahhamQtbw?cluster=devnet |
+| Coupon | quarter 20: crank_period and pay_coupon at 525 bp | `5UspqnZn9QUEGr2BAjryywTY4mfn2LAmifr7UbPkEApUHTiCkcJPNzBrubQccdHihnsMNWcSmcrw7yJhmWHWcWVS` | https://explorer.solana.com/tx/5UspqnZn9QUEGr2BAjryywTY4mfn2LAmifr7UbPkEApUHTiCkcJPNzBrubQccdHihnsMNWcSmcrw7yJhmWHWcWVS?cluster=devnet |
+| Redeem | fund_principal and redeem_principal | `5KCS8CRwuh2AM2ZycRYNwJxEWf6cRKRJeCavFYVA5Vi3Yy9GDQhhv3NTq35svozYfaovV7SuWUVQWFuS5CZb57pB` | https://explorer.solana.com/tx/5KCS8CRwuh2AM2ZycRYNwJxEWf6cRKRJeCavFYVA5Vi3Yy9GDQhhv3NTq35svozYfaovV7SuWUVQWFuS5CZb57pB?cluster=devnet |

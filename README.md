@@ -12,7 +12,7 @@ Busan Blockchain Hackathon 2026 · Track 01 Busan RWA
 
 ## 테스트 증빙 / Test evidence
 
-심사에 제출하는 실행 기록은 [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)에 있습니다. 온체인 스위트, 프론트엔드 빌드, 플러그인 테스트의 통과 수, 명령별 매트릭스, devnet 프로그램 계정을 적었습니다. devnet 데모 트랜잭션은 [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)에 모입니다. 첫 실행 전에는 pending first run입니다.
+심사에 제출하는 실행 기록은 [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)에 있습니다. 온체인 스위트, 프론트엔드 빌드, 플러그인 테스트의 통과 수, 명령별 매트릭스, devnet 프로그램 계정을 적었습니다. devnet 데모 트랜잭션은 [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)에 있습니다.
 
 ## 한눈에 보기
 
@@ -150,7 +150,7 @@ python3 -m unittest discover -s tests/plugin
 
 - 배포는 수동이라, 위 커밋 이후에 프로그램이 바뀌면 devnet의 빌드는 `main`보다 늦습니다. 지금 올라간 빌드는 Explorer의 마지막 배포 슬롯으로 확인할 수 있습니다.
 - 절차, 비용 계산, `solana-verify`로 재현하는 방법은 [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md)에 있습니다. 배포 잡은 온체인 실행 파일 해시와 로컬 빌드 해시를 잡 요약에 적습니다.
-- 일곱 단계 데모의 devnet 트랜잭션 표는 [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)입니다. 첫 실행 전에는 pending first run입니다. Actions의 `devnet-run` 워크플로가 그 표를 쓰고 풀 리퀘스트를 엽니다.
+- 일곱 단계 데모의 devnet 트랜잭션 표는 [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)입니다. Actions의 `devnet-run` 워크플로가 그 표를 쓰고 풀 리퀘스트를 엽니다.
 
 ## 공개 데모 페이지 (devnet, ~2026-12-15)
 

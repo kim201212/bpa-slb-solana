@@ -10,6 +10,7 @@ Map of the documents in this repository. Start with the README in your language,
 | [README.en.md](../README.en.md) | The same introduction in English. Its test counts are copied from [TEST_EVIDENCE.md](TEST_EVIDENCE.md) (run on 2026-12-11). |
 | [SECURITY.md](../SECURITY.md) | Threat model, the role and permission table taken from `programs/slb_bond`, known limitations, and the rejection tests in `tests/`. |
 | [TEST_EVIDENCE.md](TEST_EVIDENCE.md) | The execution record: suite counts, the instruction matrix, the devnet `solana program show` output, and how to reproduce the runs. |
+| [DEVNET_RUN.md](DEVNET_RUN.md) | The seven-step demo's devnet transaction table. Each row is a signature and its Explorer link. [TEST_EVIDENCE.md](TEST_EVIDENCE.md) points here. |
 | [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) | Click order and on-screen wording for the judged demo. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Accounts, PDA seeds, every instruction, the audit rules, the 161-byte message, and the private-channel disclosure. |
 | [DEMO.md](DEMO.md) | The headless runner, `npm run demo`. |
