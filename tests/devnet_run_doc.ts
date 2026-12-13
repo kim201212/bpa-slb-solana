@@ -155,12 +155,42 @@ describe("devnet run record", () => {
     assert.isFalse(deadlineRejection(null));
   });
 
-  it("matches the pending pages committed in the repo", () => {
+  it("keeps the committed devnet pages well formed", () => {
     const run = fs.readFileSync(path.join(ROOT, "docs/DEVNET_RUN.md"), "utf8");
-    assert.equal(run, pendingDevnetRun());
     const evidence = fs.readFileSync(path.join(ROOT, "docs/TEST_EVIDENCE.md"), "utf8");
-    assert.include(evidence, `${EVIDENCE_START}\n${pendingEvidenceBody()}${EVIDENCE_END}`);
+    assert.notMatch(run, /\[[\s\d,]{80,}\]/);
+    const urls = run.match(/https?:\/\/\S+|wss?:\/\/\S+/g) ?? [];
+    for (const url of urls) {
+      assert.match(url, /^https:\/\/explorer\.solana\.com\/tx\/[1-9A-HJ-NP-Za-km-z]+\?cluster=devnet$/);
+    }
+    assert.include(run, PROGRAM_ID_TEXT);
+    const start = evidence.indexOf(EVIDENCE_START);
+    const end = evidence.indexOf(EVIDENCE_END);
+    assert.isAbove(end, start);
+    const marked = evidence.slice(start + EVIDENCE_START.length, end);
+    if (run === pendingDevnetRun()) {
+      assert.include(evidence, `${EVIDENCE_START}\n${pendingEvidenceBody()}${EVIDENCE_END}`);
+    } else {
+      assert.notInclude(run, "Pending first run");
+      assert.notInclude(run, "pending first run");
+      assert.include(run, "DeadlineNotReached");
+      assert.include(run, "| Step | Description | Signature | Explorer |");
+      const linked = [...run.matchAll(/https:\/\/explorer\.solana\.com\/tx\/([1-9A-HJ-NP-Za-km-z]+)\?cluster=devnet/g)].map(
+        (match) => match[1],
+      );
+      assert.isAtLeast(linked.length, 1);
+      for (const signature of linked) {
+        assert.include(run, `\`${signature}\``);
+      }
+      assert.include(marked, "[DEVNET_RUN.md](DEVNET_RUN.md)");
+      assert.include(marked, PROGRAM_ID_TEXT);
+      assert.notInclude(marked, "Pending first run");
+      assert.notMatch(marked, /https?:\/\//);
+    }
     assert.include(fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), "docs/DEVNET_RUN.md");
     assert.include(fs.readFileSync(path.join(ROOT, "README.en.md"), "utf8"), "docs/DEVNET_RUN.md");
+    assert.include(fs.readFileSync(path.join(ROOT, "docs/INDEX.md"), "utf8"), "DEVNET_RUN.md");
+    assert.notInclude(fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), "pending first run");
+    assert.notInclude(fs.readFileSync(path.join(ROOT, "README.en.md"), "utf8"), "pending first run");
   });
 });
