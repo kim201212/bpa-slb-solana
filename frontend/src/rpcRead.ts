@@ -33,17 +33,14 @@ const READ_METHODS = new Set<string>([
 ]);
 
 /**
- * Blockhash, send, and confirm. These retry any error and rotate endpoints.
- * Signature status is not here: a null from the first node is a successful
- * answer, and it must not hide a node that already saw the signature.
+ * How many times one endpoint may refetch a blockhash and sign again, and the
+ * short waits between those tries. The next URL is a new connection.
  */
-const TX_METHODS = new Set<string>([
-  "getLatestBlockhash",
-  "getLatestBlockhashAndContext",
-  "sendRawTransaction",
-  "sendTransaction",
-  "confirmTransaction",
-]);
+export const FRESH_BLOCKHASH_ATTEMPTS = 3;
+export const FRESH_BLOCKHASH_BACKOFF_MS = [200, 400] as const;
+
+/** RPC-node resubmits. Finite, so a stuck forward returns and a fresh blockhash can be signed. */
+export const SEND_MAX_RETRIES = 2;
 
 export function readRpcUrls(configured: string): string[] {
   if (isLoopback(configured)) {
@@ -164,8 +161,9 @@ function delay(ms: number): Promise<void> {
 
 /**
  * Five attempts. Every failure, including a struct error from a null-id body,
- * waits and the next attempt uses the next caller. Callers are the RPC pool,
- * so this rotates endpoints. Re-sending the same signed bytes is the caller's job.
+ * waits and the next attempt uses the next caller. Re-sending the same signed
+ * bytes is the caller's job. A blockhash send does not use this: the blockhash
+ * has to be fetched again on the connection that sends.
  */
 export async function withRpcRetry<T>(
   calls: readonly (() => Promise<T>)[],
@@ -186,6 +184,90 @@ export async function withRpcRetry<T>(
     }
   }
   throw new Error(last === undefined ? "rpc send failed" : publicRpcError(last));
+}
+
+const HALT_SEND = Symbol("haltSend");
+
+/** The previous signature might still land. Do not sign another blockhash. */
+export function haltSend(err: Error): Error {
+  (err as Error & { [HALT_SEND]?: true })[HALT_SEND] = true;
+  return err;
+}
+
+export function isHaltSend(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { [HALT_SEND]?: true })[HALT_SEND] === true;
+}
+
+/**
+ * Simulation or confirmation lost the blockhash. The signed bytes are done:
+ * the next try needs a blockhash from the connection that will send them.
+ */
+export function isBlockhashRetryable(err: unknown): boolean {
+  const logs = err instanceof Error ? ((err as Error & { logs?: string[] }).logs ?? []).join("\n") : "";
+  const text = `${err instanceof Error ? err.name : ""} ${rpcFailureText(err)}\n${logs}`;
+  return /blockhash not found|blockhashnotfound|block height exceeded|blockhash expired|transactionexpiredblockheightexceeded/i.test(
+    text,
+  );
+}
+
+function asPublicError(err: unknown): Error {
+  const message = publicRpcError(err);
+  const text = message === "" ? "rpc send failed" : message;
+  if (err instanceof Error && err.message === text) {
+    return err;
+  }
+  const wrapped = new Error(text);
+  if (!(err instanceof Error)) {
+    return wrapped;
+  }
+  const signature = (err as Error & { attemptedSignature?: unknown }).attemptedSignature;
+  if (typeof signature === "string" && signature !== "") {
+    (wrapped as Error & { attemptedSignature: string }).attemptedSignature = signature;
+  }
+  if (isHaltSend(err)) {
+    haltSend(wrapped);
+  }
+  return wrapped;
+}
+
+/**
+ * Try each endpoint a few times. The callback fetches the blockhash and sends
+ * on that same URL. A missing blockhash, an expired block height, or a flaky
+ * RPC body waits a short time and runs the callback again. Any other error stops.
+ */
+export async function sendWithFreshBlockhash<T>(
+  endpoints: readonly string[],
+  attempt: (url: string) => Promise<T>,
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<T> {
+  if (endpoints.length === 0) {
+    throw new Error("rpc send has no endpoint");
+  }
+  let last: unknown;
+  for (let endpointIndex = 0; endpointIndex < endpoints.length; endpointIndex += 1) {
+    const url = endpoints[endpointIndex];
+    for (let attemptIndex = 0; attemptIndex < FRESH_BLOCKHASH_ATTEMPTS; attemptIndex += 1) {
+      try {
+        return await attempt(url);
+      } catch (err) {
+        last = err;
+        const retry = isBlockhashRetryable(err) || isRetryableRpcError(err);
+        if (isHaltSend(err) || !retry) {
+          throw asPublicError(err);
+        }
+        const moreHere = attemptIndex < FRESH_BLOCKHASH_ATTEMPTS - 1;
+        const moreEndpoints = endpointIndex < endpoints.length - 1;
+        if (!moreHere && !moreEndpoints) {
+          break;
+        }
+        const pause = moreHere
+          ? FRESH_BLOCKHASH_BACKOFF_MS[Math.min(attemptIndex, FRESH_BLOCKHASH_BACKOFF_MS.length - 1)]
+          : FRESH_BLOCKHASH_BACKOFF_MS[0];
+        await sleep(pause);
+      }
+    }
+  }
+  throw asPublicError(last);
 }
 
 export type SignatureOutcome = "absent" | "landed" | "rejected" | "unchecked";
@@ -375,7 +457,11 @@ async function balanceReading(
 
 type RpcMethod = (...args: unknown[]) => Promise<unknown>;
 
-/** Reads retry rate limits and bad RPC bodies. Blockhash, send, and confirm retry any error and rotate. */
+/**
+ * Reads retry rate limits and bad RPC bodies. Blockhash, send, and confirm are
+ * not rotated here: a blockhash from one node is not valid on another.
+ * `sendWithFreshBlockhash` fetches and sends on one connection.
+ */
 export function resilientConnection(urls: readonly string[]): Connection {
   const pool = urls.map((url) => new Connection(url, "confirmed"));
   const primary = pool[0];
@@ -398,9 +484,9 @@ export function resilientConnection(urls: readonly string[]): Connection {
         return (...args: unknown[]) =>
           maxBalanceAcross(pool.map((connection) => () => callMethod(connection, prop, args)));
       }
-      if (typeof prop === "string" && (TX_METHODS.has(prop) || READ_METHODS.has(prop))) {
-        const run = TX_METHODS.has(prop) ? withRpcRetry : readWithFallback;
-        return (...args: unknown[]) => run(pool.map((connection) => () => callMethod(connection, prop, args)));
+      if (typeof prop === "string" && READ_METHODS.has(prop)) {
+        return (...args: unknown[]) =>
+          readWithFallback(pool.map((connection) => () => callMethod(connection, prop, args)));
       }
       const value: unknown = Reflect.get(target, prop, receiver);
       if (typeof value === "function") {

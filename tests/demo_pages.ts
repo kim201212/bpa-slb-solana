@@ -61,4 +61,26 @@ describe("devnet demo page", () => {
     assert.notInclude(stage, "VITE_DEMO_FUNDER_KEYPAIR");
     assert.notInclude(stage, "VITE_RPC_URL");
   });
+
+  it("sends the start transfer with a confirmed blockhash from the same connection", () => {
+    const chain = read("frontend/src/chain.ts");
+    const rpc = read("frontend/src/rpcRead.ts");
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nfunction bondPda("));
+    const fund = chain.slice(chain.indexOf("async function fundFromDemoWallet"), chain.indexOf("function client("));
+    assert.include(fund, "demoFunder()");
+    assert.include(fund, "send(connection, funder,");
+    assert.include(fund, "maySignFreshBlockhash");
+    assert.include(sendFn, "sendWithFreshBlockhash(demoRpcUrls()");
+    assert.include(sendFn, 'getLatestBlockhashAndContext("confirmed")');
+    assert.include(sendFn, 'preflightCommitment: "confirmed"');
+    assert.include(sendFn, "maxRetries: SEND_MAX_RETRIES");
+    assert.include(sendFn, "endpoint.confirmTransaction");
+    assert.include(rpc, "isBlockhashRetryable");
+    assert.include(rpc, "blockhash not found");
+    assert.notMatch(sendFn, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(fund, /console\.(log|debug|info|warn|error)\(/);
+    const provider = chain.slice(chain.indexOf("function client("), chain.indexOf("export function demoConnection"));
+    assert.include(provider, "sendAndConfirm");
+    assert.include(provider, "send(connection, admin, tx.instructions");
+  });
 });
