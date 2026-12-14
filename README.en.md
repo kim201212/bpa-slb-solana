@@ -10,6 +10,12 @@ Busan Blockchain Hackathon 2026 · Track 01 Busan RWA
 
 > Hackathon prototype. The issuer, verifier, and auditor keys, the supply figures, and the payment token are stand-ins. [What is real and what is a stand-in](#what-is-real-and-what-is-a-stand-in) separates them.
 
+- Live demo (devnet): https://kim201212.github.io/bpa-slb-solana/
+- Devnet transaction record (32 transactions, from issuance to redemption): [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)
+- Program on Solana Explorer (devnet): https://explorer.solana.com/address/DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo?cluster=devnet
+- Verifiable build: [verify the executable hash](#verifiable-build)
+- Test evidence: [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)
+
 The role table, the limitations, and the rejection tests are in [SECURITY.md](SECURITY.md). A map of the docs is in [docs/INDEX.md](docs/INDEX.md).
 
 ## Summary
@@ -167,7 +173,10 @@ The program is on Solana devnet, at the same program id as the local demo.
 
 - Deploys are manual, so a later change to the program leaves the devnet build behind `main`. The build that is up is the last deploy slot on Explorer. [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) records a `solana program show` on the public RPC that matches the row above (data length 524,064 bytes, the same authority and slot). The ELF in that evidence tree is 544,896 bytes. `propose_admin` / `accept_admin` and the `deactivate_kyc` token-account freeze are not in the binary from that query.
 - The procedure and the rent math are in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). The deploy job ships the `solana-verify` build, writes the on-chain executable hash and that build's hash to the job summary, and fails when they differ.
-- The executable hash is in the deploy run summary. Anyone can reproduce it for the same commit. The workspace `Cargo.toml` and the release profile are at the repository root, and from that root `slb_bond` resolves to `programs/slb_bond`, so the mount path stays the default (the repository root). Docker and solana-verify 0.6.1 are required. The default architecture is v0, so the command passes `--arch v3` and the same image the workflow uses. Answer no if the tool asks to upload verification data.
+
+### Verifiable build
+
+The executable hash is in the deploy run summary. Anyone can reproduce it for the same commit. The workspace `Cargo.toml` and the release profile are at the repository root, and from that root `slb_bond` resolves to `programs/slb_bond`, so the mount path stays the default (the repository root). Docker and solana-verify 0.6.1 are required. The default architecture is v0, so the command passes `--arch v3` and the same image the workflow uses. Answer no if the tool asks to upload verification data.
 
 ```bash
 solana-verify verify-from-repo \
@@ -187,11 +196,11 @@ solana-verify verify-from-repo \
 
 Public page: https://kim201212.github.io/bpa-slb-solana/
 
-**Available after devnet redeploy.** A request to that URL on 2026-12-13 returned HTTP 404. [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) records the same 404 on 2026-12-11. Until the page is up, the demo is `npm run stage` at http://127.0.0.1:5173.
+The page is up. A request to that URL on 2026-12-13 returned HTTP 404, and [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) records the same 404 on 2026-12-11. The local demo is still `npm run stage` at http://127.0.0.1:5173.
 
 Publishing the page is GitHub Pages by default, with `vercel.json` as an alternative. `npm run stage` stays the local validator, the airdrop, and the Vite channel stand-in.
 
-The page goes out once Hyunggi puts a new devnet key (a JSON array) in the Actions secret **`DEVNET_DEMO_FUNDER_KEYPAIR`** and sets Settings → Pages → source to **GitHub Actions**. That key is not the deploy authority key (`DEVNET_DEPLOYER_KEYPAIR`). It is inlined into the public JavaScript, so it holds devnet SOL only. The steps are in [docs/DEMO_PAGES.md](docs/DEMO_PAGES.md).
+The published page inlines a devnet key (a JSON array) from the Actions secret **`DEVNET_DEMO_FUNDER_KEYPAIR`**, with Settings → Pages → source set to **GitHub Actions**. That key is not the deploy authority key (`DEVNET_DEPLOYER_KEYPAIR`). It holds devnet SOL only. The steps are in [docs/DEMO_PAGES.md](docs/DEMO_PAGES.md).
 
 ## What is real and what is a stand-in
 
