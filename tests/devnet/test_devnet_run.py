@@ -151,6 +151,33 @@ class DeployVerifyWorkflowTest(unittest.TestCase):
         self.assertNotIn('echo "$RPC_URL"', self.text)
         self.assertNotIn('echo "$DEVNET_RPC_URL"', self.text)
 
+    def test_cluster_commands_pass_the_deployer_keypair(self) -> None:
+        deployer = '"$RUNNER_TEMP/deployer.json"'
+        show = self.text.split('solana program show "$PROGRAM_ID"', 1)[1][:240]
+        self.assertIn('--url "$RPC_URL"', show)
+        self.assertIn(f"--keypair {deployer}", show)
+        account = self.text.split('solana account "$buffer"', 1)[1][:240]
+        self.assertIn('--url "$RPC_URL"', account)
+        self.assertIn(f"--keypair {deployer}", account)
+        for command in (
+            'solana program extend "$PROGRAM_ID"',
+            "solana program deploy \\",
+            'solana program close "$buffer"',
+        ):
+            window = self.text.split(command, 1)[1][:400]
+            self.assertIn('--url "$RPC_URL"', window, command)
+            self.assertIn(f"--keypair {deployer}", window, command)
+        program_hash = self.text.split("solana-verify get-program-hash", 1)[1][:200]
+        self.assertIn('--url "$RPC_URL"', program_hash)
+        # solana-verify 0.6.1 rejects --keypair on this subcommand.
+        self.assertNotIn("--keypair", program_hash)
+        config = self.text.split("solana config set", 1)[1][:280]
+        self.assertIn(f"--keypair {deployer}", config)
+        self.assertIn('--url "$RPC_URL"', config)
+        self.assertIn(">/dev/null", config)
+        self.assertNotIn("echo ", config.split(">/dev/null", 1)[0])
+        self.assertIn('echo "solana config set failed."', self.text)
+
     def test_docs_show_how_to_reproduce_the_executable(self) -> None:
         command_bits = (
             "verify-from-repo",
