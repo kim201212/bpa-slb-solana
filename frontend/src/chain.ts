@@ -44,13 +44,14 @@ import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment
 import { browserChannelClient } from "./browserChannel";
 import { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, usesBrowserChannel } from "./demoMode";
 import {
+  haltSend,
   judgeSignature,
   maySignFreshBlockhash,
   publicRpcError,
-  RPC_SEND_ATTEMPTS,
-  RPC_SEND_BACKOFF_MS,
   resilientConnection,
   rpcHost,
+  SEND_MAX_RETRIES,
+  sendWithFreshBlockhash,
   type SignatureOutcome,
 } from "./rpcRead";
 import {
@@ -1445,8 +1446,8 @@ async function fundFromDemoWallet(connection: Connection, pubkey: PublicKey, tar
       `Demo funder ${funder.publicKey.toBase58()} has ${funderBalance} lamports and this visit needs ${lamports}. Send devnet SOL to that address. The key is ${FUNDER_SECRET_NAME}.`,
     );
   }
-  // One transfer. `send` retries the same signed bytes and only signs a new
-  // blockhash after the previous signature is known not to have landed.
+  // One transfer. A missing blockhash signs again only after this signature
+  // is known not to have landed.
   try {
     const signature = await send(connection, funder, [
       SystemProgram.transfer({
@@ -1466,10 +1467,21 @@ async function fundFromDemoWallet(connection: Connection, pubkey: PublicKey, tar
 }
 
 function client(connection: Connection): SlbProgram {
-  const provider = new AnchorProvider(connection, new Wallet(demoAdmin()), {
+  const admin = demoAdmin();
+  const provider = new AnchorProvider(connection, new Wallet(admin), {
     commitment: "confirmed",
     preflightCommitment: "confirmed",
+    maxRetries: SEND_MAX_RETRIES,
   });
+  // `.rpc()` signs and sends through the provider. Pair the blockhash with the
+  // send here, the same way `send` does for the funder transfer.
+  provider.sendAndConfirm = async (tx, signers) => {
+    if (!(tx instanceof Transaction)) {
+      throw new Error("demo sends a legacy transaction");
+    }
+    const extra = (signers ?? []).filter((signer): signer is Keypair => signer instanceof Keypair);
+    return send(connection, admin, tx.instructions, extra);
+  };
   return new Program(idl as Idl, provider) as unknown as SlbProgram;
 }
 
@@ -1795,7 +1807,7 @@ async function settledSignature(
   if (!maySignFreshBlockhash(outcome)) {
     const error = lastError instanceof Error ? lastError : new Error("transaction status unknown after send");
     noteAttempt(error, signature);
-    throw error;
+    throw haltSend(error);
   }
   return null;
 }
@@ -1808,42 +1820,42 @@ async function send(
 ): Promise<string> {
   let previous: string | null = null;
   let lastError: unknown;
-  // A second signature is a different transaction. It is built only after the
-  // first signature is known to be absent or rejected, and that check is
-  // repeated after the blockhash fetch, which itself retries for several seconds.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let signature: string | null = null;
+  // One Connection per URL. Blockhash, send, and confirm all use that object.
+  // A new signature is built only after the previous one is absent or rejected,
+  // and that check runs after the fresh blockhash fetch, immediately before signing.
+  const endpoints = new Map<string, Connection>();
+  return sendWithFreshBlockhash(demoRpcUrls(), async (url) => {
+    let endpoint = endpoints.get(url);
+    if (endpoint === undefined) {
+      endpoint = new Connection(url, "confirmed");
+      endpoints.set(url, endpoint);
+    }
+    const fetched = await endpoint.getLatestBlockhashAndContext("confirmed");
+    const latest = fetched.value;
+    if (previous !== null) {
+      const kept = await settledSignature(connection, previous, lastError);
+      if (kept !== null) {
+        return kept;
+      }
+    }
+    const tx = new Transaction({ feePayer: payer.publicKey, recentBlockhash: latest.blockhash }).add(
+      ...instructions,
+    );
+    tx.sign(payer, ...extraSigners);
+    const signed = tx.signature;
+    if (signed === null) {
+      throw new Error("transaction was not signed");
+    }
+    const signature = utils.bytes.bs58.encode(signed);
     try {
-      const latest = await connection.getLatestBlockhash("confirmed");
-      if (previous !== null) {
-        const kept = await settledSignature(connection, previous, lastError);
-        if (kept !== null) {
-          return kept;
-        }
-      }
-      const tx = new Transaction({ feePayer: payer.publicKey, recentBlockhash: latest.blockhash }).add(
-        ...instructions,
-      );
-      tx.sign(payer, ...extraSigners);
-      const signed = tx.signature;
-      if (signed === null) {
-        throw new Error("transaction was not signed");
-      }
-      signature = utils.bytes.bs58.encode(signed);
-      const raw = tx.serialize();
-      const sentSig: string =
-        previous === null
-          ? await connection.sendRawTransaction(raw, {
-              skipPreflight: false,
-              preflightCommitment: "confirmed",
-            })
-          : await sendRawChecking(connection, previous, raw, lastError);
-      // The checker returns the first signature when that one landed while this one was waiting to be sent.
-      if (sentSig === previous) {
-        return sentSig;
-      }
+      const sentSig = await endpoint.sendRawTransaction(tx.serialize(), {
+        skipPreflight: false,
+        preflightCommitment: "confirmed",
+        maxRetries: SEND_MAX_RETRIES,
+        minContextSlot: fetched.context.slot,
+      });
       previous = sentSig;
-      const result = await connection.confirmTransaction(
+      const result = await endpoint.confirmTransaction(
         {
           signature: sentSig,
           blockhash: latest.blockhash,
@@ -1856,67 +1868,17 @@ async function send(
       }
       return sentSig;
     } catch (err) {
-      lastError = err;
-      const watch: string | null = signature ?? previous;
-      if (watch !== null) {
-        noteAttempt(err, watch);
-        const kept = await settledSignature(connection, watch, err);
-        if (kept !== null) {
-          return kept;
-        }
-        previous = watch;
+      const error = err instanceof Error ? err : new Error(publicRpcError(err));
+      lastError = error;
+      noteAttempt(error, signature);
+      const kept = await settledSignature(connection, signature, error);
+      if (kept !== null) {
+        return kept;
       }
-      if (attempt === 1 || watch === null) {
-        if (err instanceof Error) {
-          throw err;
-        }
-        const wrapped = new Error(publicRpcError(err));
-        if (watch !== null) {
-          noteAttempt(wrapped, watch);
-        }
-        throw wrapped;
-      }
+      previous = signature;
+      throw error;
     }
-  }
-  throw lastError instanceof Error ? lastError : new Error("transaction failed");
-}
-
-/**
- * Submit a second signature only while the first one stays absent or rejected.
- * Each endpoint try checks again, so a slow retry cannot overlap a signature that has since landed.
- * Returns the first signature when that one has landed.
- */
-async function sendRawChecking(
-  connection: Connection,
-  previous: string,
-  raw: Buffer,
-  lastError: unknown,
-): Promise<string> {
-  const urls = demoRpcUrls();
-  const options = { skipPreflight: false as const, preflightCommitment: "confirmed" as const };
-  let last = lastError;
-  for (let attempt = 0; attempt < RPC_SEND_ATTEMPTS; attempt += 1) {
-    const kept = await settledSignature(connection, previous, last);
-    if (kept !== null) {
-      return kept;
-    }
-    try {
-      const endpoint = new Connection(urls[attempt % urls.length], "confirmed");
-      return await endpoint.sendRawTransaction(raw, options);
-    } catch (err) {
-      // The endpoint was built from the configured URL. Keep that URL out of the message.
-      last = new Error(publicRpcError(err));
-      if (attempt < RPC_SEND_ATTEMPTS - 1) {
-        await new Promise((resolve) => {
-          setTimeout(resolve, RPC_SEND_BACKOFF_MS[Math.min(attempt, RPC_SEND_BACKOFF_MS.length - 1)]);
-        });
-      }
-    }
-  }
-  if (last instanceof Error) {
-    throw last;
-  }
-  throw new Error(publicRpcError(last));
+  });
 }
 
 function bondPda(programId: PublicKey, admin: PublicKey, bondId: number): PublicKey {

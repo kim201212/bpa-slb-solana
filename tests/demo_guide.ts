@@ -479,4 +479,24 @@ describe("demo guide: flow", () => {
     const runbook = fs.readFileSync(path.join(ROOT, "docs/DEMO_RUNBOOK.md"), "utf8");
     assert.include(runbook, "## Both paths in one sitting");
   });
+
+  it("retries a missing blockhash by signing again on the connection that sends", () => {
+    const chain = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
+    const rpc = fs.readFileSync(path.join(ROOT, "frontend/src/rpcRead.ts"), "utf8");
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nfunction bondPda("));
+    const fetchAt = sendFn.indexOf('getLatestBlockhashAndContext("confirmed")');
+    const signAt = sendFn.indexOf("tx.sign(");
+    const checkAt = sendFn.indexOf("settledSignature", fetchAt);
+    assert.isAbove(fetchAt, 0);
+    assert.isAbove(checkAt, fetchAt);
+    assert.isBelow(checkAt, signAt);
+    assert.include(sendFn, "endpoint.sendRawTransaction");
+    assert.include(sendFn, 'preflightCommitment: "confirmed"');
+    assert.include(sendFn, "lastValidBlockHeight: latest.lastValidBlockHeight");
+    assert.include(rpc, "isBlockhashRetryable(err) || isRetryableRpcError(err)");
+    assert.include(rpc, "isHaltSend(err)");
+    assert.include(rpc, "FRESH_BLOCKHASH_ATTEMPTS");
+    assert.notMatch(chain, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(rpc, /console\.(log|debug|info|warn|error)\(/);
+  });
 });

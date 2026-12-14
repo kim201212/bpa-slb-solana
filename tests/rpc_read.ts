@@ -4,6 +4,10 @@ import { assert } from "chai";
 import {
   PUBLIC_DEVNET_RPC_URLS,
   accountInfoAcross,
+  FRESH_BLOCKHASH_ATTEMPTS,
+  FRESH_BLOCKHASH_BACKOFF_MS,
+  haltSend,
+  isBlockhashRetryable,
   isRetryableRpcError,
   judgeSignature,
   keepSnapshot,
@@ -14,6 +18,8 @@ import {
   readRpcUrls,
   readWithFallback,
   rpcHost,
+  SEND_MAX_RETRIES,
+  sendWithFreshBlockhash,
   signatureStatusesAcross,
   withRpcRetry,
 } from "../frontend/src/rpcRead";
@@ -240,15 +246,27 @@ describe("devnet read fallback", () => {
     assert.include(chain, "searchTransactionHistory: true");
     assert.include(chain, "return publicRpcError(err)");
     assert.include(chain, "paymentMintFor");
-    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nasync function sendRawChecking("));
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nfunction bondPda("));
     const fetchAt = sendFn.indexOf("getLatestBlockhash");
     const signAt = sendFn.indexOf("tx.sign(");
     const checkAt = sendFn.indexOf("settledSignature", fetchAt);
     assert.isAbove(checkAt, fetchAt);
     assert.isBelow(checkAt, signAt);
+    assert.include(sendFn, 'getLatestBlockhashAndContext("confirmed")');
+    assert.include(sendFn, "endpoint.sendRawTransaction");
+    assert.include(sendFn, "endpoint.confirmTransaction");
+    assert.include(sendFn, 'preflightCommitment: "confirmed"');
+    assert.include(sendFn, "maxRetries: SEND_MAX_RETRIES");
+    assert.include(sendFn, "lastValidBlockHeight: latest.lastValidBlockHeight");
+    assert.include(sendFn, "minContextSlot: fetched.context.slot");
+    assert.include(sendFn, "sendWithFreshBlockhash(demoRpcUrls()");
+    assert.equal(SEND_MAX_RETRIES, 2);
     const rpc = read("frontend/src/rpcRead.ts");
     assert.notInclude(rpc, "ankr");
     assert.include(rpc, "signatureStatusesAcross");
+    assert.include(rpc, "sendWithFreshBlockhash");
+    assert.include(rpc, "isBlockhashRetryable");
+    assert.notInclude(rpc, "TX_METHODS");
     assert.include(rpc, "accountInfoAcross");
     assert.include(rpc, "maxBalanceAcross");
     assert.notMatch(read("frontend/src/App.tsx"), /console\.(log|debug|info|warn|error)\(/);
@@ -291,6 +309,96 @@ describe("devnet read fallback", () => {
       async () => 8,
     ]);
     assert.equal(balance, 8);
+  });
+
+  it("refetches a blockhash when simulation reports Blockhash not found", async () => {
+    const missing =
+      "Simulation failed. Message: Transaction simulation failed: Blockhash not found. Logs: []. Catch the `SendTransactionError` and call `getLogs()` on it";
+    assert.isTrue(isBlockhashRetryable(new Error(missing)));
+    assert.isTrue(isBlockhashRetryable(new Error("BlockhashNotFound")));
+    assert.isTrue(isBlockhashRetryable(new Error("Signature has expired: block height exceeded.")));
+    assert.isFalse(isBlockhashRetryable(new Error("custom program error: 0x1")));
+
+    const sleeps: number[] = [];
+    let calls = 0;
+    const value = await sendWithFreshBlockhash(
+      ["https://primary.example/secret-token"],
+      async () => {
+        calls += 1;
+        if (calls < FRESH_BLOCKHASH_ATTEMPTS) {
+          throw new Error(missing);
+        }
+        return "fresh-signature";
+      },
+      async (ms) => {
+        sleeps.push(ms);
+      },
+    );
+    assert.equal(value, "fresh-signature");
+    assert.equal(calls, FRESH_BLOCKHASH_ATTEMPTS);
+    assert.deepEqual(sleeps, [FRESH_BLOCKHASH_BACKOFF_MS[0], FRESH_BLOCKHASH_BACKOFF_MS[1]]);
+
+    const hosts: string[] = [];
+    const moved = await sendWithFreshBlockhash(
+      ["https://primary.example/secret-token?api-key=hidden", "https://api.devnet.solana.com"],
+      async (url) => {
+        hosts.push(new URL(url).host);
+        if (hosts.length <= FRESH_BLOCKHASH_ATTEMPTS) {
+          throw new Error("block height exceeded");
+        }
+        return "fallback-signature";
+      },
+      async () => {},
+    );
+    assert.equal(moved, "fallback-signature");
+    assert.deepEqual(hosts, [
+      "primary.example",
+      "primary.example",
+      "primary.example",
+      "api.devnet.solana.com",
+    ]);
+
+    let stopped = 0;
+    try {
+      await sendWithFreshBlockhash(
+        ["https://primary.example/secret-token", "https://api.devnet.solana.com"],
+        async () => {
+          stopped += 1;
+          throw new Error("custom program error at https://primary.example/secret-token");
+        },
+        async () => {},
+      );
+      assert.fail("expected a non-retryable send error");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      assert.equal(stopped, 1);
+      assert.include(message, "custom program error");
+      assert.notInclude(message, "secret-token");
+      assert.notInclude(message, "https://");
+    }
+
+    let halted = 0;
+    try {
+      await sendWithFreshBlockhash(
+        ["https://primary.example/secret-token", "https://api.devnet.solana.com"],
+        async () => {
+          halted += 1;
+          const pending = new Error(`${missing} https://primary.example/secret-token?api-key=hidden`);
+          (pending as Error & { attemptedSignature?: string }).attemptedSignature = "sig-unchecked";
+          throw haltSend(pending);
+        },
+        async () => {},
+      );
+      assert.fail("expected the unchecked signature to stop the send");
+    } catch (err) {
+      const marked = err as Error & { attemptedSignature?: string };
+      assert.equal(halted, 1);
+      assert.equal(marked.attemptedSignature, "sig-unchecked");
+      assert.notInclude(marked.message, "secret-token");
+      assert.notInclude(marked.message, "hidden");
+      assert.notInclude(marked.message, "https://");
+      assert.match(marked.message, /Blockhash not found/);
+    }
   });
 
   it("keeps the last snapshot and marks it stale when a later read fails", () => {
