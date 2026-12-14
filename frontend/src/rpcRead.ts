@@ -9,6 +9,9 @@ export const PUBLIC_DEVNET_RPC_URLS = [
   "https://solana-devnet.api.onfinality.io/public",
 ] as const;
 
+/** Genesis hash of Solana devnet. Any other hash is a different cluster. */
+export const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+
 /** Transaction sends: five tries, then 0.5s, 1s, 2s, and 4s. Any error is tried again. */
 export const RPC_SEND_ATTEMPTS = 5;
 export const RPC_SEND_BACKOFF_MS = [500, 1000, 2000, 4000] as const;
@@ -62,6 +65,48 @@ function isLoopback(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export interface DevnetRpcChoice {
+  urls: string[];
+  /** Host of the configured primary when its genesis is not devnet. Never a full URL. */
+  droppedPrimaryHost: string | null;
+}
+
+/**
+ * Keep loopback and URLs whose genesis is devnet. A failed probe stays: it is
+ * not proof of another cluster. A primary on another cluster is dropped and
+ * named by host only.
+ */
+export async function selectDevnetRpcUrls(
+  urls: readonly string[],
+  genesisOf: (url: string) => Promise<string>,
+): Promise<DevnetRpcChoice> {
+  const found = await Promise.all(
+    urls.map(async (url) => {
+      if (isLoopback(url)) {
+        return "loopback";
+      }
+      try {
+        return await genesisOf(url);
+      } catch {
+        return "unknown";
+      }
+    }),
+  );
+  const kept: string[] = [];
+  let droppedPrimaryHost: string | null = null;
+  urls.forEach((url, index) => {
+    const genesis = found[index];
+    if (genesis === "loopback" || genesis === "unknown" || genesis === DEVNET_GENESIS_HASH) {
+      kept.push(url);
+      return;
+    }
+    if (index === 0) {
+      droppedPrimaryHost = rpcHost(url);
+    }
+  });
+  return { urls: kept, droppedPrimaryHost };
 }
 
 /**

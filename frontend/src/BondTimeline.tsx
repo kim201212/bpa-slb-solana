@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { paidTotal, quarterName, type BondTerms, type QuarterCell } from "./bondTerms";
-import { demoConnection, formatCash, POLL_MS, type SettlementView } from "./chain";
+import { formatCash, openDemoConnection, POLL_MS, type SettlementView } from "./chain";
 import { keepSnapshot, publicRpcError } from "./rpcRead";
 import { annualPercent } from "./demoFlow";
 import { Icon, formatRemaining } from "./Ledger";
@@ -52,7 +52,7 @@ export function useBondTimelines(pulse: number): BondTimelines {
     const tick = async () => {
       const mine = ++generation;
       try {
-        const next = await loadBondTimelines(demoConnection());
+        const next = await loadBondTimelines(await openDemoConnection());
         if (!cancelled && mine === generation) {
           const rows = motionRows(next);
           const entered = reducedRef.current

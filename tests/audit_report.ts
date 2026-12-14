@@ -91,7 +91,7 @@ describe("auditor: hash and number", () => {
     const chain = fs.readFileSync(path.join(ROOT, "frontend/src/chain.ts"), "utf8");
     assert.include(chain, "demoReportParts(kind)");
     const app = fs.readFileSync(path.join(ROOT, "frontend/src/App.tsx"), "utf8");
-    assert.include(app, "submitReport(demoConnection(), kind, report)");
+    assert.include(app, "submitReport(await openDemoConnection(), kind, report)");
     // The buttons live on the step panels.
     const steps = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
     assert.include(steps, 'onSubmit("misreport")');
@@ -110,8 +110,8 @@ describe("auditor: hash and number", () => {
     // The audit verdict is sent from the panel that made the comparison.
     const panel = fs.readFileSync(path.join(ROOT, "frontend/src/AuditorPanel.tsx"), "utf8");
     assert.include(panel, '감사 결과 제출 · {sendVerdict === "match" ? "일치" : "불일치"}');
-    assert.include(app, "submitAudit(demoConnection(), verdict, recomputedScaled)");
-    assert.include(app, "resolveAudit(demoConnection(), uphold)");
+    assert.include(app, "submitAudit(await openDemoConnection(), verdict, recomputedScaled)");
+    assert.include(app, "resolveAudit(await openDemoConnection(), uphold)");
   });
 
   it("wires both comparisons into the panel", () => {

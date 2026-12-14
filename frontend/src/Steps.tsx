@@ -183,7 +183,8 @@ export function StartStep({
   txs,
   nav,
   onStart,
-}: StepProps & { view: DemoView | null; onStart: () => void }) {
+  clusterHost = rpcHost(RPC_URL),
+}: StepProps & { view: DemoView | null; onStart: () => void; clusterHost?: string }) {
   const observation = terms.observationPeriod;
   const stepped = terms.baseRateBps + terms.stepUpBps;
   const years = terms.totalPeriods / terms.couponsPerYear;
@@ -242,7 +243,7 @@ export function StartStep({
             </KvRow>
           ) : null}
           <KvRow k="RPC">
-            <code>{rpcHost(RPC_URL)}</code>
+            <code>{clusterHost}</code>
           </KvRow>
         </Kv>
         <TxList entries={txs} />

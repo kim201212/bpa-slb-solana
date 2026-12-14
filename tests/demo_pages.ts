@@ -62,6 +62,22 @@ describe("devnet demo page", () => {
     assert.notInclude(stage, "VITE_RPC_URL");
   });
 
+  it("checks genesis before a send and warns with the host when the primary is not devnet", () => {
+    const chain = read("frontend/src/chain.ts");
+    const mode = read("frontend/src/demoMode.ts");
+    const app = read("frontend/src/App.tsx");
+    const rpc = read("frontend/src/rpcRead.ts");
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nfunction bondPda("));
+    assert.isBelow(sendFn.indexOf("await prepareDemoRpcs()"), sendFn.indexOf("sendWithFreshBlockhash(demoRpcUrls()"));
+    assert.include(mode, "selectDevnetRpcUrls");
+    assert.include(mode, "getGenesisHash()");
+    assert.include(rpc, 'DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"');
+    assert.include(app, "droppedRpcHost");
+    assert.include(app, "devnet이 아닙니다");
+    assert.notInclude(app, "api-key=");
+    assert.notMatch(mode, /console\.(log|debug|info|warn|error)\(/);
+  });
+
   it("sends the start transfer with a confirmed blockhash from the same connection", () => {
     const chain = read("frontend/src/chain.ts");
     const rpc = read("frontend/src/rpcRead.ts");
