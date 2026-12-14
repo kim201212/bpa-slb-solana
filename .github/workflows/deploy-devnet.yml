@@ -117,6 +117,19 @@ jobs:
             echo "RPC: https://api.devnet.solana.com"
           fi
 
+      - name: Set the Solana CLI signer
+        run: |
+          set -euo pipefail
+          # CLI 4.1.2 loads the configured signer inside `program show`.
+          # This prints the RPC URL, so both streams are discarded.
+          if ! solana config set \
+            --keypair "$RUNNER_TEMP/deployer.json" \
+            --url "$RPC_URL" \
+            >/dev/null 2>&1; then
+            echo "solana config set failed."
+            exit 1
+          fi
+
       - name: Check the deployer balance
         run: |
           set -euo pipefail
@@ -271,11 +284,16 @@ jobs:
           # .so is larger, extend by the difference plus the 10240-byte
           # margin in scripts/devnet_extend.py. Error files can contain the
           # RPC URL, so they are redacted and deleted.
+          # CLI 4.1.2 still loads the default signer for this read. Pass the
+          # deployer keypair so the runner does not need ~/.config/solana/id.json.
           so="$RUNNER_TEMP/deploy-slb_bond.so"
           show="$RUNNER_TEMP/program-show.json"
           err="$RUNNER_TEMP/program-show.err"
           set +e
-          solana program show "$PROGRAM_ID" --url "$RPC_URL" --output json >"$show" 2>"$err"
+          solana program show "$PROGRAM_ID" \
+            --url "$RPC_URL" \
+            --keypair "$RUNNER_TEMP/deployer.json" \
+            --output json >"$show" 2>"$err"
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
@@ -371,7 +389,10 @@ jobs:
           # A failed deploy may not have created the account yet. The error
           # file can contain the RPC URL, so it is not printed.
           set +e
-          solana account "$buffer" --url "$RPC_URL" --output json \
+          solana account "$buffer" \
+            --url "$RPC_URL" \
+            --keypair "$RUNNER_TEMP/deployer.json" \
+            --output json \
             >/dev/null 2>"$RUNNER_TEMP/buffer-account.err"
           status=$?
           set -e
@@ -403,6 +424,8 @@ jobs:
           # The upgrade has landed. This step fails the job when the on-chain
           # executable hash and the verifiable build hash differ. stderr can
           # contain the RPC URL, so those files are deleted without printing.
+          # solana-verify 0.6.1 get-program-hash accepts --url and has no
+          # --keypair flag. With --url set, that read does not open a signer.
           dest="$HOME/.local/bin"
           export PATH="$dest:$PATH"
           if [ ! -x "$dest/solana-verify" ]; then
@@ -416,7 +439,10 @@ jobs:
           fi
           on_chain=""
           for attempt in 1 2 3 4 5; do
-            if timeout 60 solana-verify get-program-hash -u "$RPC_URL" "$PROGRAM_ID" >"$RUNNER_TEMP/onchain.out" 2>"$RUNNER_TEMP/onchain.err"; then
+            if timeout 60 solana-verify get-program-hash \
+              --url "$RPC_URL" \
+              "$PROGRAM_ID" \
+              >"$RUNNER_TEMP/onchain.out" 2>"$RUNNER_TEMP/onchain.err"; then
               if on_chain="$(python3 scripts/devnet_hash.py "$RUNNER_TEMP/onchain.out")"; then
                 break
               fi
