@@ -16,6 +16,7 @@ import {
   FACE_VALUE,
   MINT_AMOUNT,
   RPC_URL,
+  rpcHost,
   TARGET_SCALED,
   crankAllowed,
   formatCash,
@@ -186,8 +187,9 @@ export function StartStep({
   const observation = terms.observationPeriod;
   const stepped = terms.baseRateBps + terms.stepUpBps;
   const years = terms.totalPeriods / terms.couponsPerYear;
-  if (view === null) {
+  if (view === null || view.settlement === null) {
     const devnet = isDevnetDemo();
+    const resume = view !== null;
     const missingFunder = devnet && !funderConfigured();
     return (
       <section className="step">
@@ -205,8 +207,11 @@ export function StartStep({
             aria-busy={pending === "start"}
             onClick={onStart}
           >
-            {devnet ? "devnet 데모 시작" : "로컬 데모 시작"}
+            {resume ? "이 단계 다시 시도" : devnet ? "devnet 데모 시작" : "로컬 데모 시작"}
           </button>
+          {resume ? (
+            <p className="hint">이미 반영된 거래는 다시 보내지 않습니다. 멈춘 단계부터 이어갑니다.</p>
+          ) : null}
         </div>
         <Kv label="발행 조건">
           <KvRow k="만기">
@@ -237,7 +242,7 @@ export function StartStep({
             </KvRow>
           ) : null}
           <KvRow k="RPC">
-            <code>{RPC_URL}</code>
+            <code>{rpcHost(RPC_URL)}</code>
           </KvRow>
         </Kv>
         <TxList entries={txs} />

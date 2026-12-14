@@ -507,7 +507,7 @@ function cellsOf(
 
 /** The button the flow asks for. `null` while it waits on the clock, or at the end. */
 function nextAction(view: DemoView | null, flow: FlowView): ActionId | null {
-  if (view === null) {
+  if (view === null || view.settlement === null) {
     return "start";
   }
   if (flow.finished) {

@@ -42,6 +42,7 @@ describe("devnet demo page", () => {
     const workflow = read(".github/workflows/pages.yml");
     assert.include(workflow, "DEVNET_DEMO_FUNDER_KEYPAIR");
     assert.include(workflow, "DEVNET_DEMO_RPC_URL");
+    assert.include(workflow, "VITE_RPC_URL: ${{ secrets.DEVNET_DEMO_RPC_URL }}");
     assert.include(workflow, "20261215");
     assert.notMatch(workflow, /pull_request:/);
     assert.match(workflow, /branches: \[main\]/);

@@ -106,6 +106,11 @@ export function demoFlow(input: FlowInput | null): FlowView {
     view(titles, states, current, wait, finished, provisional);
 
   if (input.periodIndex < input.observationPeriod) {
+    // Settlement is created at the end of issuance. Until it exists, the start
+    // button is still the way forward: it skips instructions that already landed.
+    if (input.cash === null) {
+      return build({ start: "current" }, "start", null);
+    }
     return build({ start: "done", early: "current" }, "early", null);
   }
 

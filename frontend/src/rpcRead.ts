@@ -6,8 +6,12 @@ import { Connection } from "@solana/web3.js";
  */
 export const PUBLIC_DEVNET_RPC_URLS = [
   "https://api.devnet.solana.com",
-  "https://rpc.ankr.com/solana_devnet",
+  "https://solana-devnet.api.onfinality.io/public",
 ] as const;
+
+/** Transaction sends: five tries, then 0.5s, 1s, 2s, and 4s. Any error is tried again. */
+export const RPC_SEND_ATTEMPTS = 5;
+export const RPC_SEND_BACKOFF_MS = [500, 1000, 2000, 4000] as const;
 
 const READ_METHODS = new Set<string>([
   "getAccountInfo",
@@ -19,20 +23,26 @@ const READ_METHODS = new Set<string>([
   "getBalance",
   "getBalanceAndContext",
   "getMinimumBalanceForRentExemption",
-  "getLatestBlockhash",
-  "getLatestBlockhashAndContext",
   "getFeeForMessage",
   "getRecentPrioritizationFees",
   "getSlot",
   "getBlockHeight",
   "getEpochInfo",
   "getVersion",
-  "getSignatureStatuses",
-  "getSignatureStatus",
   "getTransaction",
   "getParsedAccountInfo",
   "getParsedTransaction",
+]);
+
+/** Blockhash, send, and confirm. These retry any error and rotate endpoints. */
+const TX_METHODS = new Set<string>([
+  "getLatestBlockhash",
+  "getLatestBlockhashAndContext",
+  "sendRawTransaction",
+  "sendTransaction",
   "confirmTransaction",
+  "getSignatureStatuses",
+  "getSignatureStatus",
 ]);
 
 export function readRpcUrls(configured: string): string[] {
@@ -57,9 +67,34 @@ function isLoopback(url: string): boolean {
   }
 }
 
+/**
+ * A JSON-RPC error object, including `{ id: null }`, which web3.js rejects
+ * as a struct error instead of reading `error`.
+ */
+export function isJsonRpcErrorBody(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || !("error" in value)) {
+    return false;
+  }
+  const error = (value as { error: unknown }).error;
+  return error !== null && typeof error === "object" && ("code" in error || "message" in error);
+}
+
 export function isRetryableRpcError(err: unknown): boolean {
+  if (isJsonRpcErrorBody(err)) {
+    return true;
+  }
   const text = err instanceof Error ? `${err.name} ${err.message}` : String(err);
   if (/\b429\b/.test(text) || /too many requests/i.test(text)) {
+    return true;
+  }
+  if (/unauthorized|api key/i.test(text)) {
+    return true;
+  }
+  // web3.js throws this when the body is neither a result nor an error it accepts.
+  if (/union of|\[object Object\]/.test(text)) {
+    return true;
+  }
+  if (/\b5\d\d\b/.test(text) || /bad gateway|service unavailable|gateway timeout/i.test(text)) {
     return true;
   }
   return /ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|failed to fetch|network error|socket hang up/i.test(
@@ -71,8 +106,19 @@ export function isRetryableRpcError(err: unknown): boolean {
  * The text `errorText` already showed (the message, then the last six logs),
  * with URLs and query secrets removed so a rate-limit message can be shown.
  */
+function rpcFailureText(err: unknown): string {
+  if (isJsonRpcErrorBody(err)) {
+    const message = (err as { error: { message?: unknown } }).error.message;
+    if (typeof message === "string" && message !== "") {
+      return message;
+    }
+    return "json-rpc error";
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 export function publicRpcError(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = rpcFailureText(err);
   const logs = err instanceof Error ? ((err as Error & { logs?: string[] }).logs ?? []) : [];
   const tail = logs.slice(-6).join("\n");
   const raw = tail === "" ? message : `${message}\n${tail}`;
@@ -83,8 +129,9 @@ export function publicRpcError(err: unknown): string {
 }
 
 /**
- * Try each reader up to three times. 429 and network errors wait 200ms, then
- * 400ms, and then the next reader. Any other error stops immediately.
+ * Try each reader up to three times. Rate limits, network errors, JSON-RPC
+ * errors, and unauthorized bodies wait 200ms, then 400ms, and then the next
+ * reader. Any other error stops immediately.
  */
 export async function readWithFallback<T>(
   readers: readonly (() => Promise<T>)[],
@@ -115,19 +162,76 @@ function delay(ms: number): Promise<void> {
   });
 }
 
+/**
+ * Five attempts. Every failure, including a struct error from a null-id body,
+ * waits and the next attempt uses the next caller. Callers are the RPC pool,
+ * so this rotates endpoints. Re-sending the same signed bytes is the caller's job.
+ */
+export async function withRpcRetry<T>(
+  calls: readonly (() => Promise<T>)[],
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<T> {
+  if (calls.length === 0) {
+    throw new Error("rpc retry has no endpoint");
+  }
+  let last: unknown;
+  for (let attempt = 0; attempt < RPC_SEND_ATTEMPTS; attempt += 1) {
+    try {
+      return await calls[attempt % calls.length]();
+    } catch (err) {
+      last = err;
+      if (attempt < RPC_SEND_ATTEMPTS - 1) {
+        await sleep(RPC_SEND_BACKOFF_MS[Math.min(attempt, RPC_SEND_BACKOFF_MS.length - 1)]);
+      }
+    }
+  }
+  throw new Error(last === undefined ? "rpc send failed" : publicRpcError(last));
+}
+
+export type SignatureOutcome = "absent" | "landed" | "rejected" | "unchecked";
+
+/** `null` is not on the cluster. `undefined` means the status read itself failed. */
+export function judgeSignature(status: { err: unknown } | null | undefined): SignatureOutcome {
+  if (status === undefined) {
+    return "unchecked";
+  }
+  if (status === null) {
+    return "absent";
+  }
+  if (status.err) {
+    return "rejected";
+  }
+  return "landed";
+}
+
+/**
+ * A new blockhash is a new transaction. That is safe only when the previous
+ * signature is known not to have landed. An unknown status might still land.
+ */
+export function maySignFreshBlockhash(outcome: SignatureOutcome): boolean {
+  return outcome === "absent" || outcome === "rejected";
+}
+
+/** Host only. A keyed URL keeps its path and query out of the page. */
+export function rpcHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "rpc";
+  }
+}
+
 type RpcMethod = (...args: unknown[]) => Promise<unknown>;
 
-/** A connection whose reads retry and then try the next URL. Sends stay on the first URL. */
+/** Reads retry rate limits and bad RPC bodies. Blockhash, send, and confirm retry any error and rotate. */
 export function resilientConnection(urls: readonly string[]): Connection {
   const pool = urls.map((url) => new Connection(url, "confirmed"));
   const primary = pool[0];
   return new Proxy(primary, {
     get(target, prop, receiver) {
-      if (typeof prop === "string" && READ_METHODS.has(prop)) {
-        return (...args: unknown[]) =>
-          readWithFallback(
-            pool.map((connection) => () => callMethod(connection, prop, args)),
-          );
+      if (typeof prop === "string" && (TX_METHODS.has(prop) || READ_METHODS.has(prop))) {
+        const run = TX_METHODS.has(prop) ? withRpcRetry : readWithFallback;
+        return (...args: unknown[]) => run(pool.map((connection) => () => callMethod(connection, prop, args)));
       }
       const value: unknown = Reflect.get(target, prop, receiver);
       if (typeof value === "function") {
