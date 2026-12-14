@@ -149,7 +149,21 @@ python3 -m unittest discover -s tests/plugin
 | 배포 방법 | GitHub Actions `deploy-devnet` 워크플로. 수동 실행이고 리뷰어 승인이 필요합니다 |
 
 - 배포는 수동이라, 위 커밋 이후에 프로그램이 바뀌면 devnet의 빌드는 `main`보다 늦습니다. 지금 올라간 빌드는 Explorer의 마지막 배포 슬롯으로 확인할 수 있습니다.
-- 절차, 비용 계산, `solana-verify`로 재현하는 방법은 [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md)에 있습니다. 배포 잡은 온체인 실행 파일 해시와 로컬 빌드 해시를 잡 요약에 적습니다.
+- 절차와 비용 계산은 [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md)에 있습니다. 배포 잡은 `solana-verify` 빌드를 올리고, 온체인 실행 파일 해시와 그 빌드의 해시를 잡 요약에 적습니다. 둘이 다르면 잡이 실패합니다.
+- 실행 파일 해시는 배포 실행 요약을 봅니다. 같은 커밋을 누구나 다시 맞춰 볼 수 있습니다. 워크스페이스 `Cargo.toml`과 릴리스 프로파일이 저장소 루트에 있고, 그 루트에서 `slb_bond`는 `programs/slb_bond`로 잡히므로 mount 경로는 기본값(저장소 루트)입니다. Docker와 solana-verify 0.6.1이 필요합니다. 기본 아키텍처는 v0이라 아래 명령은 `--arch v3`와 워크플로와 같은 이미지를 붙입니다. 검증 데이터를 체인에 올릴지 물으면 no입니다.
+
+```bash
+solana-verify verify-from-repo \
+  -u devnet \
+  --program-id DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo \
+  https://github.com/kim201212/bpa-slb-solana \
+  --commit-hash <commit> \
+  --library-name slb_bond \
+  --base-image solanafoundation/solana-verifiable-build:4.1.2 \
+  --arch v3
+```
+
+`<commit>`은 그 배포가 빌드한 커밋입니다.
 - 일곱 단계 데모의 devnet 트랜잭션 표는 [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)입니다. Actions의 `devnet-run` 워크플로가 그 표를 쓰고 풀 리퀘스트를 엽니다.
 
 ## 공개 데모 페이지 (devnet, ~2026-12-15)

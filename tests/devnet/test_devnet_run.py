@@ -112,39 +112,66 @@ class DeployVerifyWorkflowTest(unittest.TestCase):
     def setUp(self) -> None:
         self.text = (ROOT / ".github" / "workflows" / "deploy-devnet.yml").read_text()
 
-    def test_verifiable_build_does_not_replace_the_deploy_command(self) -> None:
+    def test_deploys_the_verifiable_build_and_fails_on_hash_mismatch(self) -> None:
         self.assertIn("anchor build --no-idl", self.text)
         self.assertIn("solana program deploy", self.text)
         self.assertIn("timeout 35m solana-verify build", self.text)
         self.assertNotIn("timeout-minutes: 40", self.text)
+        self.assertNotIn("continue-on-error:", self.text)
         self.assertIn("--library-name slb_bond", self.text)
         self.assertIn("--arch v3", self.text)
         self.assertIn("solanafoundation/solana-verifiable-build:4.1.2", self.text)
         self.assertIn("solana-verify get-executable-hash", self.text)
         self.assertIn("solana-verify get-program-hash", self.text)
         self.assertIn("GITHUB_STEP_SUMMARY", self.text)
-        # The Docker build owns target/deploy/slb_bond.so. The chosen file
-        # is copied out, and a failed choice still copies the anchor build.
+        self.assertIn("solana program extend", self.text)
+        self.assertIn("scripts/devnet_extend.py", self.text)
+        self.assertIn("--payer", self.text)
+        self.assertIn("Executable hashes differ.", self.text)
+        self.assertIn("Deploying the verifiable build", self.text)
+        self.assertNotIn("Deploying the anchor build", self.text)
+        # The Docker build owns target/deploy/slb_bond.so. Deploy ships a copy.
         self.assertIn('deploy="$RUNNER_TEMP/deploy-slb_bond.so"', self.text)
-        self.assertIn('cp "$anchor" "$deploy"', self.text)
         self.assertIn('cp "$so" "$deploy"', self.text)
         self.assertNotIn('cp "$anchor" "$so"', self.text)
         self.assertIn('"$RUNNER_TEMP/deploy-slb_bond.so"', self.text)
         anchor = self.text.index("name: Build")
         rent = self.text.index("Check the built program")
-        save = self.text.index("Save the anchor build")
         verify = self.text.index("Reproducible build")
-        choose = self.text.index("Choose the deploy binary")
+        stage = self.text.index("Stage the verifiable binary")
+        extend = self.text.index("Extend the program data account")
         deploy = self.text.index("name: Deploy")
-        summary = self.text.index("Write executable hashes")
+        summary = self.text.index("Compare executable hashes")
         self.assertLess(anchor, rent)
-        self.assertLess(rent, save)
-        self.assertLess(save, verify)
-        self.assertLess(verify, choose)
-        self.assertLess(choose, deploy)
+        self.assertLess(rent, verify)
+        self.assertLess(verify, stage)
+        self.assertLess(stage, extend)
+        self.assertLess(extend, deploy)
         self.assertLess(deploy, summary)
         self.assertNotIn('echo "$RPC_URL"', self.text)
         self.assertNotIn('echo "$DEVNET_RPC_URL"', self.text)
+
+    def test_docs_show_how_to_reproduce_the_executable(self) -> None:
+        command_bits = (
+            "verify-from-repo",
+            "-u devnet",
+            "--program-id DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo",
+            "https://github.com/kim201212/bpa-slb-solana",
+            "--commit-hash <commit>",
+            "--library-name slb_bond",
+            "--base-image solanafoundation/solana-verifiable-build:4.1.2",
+            "--arch v3",
+        )
+        for relative in (
+            "README.md",
+            "README.en.md",
+            "docs/DEPLOY_DEVNET.md",
+            "docs/TEST_EVIDENCE.md",
+        ):
+            text = (ROOT / relative).read_text()
+            for bit in command_bits:
+                self.assertIn(bit, text, relative)
+            self.assertNotIn("--mount-path", text, relative)
 
 
 if __name__ == "__main__":

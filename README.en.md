@@ -166,7 +166,21 @@ The program is on Solana devnet, at the same program id as the local demo.
 | How it was deployed | GitHub Actions workflow `deploy-devnet`. Manual, and a reviewer has to approve it |
 
 - Deploys are manual, so a later change to the program leaves the devnet build behind `main`. The build that is up is the last deploy slot on Explorer. [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) records a `solana program show` on the public RPC that matches the row above (data length 524,064 bytes, the same authority and slot). The ELF in that evidence tree is 544,896 bytes. `propose_admin` / `accept_admin` and the `deactivate_kyc` token-account freeze are not in the binary from that query.
-- The procedure, the rent math, and how to reproduce the build with `solana-verify` are in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). The deploy job writes the on-chain executable hash and the local build hash to the job summary.
+- The procedure and the rent math are in [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md). The deploy job ships the `solana-verify` build, writes the on-chain executable hash and that build's hash to the job summary, and fails when they differ.
+- The executable hash is in the deploy run summary. Anyone can reproduce it for the same commit. The workspace `Cargo.toml` and the release profile are at the repository root, and from that root `slb_bond` resolves to `programs/slb_bond`, so the mount path stays the default (the repository root). Docker and solana-verify 0.6.1 are required. The default architecture is v0, so the command passes `--arch v3` and the same image the workflow uses. Answer no if the tool asks to upload verification data.
+
+```bash
+solana-verify verify-from-repo \
+  -u devnet \
+  --program-id DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo \
+  https://github.com/kim201212/bpa-slb-solana \
+  --commit-hash <commit> \
+  --library-name slb_bond \
+  --base-image solanafoundation/solana-verifiable-build:4.1.2 \
+  --arch v3
+```
+
+`<commit>` is the commit the deploy built.
 - The seven-step demo's devnet transaction table is [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md). The `devnet-run` Actions workflow writes the table and opens a pull request.
 
 ## Demo link
