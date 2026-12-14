@@ -15,7 +15,7 @@ import {
   TOTAL_PERIODS,
   couponPerUnit,
   crankPeriod,
-  demoConnection,
+  openDemoConnection,
   errorText,
   loadDemo,
   loadPeriodReport,
@@ -31,8 +31,9 @@ import {
   type TxReport,
 } from "./chain";
 import { demoFlow, type FlowInput, type FlowStepId, type FlowView } from "./demoFlow";
+import { demoRpcUrls, droppedPrimaryRpcHost, prepareDemoRpcs } from "./demoMode";
 import { observationOf, type ObservationView } from "./observation";
-import { keepSnapshot, publicRpcError } from "./rpcRead";
+import { keepSnapshot, publicRpcError, rpcHost } from "./rpcRead";
 import "./Desk.css";
 
 const TX_LOG_KEY = "slb-demo-tx-log";
@@ -55,6 +56,8 @@ export function App() {
   const [logRun, setLogRun] = useState<string | null>(null);
   /** Bumped after each action, so the period records reload with the click. */
   const [pulse, setPulse] = useState(0);
+  const [droppedRpcHost, setDroppedRpcHost] = useState<string | null>(null);
+  const [clusterHost, setClusterHost] = useState("rpc");
 
   const applyRead = useCallback((next: DemoView | null): DemoView | null => {
     viewRef.current = next;
@@ -74,7 +77,7 @@ export function App() {
 
   const refresh = useCallback(async (): Promise<DemoView | null | undefined> => {
     try {
-      return applyRead(await loadDemo(demoConnection()));
+      return applyRead(await loadDemo(await openDemoConnection()));
     } catch (err) {
       applyReadFailure(err);
       return undefined;
@@ -83,9 +86,26 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
+    void prepareDemoRpcs().then(() => {
+      if (cancelled) {
+        return;
+      }
+      setDroppedRpcHost(droppedPrimaryRpcHost());
+      const urls = demoRpcUrls();
+      if (urls[0] !== undefined) {
+        setClusterHost(rpcHost(urls[0]));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     const tick = async () => {
       try {
-        const next = await loadDemo(demoConnection());
+        const next = await loadDemo(await openDemoConnection());
         if (!cancelled) {
           applyRead(next);
         }
@@ -159,7 +179,7 @@ export function App() {
     setPending("again");
     setActionError(null);
     try {
-      await moveToNextBond(demoConnection());
+      await moveToNextBond(await openDemoConnection());
       await refresh();
       setPulse((value) => value + 1);
       setPinned(null);
@@ -260,6 +280,11 @@ export function App() {
               stale data
             </p>
           ) : null}
+          {droppedRpcHost !== null ? (
+            <p className="error" role="alert">
+              설정 RPC {droppedRpcHost}는 devnet이 아닙니다. devnet으로만 진행합니다.
+            </p>
+          ) : null}
           {rpcError !== null ? (
             <p className="error" role="alert">
               {rpcError}
@@ -271,7 +296,8 @@ export function App() {
               title={titles.start}
               view={view}
               txs={stepTxs("start")}
-              onStart={() => void run("start", "start", null, (report) => startDemo(demoConnection(), report))}
+              clusterHost={clusterHost}
+              onStart={() => void run("start", "start", null, async (report) => startDemo(await openDemoConnection(), report))}
             />
           ) : null}
           {view !== null && shown === "early" ? (
@@ -285,7 +311,7 @@ export function App() {
               blocked={view.schedule === null ? "이자 일정 없음" : null}
               txs={stepTxs("early")}
               // One transaction per quarter. Each reports itself, with its quarter.
-              onPay={() => void run("early", "early", null, (report) => payQuarters(demoConnection(), report))}
+              onPay={() => void run("early", "early", null, async (report) => payQuarters(await openDemoConnection(), report))}
             />
           ) : null}
           {view !== null && observation !== null && shown === "report" ? (
@@ -297,8 +323,8 @@ export function App() {
               now={now}
               txs={stepTxs("report")}
               onSubmit={(kind) =>
-                void run(kind, "report", "submit_kpi_report", (report) =>
-                  submitReport(demoConnection(), kind, report),
+                void run(kind, "report", "submit_kpi_report", async (report) =>
+                  submitReport(await openDemoConnection(), kind, report),
                 )
               }
             />
@@ -322,8 +348,8 @@ export function App() {
               busy={busy}
               sending={pending === "audit"}
               onSubmitAudit={(verdict, recomputedScaled) =>
-                void run("audit", "audit", "submit_audit", () =>
-                  submitAudit(demoConnection(), verdict, recomputedScaled),
+                void run("audit", "audit", "submit_audit", async () =>
+                  submitAudit(await openDemoConnection(), verdict, recomputedScaled),
                 )
               }
               txs={stepTxs("audit")}
@@ -339,10 +365,10 @@ export function App() {
               cells={cells}
               now={now}
               txs={stepTxs("crank")}
-              onCrank={() => void run("crank", "crank", "crank_period", () => crankPeriod(demoConnection()))}
+              onCrank={() => void run("crank", "crank", "crank_period", async () => crankPeriod(await openDemoConnection()))}
               onResolve={(uphold) =>
-                void run(uphold ? "uphold" : "overturn", "crank", "resolve_audit", () =>
-                  resolveAudit(demoConnection(), uphold),
+                void run(uphold ? "uphold" : "overturn", "crank", "resolve_audit", async () =>
+                  resolveAudit(await openDemoConnection(), uphold),
                 )
               }
             />
@@ -357,7 +383,7 @@ export function App() {
               cells={cells}
               blocked={observation.phase === "closed" ? null : `${quarterName(observationIndex)} KPI 확정 후`}
               txs={stepTxs("late")}
-              onPay={() => void run("late", "late", null, (report) => payQuarters(demoConnection(), report))}
+              onPay={() => void run("late", "late", null, async (report) => payQuarters(await openDemoConnection(), report))}
             />
           ) : null}
           {view !== null && shown === "close" ? (
@@ -370,7 +396,7 @@ export function App() {
               onAgain={() => void again()}
               onRedeem={() =>
                 // It funds the vault only when the vault is short, so it names its own transaction.
-                void run("redeem", "close", null, (report) => redeemPrincipal(demoConnection(), report))
+                void run("redeem", "close", null, async (report) => redeemPrincipal(await openDemoConnection(), report))
               }
             />
           ) : null}
@@ -429,7 +455,8 @@ function useObservationReport(
       return undefined;
     }
     let cancelled = false;
-    loadPeriodReport(demoConnection(), observationPeriod)
+    void openDemoConnection()
+      .then((connection) => loadPeriodReport(connection, observationPeriod))
       .then((report) => {
         if (!cancelled) {
           setHeld({ run: runId, report });

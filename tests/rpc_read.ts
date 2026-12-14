@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { assert } from "chai";
 import {
+  DEVNET_GENESIS_HASH,
   PUBLIC_DEVNET_RPC_URLS,
   accountInfoAcross,
   FRESH_BLOCKHASH_ATTEMPTS,
@@ -16,6 +17,7 @@ import {
   mergeSignatureOutcomes,
   publicRpcError,
   readRpcUrls,
+  selectDevnetRpcUrls,
   readWithFallback,
   rpcHost,
   SEND_MAX_RETRIES,
@@ -399,6 +401,52 @@ describe("devnet read fallback", () => {
       assert.notInclude(marked.message, "https://");
       assert.match(marked.message, /Blockhash not found/);
     }
+  });
+
+  it("drops an rpc whose genesis is not devnet and names only the host", async () => {
+    const devnet = DEVNET_GENESIS_HASH;
+    const other = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+    assert.equal(devnet, "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG");
+    const primary = "https://rpc.example.test/v2/secret-token?api-key=hidden";
+    let probes = 0;
+    const choice = await selectDevnetRpcUrls(
+      [primary, "https://api.devnet.solana.com", "http://127.0.0.1:8899"],
+      async (url) => {
+        probes += 1;
+        if (url === primary) {
+          return other;
+        }
+        return devnet;
+      },
+    );
+    assert.equal(probes, 2);
+    assert.deepEqual(choice.urls, ["https://api.devnet.solana.com", "http://127.0.0.1:8899"]);
+    assert.equal(choice.droppedPrimaryHost, "rpc.example.test");
+    assert.notInclude(choice.droppedPrimaryHost ?? "", "secret-token");
+    assert.notInclude(choice.droppedPrimaryHost ?? "", "hidden");
+    assert.notInclude(choice.droppedPrimaryHost ?? "", "https://");
+
+    const kept = await selectDevnetRpcUrls([primary], async () => devnet);
+    assert.deepEqual(kept.urls, [primary]);
+    assert.isNull(kept.droppedPrimaryHost);
+
+    const unknown = await selectDevnetRpcUrls([primary], async () => {
+      throw new Error(`down ${primary}`);
+    });
+    assert.deepEqual(unknown.urls, [primary]);
+    assert.isNull(unknown.droppedPrimaryHost);
+
+    const chain = read("frontend/src/chain.ts");
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nfunction bondPda("));
+    const prepareAt = sendFn.indexOf("await prepareDemoRpcs()");
+    const sendAt = sendFn.indexOf("sendWithFreshBlockhash(demoRpcUrls()");
+    assert.isAbove(prepareAt, 0);
+    assert.isBelow(prepareAt, sendAt);
+    const app = read("frontend/src/App.tsx");
+    assert.include(app, "설정 RPC {droppedRpcHost}는 devnet이 아닙니다. devnet으로만 진행합니다.");
+    assert.notInclude(app, primary);
+    assert.notMatch(app, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(read("frontend/src/demoMode.ts"), /console\.(log|debug|info|warn|error)\(/);
   });
 
   it("keeps the last snapshot and marks it stale when a later read fails", () => {

@@ -418,7 +418,7 @@ describe("demo guide: flow", () => {
     // report window already open, so that one click follows the flow to the report.
     assert.include(app, 'setPinned(next !== undefined && id !== "early" ? step : null)');
     // Both coupon steps are one click on payQuarters, which reports one transaction per quarter.
-    assert.equal(app.split("payQuarters(demoConnection(), report)").length - 1, 2);
+    assert.equal(app.split("payQuarters(await openDemoConnection(), report)").length - 1, 2);
     assert.include(app, "period: tx.actsOn ?? quarter");
     // The suggested report is the miss.
     assert.match(app, /case "report":[\s\S]{0,80}return "miss";/);
@@ -463,7 +463,7 @@ describe("demo guide: flow", () => {
     const steps = fs.readFileSync(path.join(ROOT, "frontend/src/Steps.tsx"), "utf8");
     // The button is on the redemption step, and only after the redemption.
     assert.match(steps, /settlement\.redeemed \? \([\s\S]{0,400}새 채권으로 다시 시작/);
-    assert.include(app, "await moveToNextBond(demoConnection())");
+    assert.include(app, "await moveToNextBond(await openDemoConnection())");
     // It takes the first number with no bond account, and sends nothing itself.
     const body = chain.slice(chain.indexOf("export async function moveToNextBond"), chain.indexOf("export async function startDemo"));
     assert.include(body, "let next = activeBondId + 1;");
@@ -496,6 +496,8 @@ describe("demo guide: flow", () => {
     assert.include(rpc, "isBlockhashRetryable(err) || isRetryableRpcError(err)");
     assert.include(rpc, "isHaltSend(err)");
     assert.include(rpc, "FRESH_BLOCKHASH_ATTEMPTS");
+    assert.include(rpc, "DEVNET_GENESIS_HASH");
+    assert.include(chain, "await prepareDemoRpcs()");
     assert.notMatch(chain, /console\.(log|debug|info|warn|error)\(/);
     assert.notMatch(rpc, /console\.(log|debug|info|warn|error)\(/);
   });

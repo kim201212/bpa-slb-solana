@@ -42,7 +42,14 @@ import {
 import { ChannelClient, postDisclosure } from "../../services/verifier/src/channel";
 import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment";
 import { browserChannelClient } from "./browserChannel";
-import { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, usesBrowserChannel } from "./demoMode";
+import {
+  FUNDER_SECRET_NAME,
+  RPC_URL,
+  demoRpcUrls,
+  isDevnetDemo,
+  prepareDemoRpcs,
+  usesBrowserChannel,
+} from "./demoMode";
 import {
   haltSend,
   judgeSignature,
@@ -1489,6 +1496,12 @@ export function demoConnection(): Connection {
   return resilientConnection(demoRpcUrls());
 }
 
+/** Reads and sends wait until a non-devnet primary has been dropped. */
+export async function openDemoConnection(): Promise<Connection> {
+  await prepareDemoRpcs();
+  return demoConnection();
+}
+
 async function requireDemo(connection: Connection): Promise<DemoView> {
   const view = await loadDemo(connection);
   if (view === null) {
@@ -1818,6 +1831,7 @@ async function send(
   instructions: TransactionInstruction[],
   extraSigners: Keypair[] = [],
 ): Promise<string> {
+  await prepareDemoRpcs();
   let previous: string | null = null;
   let lastError: unknown;
   // One Connection per URL. Blockhash, send, and confirm all use that object.
