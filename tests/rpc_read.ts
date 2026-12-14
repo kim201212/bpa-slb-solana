@@ -3,14 +3,18 @@ import * as path from "path";
 import { assert } from "chai";
 import {
   PUBLIC_DEVNET_RPC_URLS,
+  accountInfoAcross,
   isRetryableRpcError,
   judgeSignature,
   keepSnapshot,
+  maxBalanceAcross,
   maySignFreshBlockhash,
+  mergeSignatureOutcomes,
   publicRpcError,
   readRpcUrls,
   readWithFallback,
   rpcHost,
+  signatureStatusesAcross,
   withRpcRetry,
 } from "../frontend/src/rpcRead";
 
@@ -222,6 +226,10 @@ describe("devnet read fallback", () => {
     assert.notInclude(host, "secret-token");
     assert.notInclude(host, "hidden");
     assert.equal(rpcHost("not a url"), "rpc");
+    const keyed = rpcHost("https://token:secret-key@rpc.example.test/v2/path?api-key=hidden");
+    assert.equal(keyed, "rpc.example.test");
+    assert.notInclude(keyed, "secret-key");
+    assert.notInclude(keyed, "token");
     const steps = read("frontend/src/Steps.tsx");
     assert.include(steps, "rpcHost(RPC_URL)");
     assert.notInclude(steps, "<code>{RPC_URL}</code>");
@@ -229,7 +237,60 @@ describe("devnet read fallback", () => {
     const chain = read("frontend/src/chain.ts");
     assert.include(chain, "maySignFreshBlockhash");
     assert.include(chain, "STEP_PACE_MS = 400");
-    assert.notInclude(read("frontend/src/rpcRead.ts"), "ankr");
+    assert.include(chain, "searchTransactionHistory: true");
+    assert.include(chain, "return publicRpcError(err)");
+    assert.include(chain, "paymentMintFor");
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nasync function sendRawChecking("));
+    const fetchAt = sendFn.indexOf("getLatestBlockhash");
+    const signAt = sendFn.indexOf("tx.sign(");
+    const checkAt = sendFn.indexOf("settledSignature", fetchAt);
+    assert.isAbove(checkAt, fetchAt);
+    assert.isBelow(checkAt, signAt);
+    const rpc = read("frontend/src/rpcRead.ts");
+    assert.notInclude(rpc, "ankr");
+    assert.include(rpc, "signatureStatusesAcross");
+    assert.include(rpc, "accountInfoAcross");
+    assert.include(rpc, "maxBalanceAcross");
+    assert.notMatch(read("frontend/src/App.tsx"), /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(steps, /console\.(log|debug|info|warn|error)\(/);
+    assert.notInclude(read("frontend/src/App.tsx"), "RPC_URL");
+  });
+
+  it("does not treat one node's silence as an absent signature or a missing account", async () => {
+    assert.equal(mergeSignatureOutcomes(["absent", "landed"]), "landed");
+    assert.equal(mergeSignatureOutcomes(["absent", "unchecked"]), "unchecked");
+    assert.equal(mergeSignatureOutcomes(["rejected", "absent"]), "rejected");
+    assert.equal(mergeSignatureOutcomes(["absent", "absent"]), "absent");
+    assert.isFalse(maySignFreshBlockhash("unchecked"));
+    const found = await signatureStatusesAcross(1, [
+      async () => ({ value: [null] }),
+      async () => ({ value: [{ err: null }] }),
+    ]);
+    assert.equal(judgeSignature(found.value[0]), "landed");
+    assert.isFalse(maySignFreshBlockhash(judgeSignature(found.value[0])));
+
+    let skipped = 0;
+    const present = await accountInfoAcross([
+      async () => ({ lamports: 2 }),
+      async () => {
+        skipped += 1;
+        return { lamports: 9 };
+      },
+    ]);
+    assert.deepEqual(present, { lamports: 2 });
+    assert.equal(skipped, 0);
+    const recovered = await accountInfoAcross([async () => null, async () => ({ lamports: 4 })]);
+    assert.deepEqual(recovered, { lamports: 4 });
+    assert.isNull(await accountInfoAcross([async () => null, async () => null]));
+
+    const balance = await maxBalanceAcross([
+      async () => 1,
+      async () => {
+        throw new Error("429 from https://rpc.example.test/secret-token");
+      },
+      async () => 8,
+    ]);
+    assert.equal(balance, 8);
   });
 
   it("keeps the last snapshot and marks it stale when a later read fails", () => {
@@ -252,6 +313,8 @@ describe("devnet read fallback", () => {
     assert.include(mode, "demoRpcUrls");
     assert.notMatch(chain, /console\.(log|debug|info|warn|error)\(/);
     assert.notMatch(mode, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(app, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(read("frontend/src/Steps.tsx"), /console\.(log|debug|info|warn|error)\(/);
     assert.include(app, "stale data");
     assert.include(app, "keepSnapshot");
     assert.include(stage, "stale data");

@@ -14,13 +14,11 @@ export const RPC_SEND_ATTEMPTS = 5;
 export const RPC_SEND_BACKOFF_MS = [500, 1000, 2000, 4000] as const;
 
 const READ_METHODS = new Set<string>([
-  "getAccountInfo",
   "getAccountInfoAndContext",
   "getMultipleAccountsInfo",
   "getMultipleAccountsInfoAndContext",
   "getProgramAccounts",
   "getParsedProgramAccounts",
-  "getBalance",
   "getBalanceAndContext",
   "getMinimumBalanceForRentExemption",
   "getFeeForMessage",
@@ -34,15 +32,17 @@ const READ_METHODS = new Set<string>([
   "getParsedTransaction",
 ]);
 
-/** Blockhash, send, and confirm. These retry any error and rotate endpoints. */
+/**
+ * Blockhash, send, and confirm. These retry any error and rotate endpoints.
+ * Signature status is not here: a null from the first node is a successful
+ * answer, and it must not hide a node that already saw the signature.
+ */
 const TX_METHODS = new Set<string>([
   "getLatestBlockhash",
   "getLatestBlockhashAndContext",
   "sendRawTransaction",
   "sendTransaction",
   "confirmTransaction",
-  "getSignatureStatuses",
-  "getSignatureStatus",
 ]);
 
 export function readRpcUrls(configured: string): string[] {
@@ -212,13 +212,165 @@ export function maySignFreshBlockhash(outcome: SignatureOutcome): boolean {
   return outcome === "absent" || outcome === "rejected";
 }
 
-/** Host only. A keyed URL keeps its path and query out of the page. */
+/** Host only. A keyed URL keeps its userinfo, path, and query out of the page. */
 export function rpcHost(url: string): string {
   try {
     return new URL(url).host;
   } catch {
     return "rpc";
   }
+}
+
+type SigStatus = { err: unknown } | null | undefined;
+
+/**
+ * One node reporting the signature beats every node that has not seen it.
+ * An error is not proof of absence, so it blocks a fresh signature.
+ */
+export function mergeSignatureOutcomes(outcomes: readonly SignatureOutcome[]): SignatureOutcome {
+  if (outcomes.includes("landed")) {
+    return "landed";
+  }
+  if (outcomes.includes("rejected")) {
+    return "rejected";
+  }
+  if (outcomes.length === 0 || outcomes.includes("unchecked")) {
+    return "unchecked";
+  }
+  return "absent";
+}
+
+/** Same rule as `mergeSignatureOutcomes`, keeping a real status object when one exists. */
+export function mergeSignatureStatuses(statuses: readonly SigStatus[]): SigStatus {
+  const merged = mergeSignatureOutcomes(statuses.map((status) => judgeSignature(status)));
+  if (merged === "landed") {
+    return statuses.find((status) => status != null && !status.err) ?? { err: null };
+  }
+  if (merged === "rejected") {
+    return statuses.find((status) => status != null && Boolean(status.err)) ?? { err: true };
+  }
+  if (merged === "absent") {
+    return null;
+  }
+  return undefined;
+}
+
+function statusPage(value: unknown): { context?: { slot: number }; value: readonly SigStatus[] } | null {
+  if (value === null || typeof value !== "object" || !("value" in value)) {
+    return null;
+  }
+  const page = value as { context?: { slot?: unknown }; value: unknown };
+  if (!Array.isArray(page.value)) {
+    return null;
+  }
+  const slot = page.context !== undefined && typeof page.context.slot === "number" ? page.context.slot : undefined;
+  return {
+    context: slot === undefined ? undefined : { slot },
+    value: page.value as readonly SigStatus[],
+  };
+}
+
+/**
+ * Ask every endpoint. The first `{ value: [null] }` is not the answer: that
+ * node may simply not have seen a signature another node already confirmed.
+ */
+export async function signatureStatusesAcross(
+  count: number,
+  readers: readonly (() => Promise<unknown>)[],
+): Promise<{ context: { slot: number }; value: SigStatus[] }> {
+  const settled = await Promise.all(
+    readers.map(async (read) => {
+      try {
+        return statusPage(await read());
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const value = Array.from({ length: count }, (_, index) =>
+    mergeSignatureStatuses(settled.map((result) => (result === null ? undefined : result.value[index]))),
+  );
+  const slot = settled.find((result) => result !== null)?.context?.slot ?? 0;
+  return { context: { slot }, value };
+}
+
+/**
+ * A missing account is a successful read. Ask the next endpoint before
+ * treating that as proof, so a resume does not repeat a step that already landed.
+ * A present account returns immediately and does not call the rest.
+ */
+export async function accountInfoAcross(
+  readers: readonly (() => Promise<unknown>)[],
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<unknown> {
+  if (readers.length === 0) {
+    throw new Error("rpc read has no endpoint");
+  }
+  let sawNull = false;
+  let last: unknown;
+  for (const read of readers) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const value = await read();
+        if (value !== null && value !== undefined) {
+          return value;
+        }
+        sawNull = true;
+        break;
+      } catch (err) {
+        last = err;
+        if (!isRetryableRpcError(err)) {
+          if (!sawNull) {
+            throw new Error(publicRpcError(err));
+          }
+          break;
+        }
+        if (attempt < 2) {
+          await sleep(200 * 2 ** attempt);
+        }
+      }
+    }
+  }
+  if (sawNull) {
+    return null;
+  }
+  throw new Error(last === undefined ? "rpc read failed" : publicRpcError(last));
+}
+
+/** Highest balance any endpoint currently reports. A stale low reading must not send the top-up twice. */
+export async function maxBalanceAcross(
+  readers: readonly (() => Promise<unknown>)[],
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<number> {
+  if (readers.length === 0) {
+    throw new Error("rpc read has no endpoint");
+  }
+  const readings = await Promise.all(readers.map((read) => balanceReading(read, sleep)));
+  const balances = readings.flatMap((reading) => (reading.balance === undefined ? [] : [reading.balance]));
+  if (balances.length === 0) {
+    throw new Error(readings[0]?.error === undefined ? "rpc read failed" : publicRpcError(readings[0].error));
+  }
+  return Math.max(...balances);
+}
+
+async function balanceReading(
+  read: () => Promise<unknown>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<{ balance?: number; error?: unknown }> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const value = await read();
+      return typeof value === "number" ? { balance: value } : { error: new Error("rpc read failed") };
+    } catch (err) {
+      last = err;
+      if (!isRetryableRpcError(err) || attempt === 2) {
+        return { error: err };
+      }
+      await sleep(200 * 2 ** attempt);
+    }
+  }
+  return { error: last };
 }
 
 type RpcMethod = (...args: unknown[]) => Promise<unknown>;
@@ -229,6 +381,23 @@ export function resilientConnection(urls: readonly string[]): Connection {
   const primary = pool[0];
   return new Proxy(primary, {
     get(target, prop, receiver) {
+      if (prop === "getSignatureStatuses") {
+        return (...args: unknown[]) => {
+          const signatures = Array.isArray(args[0]) ? args[0] : [];
+          return signatureStatusesAcross(
+            signatures.length,
+            pool.map((connection) => () => callMethod(connection, prop, args)),
+          );
+        };
+      }
+      if (prop === "getAccountInfo") {
+        return (...args: unknown[]) =>
+          accountInfoAcross(pool.map((connection) => () => callMethod(connection, prop, args)));
+      }
+      if (prop === "getBalance") {
+        return (...args: unknown[]) =>
+          maxBalanceAcross(pool.map((connection) => () => callMethod(connection, prop, args)));
+      }
       if (typeof prop === "string" && (TX_METHODS.has(prop) || READ_METHODS.has(prop))) {
         const run = TX_METHODS.has(prop) ? withRpcRetry : readWithFallback;
         return (...args: unknown[]) => run(pool.map((connection) => () => callMethod(connection, prop, args)));
