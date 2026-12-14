@@ -43,7 +43,16 @@ import { ChannelClient, postDisclosure } from "../../services/verifier/src/chann
 import { DEMO_SALT_HEX, parseSalt } from "../../services/verifier/src/commitment";
 import { browserChannelClient } from "./browserChannel";
 import { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, usesBrowserChannel } from "./demoMode";
-import { resilientConnection } from "./rpcRead";
+import {
+  judgeSignature,
+  maySignFreshBlockhash,
+  publicRpcError,
+  RPC_SEND_ATTEMPTS,
+  RPC_SEND_BACKOFF_MS,
+  resilientConnection,
+  rpcHost,
+  type SignatureOutcome,
+} from "./rpcRead";
 import {
   demoDataCommitment,
   demoDocument,
@@ -53,7 +62,10 @@ import {
 import verifierSecret from "../../fixtures/keys/verifier.json";
 import idl from "./idl/slb_bond.json";
 
-export { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, usesBrowserChannel };
+export { FUNDER_SECRET_NAME, RPC_URL, demoRpcUrls, isDevnetDemo, rpcHost, usesBrowserChannel };
+
+/** Gap between devnet transactions so a burst does not trip the public RPC. */
+const STEP_PACE_MS = 400;
 
 /**
  * Private-channel gateway. With no `VITE_CHANNEL_URL`, the Vite dev server
@@ -680,163 +692,202 @@ export async function startDemo(connection: Connection, report?: TxReport): Prom
   };
   const program = client(connection);
   const admin = demoAdmin();
-  if (isDevnetDemo()) {
-    // No browser airdrop. The pre-funded wallet pays this tab's own admin.
-    await fundFromDemoWallet(connection, admin.publicKey, VISITOR_LAMPORTS);
-  } else {
-    await airdrop(connection, admin.publicKey);
-  }
   const bond = bondPda(program.programId, admin.publicKey, activeBondId);
-  if ((await connection.getAccountInfo(bond)) !== null) {
-    throw new Error("demo bond already exists on this validator");
-  }
-  const clock = await readClock(connection);
-  // The first quarter tests nothing, so its window is already over and it can close at once.
-  const { start, end, deadline } = pastWindow(clock);
-  const verifier = demoVerifier().publicKey;
-  const mint = mintPda(program.programId, bond);
-  const initialized = await program.methods
-    .initializeBond(
-      new BN(activeBondId),
-      new BN(VESSEL_IMO),
-      0,
-      verifier,
-      BASE_RATE_BPS,
-      STEP_UP_BPS,
-      new BN(start),
-      new BN(end),
-      new BN(deadline),
-      new BN(TARGET_SCALED),
-    )
-    .accounts({
-      admin: admin.publicKey,
-      bond,
-      mint,
-      period: periodPda(program.programId, bond, 0),
-      verifierRecord: verifierPda(program.programId, bond, verifier),
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  sent("initialize_bond", initialized);
+  try {
+    if (isDevnetDemo()) {
+      // No browser airdrop. The pre-funded wallet pays this tab's own admin.
+      await fundFromDemoWallet(connection, admin.publicKey, VISITOR_LAMPORTS);
+    } else {
+      await airdrop(connection, admin.publicKey);
+    }
+    await pace();
+    const verifier = demoVerifier().publicKey;
+    const mint = mintPda(program.programId, bond);
+    let bondAccount =
+      (await connection.getAccountInfo(bond)) === null ? null : await program.account.bond.fetch(bond);
+    if (bondAccount === null) {
+      const clock = await readClock(connection);
+      // The first quarter tests nothing, so its window is already over and it can close at once.
+      const { start, end, deadline } = pastWindow(clock);
+      const initialized = await program.methods
+        .initializeBond(
+          new BN(activeBondId),
+          new BN(VESSEL_IMO),
+          0,
+          verifier,
+          BASE_RATE_BPS,
+          STEP_UP_BPS,
+          new BN(start),
+          new BN(end),
+          new BN(deadline),
+          new BN(TARGET_SCALED),
+        )
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          mint,
+          period: periodPda(program.programId, bond, 0),
+          verifierRecord: verifierPda(program.programId, bond, verifier),
+          tokenProgram: TOKEN_2022_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      sent("initialize_bond", initialized);
+      await pace();
+      bondAccount = await program.account.bond.fetch(bond);
+    }
 
-  const scheduled = await program.methods
-    .setSchedule(new BN(activeBondId), new BN(TOTAL_PERIODS), COUPONS_PER_YEAR, new BN(OBSERVATION_PERIOD))
-    .accounts({
-      admin: admin.publicKey,
-      bond,
-      firstPeriod: periodPda(program.programId, bond, 0),
-    })
-    .rpc();
-  sent("set_schedule", scheduled);
+    if (!bondAccount.scheduleSet) {
+      const scheduled = await program.methods
+        .setSchedule(new BN(activeBondId), new BN(TOTAL_PERIODS), COUPONS_PER_YEAR, new BN(OBSERVATION_PERIOD))
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          firstPeriod: periodPda(program.programId, bond, 0),
+        })
+        .rpc();
+      sent("set_schedule", scheduled);
+      await pace();
+      bondAccount = await program.account.bond.fetch(bond);
+    }
 
-  const audited = await program.methods
-    .setAuditPolicy(
-      new BN(activeBondId),
-      demoAuditor().publicKey,
-      demoResolver().publicKey,
-      new BN(DEMO_AUDIT_WINDOW_SECONDS),
-      new BN(DEMO_AUDIT_WINDOW_SECONDS),
-    )
-    .accounts({
-      admin: admin.publicKey,
-      bond,
-      firstPeriod: periodPda(program.programId, bond, 0),
-    })
-    .rpc();
-  sent("set_audit_policy", audited);
+    if (!bondAccount.auditSet) {
+      const audited = await program.methods
+        .setAuditPolicy(
+          new BN(activeBondId),
+          demoAuditor().publicKey,
+          demoResolver().publicKey,
+          new BN(DEMO_AUDIT_WINDOW_SECONDS),
+          new BN(DEMO_AUDIT_WINDOW_SECONDS),
+        )
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          firstPeriod: periodPda(program.programId, bond, 0),
+        })
+        .rpc();
+      sent("set_audit_policy", audited);
+      await pace();
+    }
 
-  const investor = demoInvestor().publicKey;
-  const kyc = kycPda(program.programId, bond, investor);
-  const allowlisted = await program.methods
-    .addKyc(new BN(activeBondId))
-    .accounts({
-      admin: admin.publicKey,
-      bond,
-      investor,
-      kyc,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  sent("add_kyc", allowlisted);
+    const investor = demoInvestor().publicKey;
+    const kyc = kycPda(program.programId, bond, investor);
+    if ((await connection.getAccountInfo(kyc)) === null) {
+      const allowlisted = await program.methods
+        .addKyc(new BN(activeBondId))
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          investor,
+          kyc,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      sent("add_kyc", allowlisted);
+      await pace();
+    }
 
-  const investorToken = tokenAccount(mint, investor);
-  const minted = await program.methods
-    .mintToInvestor(new BN(activeBondId), new BN(MINT_AMOUNT))
-    .accounts({
-      admin: admin.publicKey,
-      bond,
-      mint,
-      investor,
-      kyc,
-      investorToken,
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  sent("mint_to_investor", minted);
+    const investorToken = tokenAccount(mint, investor);
+    const alreadyMinted = await heldAmount(connection, investorToken, TOKEN_2022_PROGRAM_ID);
+    if (alreadyMinted === null || alreadyMinted < BigInt(MINT_AMOUNT)) {
+      const minted = await program.methods
+        .mintToInvestor(new BN(activeBondId), new BN(MINT_AMOUNT))
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          mint,
+          investor,
+          kyc,
+          investorToken,
+          tokenProgram: TOKEN_2022_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      sent("mint_to_investor", minted);
+      await pace();
+    }
 
-  const outsider = demoOutsider().publicKey;
-  const outsiderToken = tokenAccount(mint, outsider);
-  const createOutsider = createAssociatedTokenAccountInstruction(
-    admin.publicKey,
-    outsiderToken,
-    outsider,
-    mint,
-    TOKEN_2022_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-  sent("create second wallet account", await send(connection, admin, [createOutsider]));
-
-  // The cash leg. The payment mint is made here: a stand-in for a KRW stablecoin.
-  if (isDevnetDemo()) {
-    await fundFromDemoWallet(connection, demoVerifier().publicKey, VERIFIER_FEE_LAMPORTS);
-    await fundFromDemoWallet(connection, investor, INVESTOR_LAMPORTS);
-  } else {
-    await airdrop(connection, investor);
-  }
-  const paymentMint = Keypair.generate();
-  const issuerCash = cashAccount(paymentMint.publicKey, admin.publicKey);
-  const paymentMinted = await send(
-    connection,
-    admin,
-    [
-      SystemProgram.createAccount({
-        fromPubkey: admin.publicKey,
-        newAccountPubkey: paymentMint.publicKey,
-        lamports: await connection.getMinimumBalanceForRentExemption(MINT_SIZE),
-        space: MINT_SIZE,
-        programId: TOKEN_PROGRAM_ID,
-      }),
-      createInitializeMint2Instruction(paymentMint.publicKey, 0, admin.publicKey, null, TOKEN_PROGRAM_ID),
-      createAssociatedTokenAccountInstruction(
+    const outsider = demoOutsider().publicKey;
+    const outsiderToken = tokenAccount(mint, outsider);
+    if ((await connection.getAccountInfo(outsiderToken)) === null) {
+      const createOutsider = createAssociatedTokenAccountInstruction(
         admin.publicKey,
-        issuerCash,
-        admin.publicKey,
-        paymentMint.publicKey,
-        TOKEN_PROGRAM_ID,
+        outsiderToken,
+        outsider,
+        mint,
+        TOKEN_2022_PROGRAM_ID,
         ASSOCIATED_TOKEN_PROGRAM_ID,
-      ),
-      createMintToInstruction(paymentMint.publicKey, issuerCash, admin.publicKey, ISSUER_CASH, [], TOKEN_PROGRAM_ID),
-    ],
-    [paymentMint],
-  );
-  sent("create payment mint", paymentMinted);
-  const settled = await program.methods
-    .initSettlement(new BN(activeBondId), new BN(FACE_VALUE), new BN(clock + DEMO_MATURITY_SECONDS))
-    .accounts({
-      admin: admin.publicKey,
-      bond,
-      settlement: settlementPda(program.programId, bond),
-      paymentMint: paymentMint.publicKey,
-      vault: cashAccount(paymentMint.publicKey, bond),
-      paymentTokenProgram: TOKEN_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  sent("init_settlement", settled);
+      );
+      sent("create second wallet account", await send(connection, admin, [createOutsider]));
+      await pace();
+    }
+
+    // The cash leg. The payment mint is made here: a stand-in for a KRW stablecoin.
+    const settlement = settlementPda(program.programId, bond);
+    if ((await connection.getAccountInfo(settlement)) === null) {
+      if (isDevnetDemo()) {
+        await fundFromDemoWallet(connection, demoVerifier().publicKey, VERIFIER_FEE_LAMPORTS);
+        await fundFromDemoWallet(connection, investor, INVESTOR_LAMPORTS);
+      } else {
+        await airdrop(connection, investor);
+      }
+      await pace();
+      const clock = await readClock(connection);
+      // Same mint key on a retry. A new key would leave a second mint if the first create landed.
+      const paymentMint = paymentMintFor(bond);
+      if ((await connection.getAccountInfo(paymentMint.publicKey)) === null) {
+        const issuerCash = cashAccount(paymentMint.publicKey, admin.publicKey);
+        const paymentMinted = await send(
+          connection,
+          admin,
+          [
+            SystemProgram.createAccount({
+              fromPubkey: admin.publicKey,
+              newAccountPubkey: paymentMint.publicKey,
+              lamports: await connection.getMinimumBalanceForRentExemption(MINT_SIZE),
+              space: MINT_SIZE,
+              programId: TOKEN_PROGRAM_ID,
+            }),
+            createInitializeMint2Instruction(paymentMint.publicKey, 0, admin.publicKey, null, TOKEN_PROGRAM_ID),
+            createAssociatedTokenAccountInstruction(
+              admin.publicKey,
+              issuerCash,
+              admin.publicKey,
+              paymentMint.publicKey,
+              TOKEN_PROGRAM_ID,
+              ASSOCIATED_TOKEN_PROGRAM_ID,
+            ),
+            createMintToInstruction(paymentMint.publicKey, issuerCash, admin.publicKey, ISSUER_CASH, [], TOKEN_PROGRAM_ID),
+          ],
+          [paymentMint],
+        );
+        sent("create payment mint", paymentMinted);
+        await pace();
+      }
+      const settled = await program.methods
+        .initSettlement(new BN(activeBondId), new BN(FACE_VALUE), new BN(clock + DEMO_MATURITY_SECONDS))
+        .accounts({
+          admin: admin.publicKey,
+          bond,
+          settlement,
+          paymentMint: paymentMint.publicKey,
+          vault: cashAccount(paymentMint.publicKey, bond),
+          paymentTokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      sent("init_settlement", settled);
+    }
+  } catch (err) {
+    const notice = "이 단계에서 멈췄습니다. 같은 버튼을 다시 누르면 끝난 거래는 건너뛰고 이어갑니다.";
+    const detail = publicRpcError(err);
+    if (detail.startsWith(notice) || detail.includes("Demo funder")) {
+      throw err instanceof Error ? err : new Error(detail);
+    }
+    throw new Error(`${notice}\n${detail}`);
+  }
   return bond.toBase58();
 }
 
@@ -1190,6 +1241,7 @@ export async function payQuarters(connection: Connection, report?: TxReport): Pr
     }
     last = await send(connection, admin, instructions);
     report?.({ label: names.join(" + "), signature: last, layer: "l1", actsOn: acted });
+    await pace();
   }
   return last;
 }
@@ -1259,12 +1311,7 @@ export async function redeemPrincipal(connection: Connection, report?: TxReport)
 }
 
 export function errorText(err: unknown): string {
-  if (err instanceof Error) {
-    const logs = (err as Error & { logs?: string[] }).logs ?? [];
-    const tail = logs.slice(-6).join("\n");
-    return tail === "" ? err.message : `${err.message}\n${tail}`;
-  }
-  return String(err);
+  return publicRpcError(err);
 }
 
 function seedKey(label: string): Keypair {
@@ -1371,34 +1418,51 @@ function demoFunder(): Keypair {
  */
 async function fundFromDemoWallet(connection: Connection, pubkey: PublicKey, target: number): Promise<void> {
   const funder = demoFunder();
-  let last: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const balance = await connection.getBalance(pubkey);
-    if (balance >= target) {
-      return;
-    }
-    const lamports = target - balance;
-    const funderBalance = await connection.getBalance(funder.publicKey);
-    if (funderBalance < lamports + 10_000) {
-      throw new Error(
-        `Demo funder ${funder.publicKey.toBase58()} has ${funderBalance} lamports and this visit needs ${lamports}. Send devnet SOL to that address. The key is ${FUNDER_SECRET_NAME}.`,
-      );
-    }
-    try {
-      await send(connection, funder, [
-        SystemProgram.transfer({
-          fromPubkey: funder.publicKey,
-          toPubkey: pubkey,
-          lamports,
-        }),
-      ]);
-      return;
-    } catch (err) {
-      last = err;
-      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+  let balance = await connection.getBalance(pubkey);
+  if (balance >= target) {
+    clearFundSig(funder.publicKey, pubkey);
+    return;
+  }
+  const prior = readFundSig(funder.publicKey, pubkey);
+  if (prior !== null) {
+    const outcome = await signatureOutcome(connection, prior);
+    if (outcome === "landed") {
+      // The transfer is on chain. Read again so rent already spent can still be topped up,
+      // and so a stale balance from before this signature does not send the same lamports twice.
+      clearFundSig(funder.publicKey, pubkey);
+      balance = await connection.getBalance(pubkey);
+      if (balance >= target) {
+        return;
+      }
+    } else if (!maySignFreshBlockhash(outcome)) {
+      throw new Error("previous funding transfer is still unconfirmed");
     }
   }
-  throw last instanceof Error ? last : new Error("demo funder transfer failed");
+  const lamports = target - balance;
+  const funderBalance = await connection.getBalance(funder.publicKey);
+  if (funderBalance < lamports + 10_000) {
+    throw new Error(
+      `Demo funder ${funder.publicKey.toBase58()} has ${funderBalance} lamports and this visit needs ${lamports}. Send devnet SOL to that address. The key is ${FUNDER_SECRET_NAME}.`,
+    );
+  }
+  // One transfer. `send` retries the same signed bytes and only signs a new
+  // blockhash after the previous signature is known not to have landed.
+  try {
+    const signature = await send(connection, funder, [
+      SystemProgram.transfer({
+        fromPubkey: funder.publicKey,
+        toPubkey: pubkey,
+        lamports,
+      }),
+    ]);
+    rememberFundSig(funder.publicKey, pubkey, signature);
+  } catch (err) {
+    const signature = attemptedSignatureOf(err);
+    if (signature !== null) {
+      rememberFundSig(funder.publicKey, pubkey, signature);
+    }
+    throw err;
+  }
 }
 
 function client(connection: Connection): SlbProgram {
@@ -1618,17 +1682,241 @@ async function airdrop(connection: Connection, pubkey: PublicKey): Promise<void>
   });
 }
 
+function pace(): Promise<void> {
+  if (!isDevnetDemo()) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    setTimeout(resolve, STEP_PACE_MS);
+  });
+}
+
+async function heldAmount(
+  connection: Connection,
+  address: PublicKey,
+  programId: PublicKey,
+): Promise<bigint | null> {
+  if ((await connection.getAccountInfo(address)) === null) {
+    return null;
+  }
+  return (await getAccount(connection, address, "confirmed", programId)).amount;
+}
+
+const FUND_SIG_PREFIX = "slb-demo-fund:";
+const PAYMENT_MINT_PREFIX = "slb-demo-payment-mint:";
+
+function browserStorage(): Storage | null {
+  try {
+    if (typeof sessionStorage === "undefined") {
+      return null;
+    }
+    return sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function fundSigKey(from: PublicKey, to: PublicKey): string {
+  return `${FUND_SIG_PREFIX}${from.toBase58()}:${to.toBase58()}`;
+}
+
+function readFundSig(from: PublicKey, to: PublicKey): string | null {
+  const value = browserStorage()?.getItem(fundSigKey(from, to)) ?? null;
+  return value === null || value === "" ? null : value;
+}
+
+function rememberFundSig(from: PublicKey, to: PublicKey, signature: string): void {
+  browserStorage()?.setItem(fundSigKey(from, to), signature);
+}
+
+function clearFundSig(from: PublicKey, to: PublicKey): void {
+  browserStorage()?.removeItem(fundSigKey(from, to));
+}
+
+/** The mint account signer for this bond. Reused after a refresh so a retry does not create a second mint. */
+function paymentMintFor(bond: PublicKey): Keypair {
+  const storage = browserStorage();
+  const key = `${PAYMENT_MINT_PREFIX}${bond.toBase58()}`;
+  if (storage === null) {
+    return Keypair.generate();
+  }
+  const raw = storage.getItem(key);
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed) && parsed.length === 64 && parsed.every((byte) => typeof byte === "number")) {
+        return Keypair.fromSecretKey(Uint8Array.from(parsed as number[]));
+      }
+    } catch {
+      // Replace a corrupt entry below.
+    }
+  }
+  const created = Keypair.generate();
+  storage.setItem(key, JSON.stringify(Array.from(created.secretKey)));
+  return created;
+}
+
+async function signatureOutcome(connection: Connection, signature: string): Promise<SignatureOutcome> {
+  try {
+    const found = await connection.getSignatureStatuses([signature], {
+      searchTransactionHistory: true,
+    });
+    return judgeSignature(found.value[0]);
+  } catch {
+    return "unchecked";
+  }
+}
+
+function noteAttempt(err: unknown, signature: string): void {
+  if (!(err instanceof Error) || attemptedSignatureOf(err) !== null) {
+    return;
+  }
+  (err as Error & { attemptedSignature?: string }).attemptedSignature = signature;
+}
+
+function attemptedSignatureOf(err: unknown): string | null {
+  if (!(err instanceof Error)) {
+    return null;
+  }
+  const signature = (err as Error & { attemptedSignature?: unknown }).attemptedSignature;
+  return typeof signature === "string" && signature !== "" ? signature : null;
+}
+
+/** Landed: keep that signature. Unknown: do not sign again. Absent or rejected: a new blockhash is allowed. */
+async function settledSignature(
+  connection: Connection,
+  signature: string,
+  lastError: unknown,
+): Promise<string | null> {
+  const outcome = await signatureOutcome(connection, signature);
+  if (outcome === "landed") {
+    return signature;
+  }
+  if (!maySignFreshBlockhash(outcome)) {
+    const error = lastError instanceof Error ? lastError : new Error("transaction status unknown after send");
+    noteAttempt(error, signature);
+    throw error;
+  }
+  return null;
+}
+
 async function send(
   connection: Connection,
   payer: Keypair,
   instructions: TransactionInstruction[],
   extraSigners: Keypair[] = [],
 ): Promise<string> {
-  const tx = new Transaction().add(...instructions);
-  const provider = new AnchorProvider(connection, new Wallet(payer), {
-    commitment: "confirmed",
-  });
-  return provider.sendAndConfirm(tx, [payer, ...extraSigners]);
+  let previous: string | null = null;
+  let lastError: unknown;
+  // A second signature is a different transaction. It is built only after the
+  // first signature is known to be absent or rejected, and that check is
+  // repeated after the blockhash fetch, which itself retries for several seconds.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let signature: string | null = null;
+    try {
+      const latest = await connection.getLatestBlockhash("confirmed");
+      if (previous !== null) {
+        const kept = await settledSignature(connection, previous, lastError);
+        if (kept !== null) {
+          return kept;
+        }
+      }
+      const tx = new Transaction({ feePayer: payer.publicKey, recentBlockhash: latest.blockhash }).add(
+        ...instructions,
+      );
+      tx.sign(payer, ...extraSigners);
+      const signed = tx.signature;
+      if (signed === null) {
+        throw new Error("transaction was not signed");
+      }
+      signature = utils.bytes.bs58.encode(signed);
+      const raw = tx.serialize();
+      const sentSig: string =
+        previous === null
+          ? await connection.sendRawTransaction(raw, {
+              skipPreflight: false,
+              preflightCommitment: "confirmed",
+            })
+          : await sendRawChecking(connection, previous, raw, lastError);
+      // The checker returns the first signature when that one landed while this one was waiting to be sent.
+      if (sentSig === previous) {
+        return sentSig;
+      }
+      previous = sentSig;
+      const result = await connection.confirmTransaction(
+        {
+          signature: sentSig,
+          blockhash: latest.blockhash,
+          lastValidBlockHeight: latest.lastValidBlockHeight,
+        },
+        "confirmed",
+      );
+      if (result.value.err) {
+        throw new Error(`transaction failed: ${JSON.stringify(result.value.err)}`);
+      }
+      return sentSig;
+    } catch (err) {
+      lastError = err;
+      const watch: string | null = signature ?? previous;
+      if (watch !== null) {
+        noteAttempt(err, watch);
+        const kept = await settledSignature(connection, watch, err);
+        if (kept !== null) {
+          return kept;
+        }
+        previous = watch;
+      }
+      if (attempt === 1 || watch === null) {
+        if (err instanceof Error) {
+          throw err;
+        }
+        const wrapped = new Error(publicRpcError(err));
+        if (watch !== null) {
+          noteAttempt(wrapped, watch);
+        }
+        throw wrapped;
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("transaction failed");
+}
+
+/**
+ * Submit a second signature only while the first one stays absent or rejected.
+ * Each endpoint try checks again, so a slow retry cannot overlap a signature that has since landed.
+ * Returns the first signature when that one has landed.
+ */
+async function sendRawChecking(
+  connection: Connection,
+  previous: string,
+  raw: Buffer,
+  lastError: unknown,
+): Promise<string> {
+  const urls = demoRpcUrls();
+  const options = { skipPreflight: false as const, preflightCommitment: "confirmed" as const };
+  let last = lastError;
+  for (let attempt = 0; attempt < RPC_SEND_ATTEMPTS; attempt += 1) {
+    const kept = await settledSignature(connection, previous, last);
+    if (kept !== null) {
+      return kept;
+    }
+    try {
+      const endpoint = new Connection(urls[attempt % urls.length], "confirmed");
+      return await endpoint.sendRawTransaction(raw, options);
+    } catch (err) {
+      // The endpoint was built from the configured URL. Keep that URL out of the message.
+      last = new Error(publicRpcError(err));
+      if (attempt < RPC_SEND_ATTEMPTS - 1) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, RPC_SEND_BACKOFF_MS[Math.min(attempt, RPC_SEND_BACKOFF_MS.length - 1)]);
+        });
+      }
+    }
+  }
+  if (last instanceof Error) {
+    throw last;
+  }
+  throw new Error(publicRpcError(last));
 }
 
 function bondPda(programId: PublicKey, admin: PublicKey, bondId: number): PublicKey {

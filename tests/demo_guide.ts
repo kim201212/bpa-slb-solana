@@ -212,6 +212,10 @@ describe("demo guide: flow", () => {
 
     assert.deepEqual(states(first), ["done", "current", "todo", "todo", "todo", "todo", "todo"]);
     assert.equal(demoFlow(first).current, "early");
+    // Issuance that stopped before settlement stays on the start step, so the same button can resume.
+    const unfinished = { ...first, cash: null };
+    assert.equal(demoFlow(unfinished).current, "start");
+    assert.equal(demoFlow(unfinished).steps[0].state, "current");
     // Part of the way through, the same step goes on.
     const midway = { ...first, periodIndex: 6, cash: { couponsPaid: 6, matured: false, redeemed: false } };
     assert.equal(demoFlow(midway).current, "early");

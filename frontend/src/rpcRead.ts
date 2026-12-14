@@ -6,32 +6,42 @@ import { Connection } from "@solana/web3.js";
  */
 export const PUBLIC_DEVNET_RPC_URLS = [
   "https://api.devnet.solana.com",
-  "https://rpc.ankr.com/solana_devnet",
+  "https://solana-devnet.api.onfinality.io/public",
 ] as const;
 
+/** Transaction sends: five tries, then 0.5s, 1s, 2s, and 4s. Any error is tried again. */
+export const RPC_SEND_ATTEMPTS = 5;
+export const RPC_SEND_BACKOFF_MS = [500, 1000, 2000, 4000] as const;
+
 const READ_METHODS = new Set<string>([
-  "getAccountInfo",
   "getAccountInfoAndContext",
   "getMultipleAccountsInfo",
   "getMultipleAccountsInfoAndContext",
   "getProgramAccounts",
   "getParsedProgramAccounts",
-  "getBalance",
   "getBalanceAndContext",
   "getMinimumBalanceForRentExemption",
-  "getLatestBlockhash",
-  "getLatestBlockhashAndContext",
   "getFeeForMessage",
   "getRecentPrioritizationFees",
   "getSlot",
   "getBlockHeight",
   "getEpochInfo",
   "getVersion",
-  "getSignatureStatuses",
-  "getSignatureStatus",
   "getTransaction",
   "getParsedAccountInfo",
   "getParsedTransaction",
+]);
+
+/**
+ * Blockhash, send, and confirm. These retry any error and rotate endpoints.
+ * Signature status is not here: a null from the first node is a successful
+ * answer, and it must not hide a node that already saw the signature.
+ */
+const TX_METHODS = new Set<string>([
+  "getLatestBlockhash",
+  "getLatestBlockhashAndContext",
+  "sendRawTransaction",
+  "sendTransaction",
   "confirmTransaction",
 ]);
 
@@ -57,9 +67,34 @@ function isLoopback(url: string): boolean {
   }
 }
 
+/**
+ * A JSON-RPC error object, including `{ id: null }`, which web3.js rejects
+ * as a struct error instead of reading `error`.
+ */
+export function isJsonRpcErrorBody(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || !("error" in value)) {
+    return false;
+  }
+  const error = (value as { error: unknown }).error;
+  return error !== null && typeof error === "object" && ("code" in error || "message" in error);
+}
+
 export function isRetryableRpcError(err: unknown): boolean {
+  if (isJsonRpcErrorBody(err)) {
+    return true;
+  }
   const text = err instanceof Error ? `${err.name} ${err.message}` : String(err);
   if (/\b429\b/.test(text) || /too many requests/i.test(text)) {
+    return true;
+  }
+  if (/unauthorized|api key/i.test(text)) {
+    return true;
+  }
+  // web3.js throws this when the body is neither a result nor an error it accepts.
+  if (/union of|\[object Object\]/.test(text)) {
+    return true;
+  }
+  if (/\b5\d\d\b/.test(text) || /bad gateway|service unavailable|gateway timeout/i.test(text)) {
     return true;
   }
   return /ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|failed to fetch|network error|socket hang up/i.test(
@@ -71,8 +106,19 @@ export function isRetryableRpcError(err: unknown): boolean {
  * The text `errorText` already showed (the message, then the last six logs),
  * with URLs and query secrets removed so a rate-limit message can be shown.
  */
+function rpcFailureText(err: unknown): string {
+  if (isJsonRpcErrorBody(err)) {
+    const message = (err as { error: { message?: unknown } }).error.message;
+    if (typeof message === "string" && message !== "") {
+      return message;
+    }
+    return "json-rpc error";
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 export function publicRpcError(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = rpcFailureText(err);
   const logs = err instanceof Error ? ((err as Error & { logs?: string[] }).logs ?? []) : [];
   const tail = logs.slice(-6).join("\n");
   const raw = tail === "" ? message : `${message}\n${tail}`;
@@ -83,8 +129,9 @@ export function publicRpcError(err: unknown): string {
 }
 
 /**
- * Try each reader up to three times. 429 and network errors wait 200ms, then
- * 400ms, and then the next reader. Any other error stops immediately.
+ * Try each reader up to three times. Rate limits, network errors, JSON-RPC
+ * errors, and unauthorized bodies wait 200ms, then 400ms, and then the next
+ * reader. Any other error stops immediately.
  */
 export async function readWithFallback<T>(
   readers: readonly (() => Promise<T>)[],
@@ -115,19 +162,245 @@ function delay(ms: number): Promise<void> {
   });
 }
 
+/**
+ * Five attempts. Every failure, including a struct error from a null-id body,
+ * waits and the next attempt uses the next caller. Callers are the RPC pool,
+ * so this rotates endpoints. Re-sending the same signed bytes is the caller's job.
+ */
+export async function withRpcRetry<T>(
+  calls: readonly (() => Promise<T>)[],
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<T> {
+  if (calls.length === 0) {
+    throw new Error("rpc retry has no endpoint");
+  }
+  let last: unknown;
+  for (let attempt = 0; attempt < RPC_SEND_ATTEMPTS; attempt += 1) {
+    try {
+      return await calls[attempt % calls.length]();
+    } catch (err) {
+      last = err;
+      if (attempt < RPC_SEND_ATTEMPTS - 1) {
+        await sleep(RPC_SEND_BACKOFF_MS[Math.min(attempt, RPC_SEND_BACKOFF_MS.length - 1)]);
+      }
+    }
+  }
+  throw new Error(last === undefined ? "rpc send failed" : publicRpcError(last));
+}
+
+export type SignatureOutcome = "absent" | "landed" | "rejected" | "unchecked";
+
+/** `null` is not on the cluster. `undefined` means the status read itself failed. */
+export function judgeSignature(status: { err: unknown } | null | undefined): SignatureOutcome {
+  if (status === undefined) {
+    return "unchecked";
+  }
+  if (status === null) {
+    return "absent";
+  }
+  if (status.err) {
+    return "rejected";
+  }
+  return "landed";
+}
+
+/**
+ * A new blockhash is a new transaction. That is safe only when the previous
+ * signature is known not to have landed. An unknown status might still land.
+ */
+export function maySignFreshBlockhash(outcome: SignatureOutcome): boolean {
+  return outcome === "absent" || outcome === "rejected";
+}
+
+/** Host only. A keyed URL keeps its userinfo, path, and query out of the page. */
+export function rpcHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "rpc";
+  }
+}
+
+type SigStatus = { err: unknown } | null | undefined;
+
+/**
+ * One node reporting the signature beats every node that has not seen it.
+ * An error is not proof of absence, so it blocks a fresh signature.
+ */
+export function mergeSignatureOutcomes(outcomes: readonly SignatureOutcome[]): SignatureOutcome {
+  if (outcomes.includes("landed")) {
+    return "landed";
+  }
+  if (outcomes.includes("rejected")) {
+    return "rejected";
+  }
+  if (outcomes.length === 0 || outcomes.includes("unchecked")) {
+    return "unchecked";
+  }
+  return "absent";
+}
+
+/** Same rule as `mergeSignatureOutcomes`, keeping a real status object when one exists. */
+export function mergeSignatureStatuses(statuses: readonly SigStatus[]): SigStatus {
+  const merged = mergeSignatureOutcomes(statuses.map((status) => judgeSignature(status)));
+  if (merged === "landed") {
+    return statuses.find((status) => status != null && !status.err) ?? { err: null };
+  }
+  if (merged === "rejected") {
+    return statuses.find((status) => status != null && Boolean(status.err)) ?? { err: true };
+  }
+  if (merged === "absent") {
+    return null;
+  }
+  return undefined;
+}
+
+function statusPage(value: unknown): { context?: { slot: number }; value: readonly SigStatus[] } | null {
+  if (value === null || typeof value !== "object" || !("value" in value)) {
+    return null;
+  }
+  const page = value as { context?: { slot?: unknown }; value: unknown };
+  if (!Array.isArray(page.value)) {
+    return null;
+  }
+  const slot = page.context !== undefined && typeof page.context.slot === "number" ? page.context.slot : undefined;
+  return {
+    context: slot === undefined ? undefined : { slot },
+    value: page.value as readonly SigStatus[],
+  };
+}
+
+/**
+ * Ask every endpoint. The first `{ value: [null] }` is not the answer: that
+ * node may simply not have seen a signature another node already confirmed.
+ */
+export async function signatureStatusesAcross(
+  count: number,
+  readers: readonly (() => Promise<unknown>)[],
+): Promise<{ context: { slot: number }; value: SigStatus[] }> {
+  const settled = await Promise.all(
+    readers.map(async (read) => {
+      try {
+        return statusPage(await read());
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const value = Array.from({ length: count }, (_, index) =>
+    mergeSignatureStatuses(settled.map((result) => (result === null ? undefined : result.value[index]))),
+  );
+  const slot = settled.find((result) => result !== null)?.context?.slot ?? 0;
+  return { context: { slot }, value };
+}
+
+/**
+ * A missing account is a successful read. Ask the next endpoint before
+ * treating that as proof, so a resume does not repeat a step that already landed.
+ * A present account returns immediately and does not call the rest.
+ */
+export async function accountInfoAcross(
+  readers: readonly (() => Promise<unknown>)[],
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<unknown> {
+  if (readers.length === 0) {
+    throw new Error("rpc read has no endpoint");
+  }
+  let sawNull = false;
+  let last: unknown;
+  for (const read of readers) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const value = await read();
+        if (value !== null && value !== undefined) {
+          return value;
+        }
+        sawNull = true;
+        break;
+      } catch (err) {
+        last = err;
+        if (!isRetryableRpcError(err)) {
+          if (!sawNull) {
+            throw new Error(publicRpcError(err));
+          }
+          break;
+        }
+        if (attempt < 2) {
+          await sleep(200 * 2 ** attempt);
+        }
+      }
+    }
+  }
+  if (sawNull) {
+    return null;
+  }
+  throw new Error(last === undefined ? "rpc read failed" : publicRpcError(last));
+}
+
+/** Highest balance any endpoint currently reports. A stale low reading must not send the top-up twice. */
+export async function maxBalanceAcross(
+  readers: readonly (() => Promise<unknown>)[],
+  sleep: (ms: number) => Promise<void> = delay,
+): Promise<number> {
+  if (readers.length === 0) {
+    throw new Error("rpc read has no endpoint");
+  }
+  const readings = await Promise.all(readers.map((read) => balanceReading(read, sleep)));
+  const balances = readings.flatMap((reading) => (reading.balance === undefined ? [] : [reading.balance]));
+  if (balances.length === 0) {
+    throw new Error(readings[0]?.error === undefined ? "rpc read failed" : publicRpcError(readings[0].error));
+  }
+  return Math.max(...balances);
+}
+
+async function balanceReading(
+  read: () => Promise<unknown>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<{ balance?: number; error?: unknown }> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const value = await read();
+      return typeof value === "number" ? { balance: value } : { error: new Error("rpc read failed") };
+    } catch (err) {
+      last = err;
+      if (!isRetryableRpcError(err) || attempt === 2) {
+        return { error: err };
+      }
+      await sleep(200 * 2 ** attempt);
+    }
+  }
+  return { error: last };
+}
+
 type RpcMethod = (...args: unknown[]) => Promise<unknown>;
 
-/** A connection whose reads retry and then try the next URL. Sends stay on the first URL. */
+/** Reads retry rate limits and bad RPC bodies. Blockhash, send, and confirm retry any error and rotate. */
 export function resilientConnection(urls: readonly string[]): Connection {
   const pool = urls.map((url) => new Connection(url, "confirmed"));
   const primary = pool[0];
   return new Proxy(primary, {
     get(target, prop, receiver) {
-      if (typeof prop === "string" && READ_METHODS.has(prop)) {
-        return (...args: unknown[]) =>
-          readWithFallback(
+      if (prop === "getSignatureStatuses") {
+        return (...args: unknown[]) => {
+          const signatures = Array.isArray(args[0]) ? args[0] : [];
+          return signatureStatusesAcross(
+            signatures.length,
             pool.map((connection) => () => callMethod(connection, prop, args)),
           );
+        };
+      }
+      if (prop === "getAccountInfo") {
+        return (...args: unknown[]) =>
+          accountInfoAcross(pool.map((connection) => () => callMethod(connection, prop, args)));
+      }
+      if (prop === "getBalance") {
+        return (...args: unknown[]) =>
+          maxBalanceAcross(pool.map((connection) => () => callMethod(connection, prop, args)));
+      }
+      if (typeof prop === "string" && (TX_METHODS.has(prop) || READ_METHODS.has(prop))) {
+        const run = TX_METHODS.has(prop) ? withRpcRetry : readWithFallback;
+        return (...args: unknown[]) => run(pool.map((connection) => () => callMethod(connection, prop, args)));
       }
       const value: unknown = Reflect.get(target, prop, receiver);
       if (typeof value === "function") {

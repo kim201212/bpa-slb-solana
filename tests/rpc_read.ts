@@ -3,11 +3,33 @@ import * as path from "path";
 import { assert } from "chai";
 import {
   PUBLIC_DEVNET_RPC_URLS,
+  accountInfoAcross,
+  isRetryableRpcError,
+  judgeSignature,
   keepSnapshot,
+  maxBalanceAcross,
+  maySignFreshBlockhash,
+  mergeSignatureOutcomes,
   publicRpcError,
   readRpcUrls,
   readWithFallback,
+  rpcHost,
+  signatureStatusesAcross,
+  withRpcRetry,
 } from "../frontend/src/rpcRead";
+
+/** The body Ankr returned: HTTP 200, JSON-RPC error, `id: null`. web3.js cannot parse it. */
+const NULL_ID_BODY = {
+  jsonrpc: "2.0",
+  error: {
+    code: -32000,
+    message: "Unauthorized: You must authenticate your request with an API key",
+  },
+  id: null,
+};
+
+const STRUCT_ERROR =
+  "failed to get recent blockhash: PA: Expected the value to satisfy a union of `type | type`, but received: [object Object]";
 
 const ROOT = path.join(__dirname, "..");
 
@@ -23,12 +45,15 @@ describe("devnet read fallback", () => {
     assert.deepEqual(urls.slice(1), [...PUBLIC_DEVNET_RPC_URLS]);
     assert.equal(new Set(urls).size, urls.length);
     assert.include(PUBLIC_DEVNET_RPC_URLS, "https://api.devnet.solana.com");
+    assert.notInclude([...PUBLIC_DEVNET_RPC_URLS], "https://rpc.ankr.com/solana_devnet");
+    assert.include([...PUBLIC_DEVNET_RPC_URLS], "https://solana-devnet.api.onfinality.io/public");
     assert.deepEqual(readRpcUrls("http://127.0.0.1:8899"), ["http://127.0.0.1:8899"]);
     assert.deepEqual(readRpcUrls("http://localhost:8899"), ["http://localhost:8899"]);
     const publicFirst = readRpcUrls("https://api.devnet.solana.com");
     assert.equal(publicFirst[0], "https://api.devnet.solana.com");
     assert.equal(publicFirst.filter((url) => url === "https://api.devnet.solana.com").length, 1);
-    assert.include(publicFirst, "https://rpc.ankr.com/solana_devnet");
+    assert.notInclude(publicFirst, "https://rpc.ankr.com/solana_devnet");
+    assert.include(publicFirst, "https://solana-devnet.api.onfinality.io/public");
   });
 
   it("retries a 429 and a network error on the same endpoint", async () => {
@@ -116,6 +141,158 @@ describe("devnet read fallback", () => {
     assert.notInclude(withLogs, "secret-token");
   });
 
+  it("retries a json-rpc error whose id is null, then the next endpoint", async () => {
+    assert.isTrue(isRetryableRpcError(NULL_ID_BODY));
+    assert.isTrue(isRetryableRpcError(new Error(STRUCT_ERROR)));
+    const order: string[] = [];
+    const value = await readWithFallback(
+      [
+        async () => {
+          order.push("primary");
+          throw NULL_ID_BODY;
+        },
+        async () => {
+          order.push("fallback");
+          return "ok";
+        },
+      ],
+      async () => {},
+    );
+    assert.equal(value, "ok");
+    assert.deepEqual(order, ["primary", "primary", "primary", "fallback"]);
+    const shown = publicRpcError(NULL_ID_BODY);
+    assert.include(shown, "Unauthorized");
+    assert.notInclude(shown, "https://");
+  });
+
+  it("retries a blockhash struct error twice and then returns the blockhash", async () => {
+    const sleeps: number[] = [];
+    let calls = 0;
+    const connection = {
+      async getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
+        calls += 1;
+        if (calls <= 2) {
+          throw new Error(STRUCT_ERROR);
+        }
+        return { blockhash: "ok", lastValidBlockHeight: 9 };
+      },
+    };
+    const value = await withRpcRetry([() => connection.getLatestBlockhash()], async (ms) => {
+      sleeps.push(ms);
+    });
+    assert.deepEqual(value, { blockhash: "ok", lastValidBlockHeight: 9 });
+    assert.equal(calls, 3);
+    assert.deepEqual(sleeps, [500, 1000]);
+  });
+
+  it("rotates endpoints between transaction attempts, including a null-id body", async () => {
+    const order: string[] = [];
+    let fallbacks = 0;
+    const value = await withRpcRetry(
+      [
+        async () => {
+          order.push("primary");
+          throw new Error(STRUCT_ERROR);
+        },
+        async () => {
+          order.push("fallback");
+          fallbacks += 1;
+          if (fallbacks === 1) {
+            throw NULL_ID_BODY;
+          }
+          return "sent";
+        },
+      ],
+      async () => {},
+    );
+    assert.equal(value, "sent");
+    assert.deepEqual(order, ["primary", "fallback", "primary", "fallback"]);
+  });
+
+  it("does not sign a fresh blockhash when the old signature may have landed", () => {
+    assert.equal(judgeSignature(null), "absent");
+    assert.equal(judgeSignature(undefined), "unchecked");
+    assert.equal(judgeSignature({ err: null }), "landed");
+    assert.equal(judgeSignature({ err: { InstructionError: [0, "Custom"] } }), "rejected");
+    assert.isTrue(maySignFreshBlockhash("absent"));
+    assert.isTrue(maySignFreshBlockhash("rejected"));
+    assert.isFalse(maySignFreshBlockhash("landed"));
+    assert.isFalse(maySignFreshBlockhash("unchecked"));
+  });
+
+  it("shows the rpc host and not the path or the key", () => {
+    const host = rpcHost("https://rpc.example.test/v2/secret-token?api-key=hidden");
+    assert.equal(host, "rpc.example.test");
+    assert.notInclude(host, "secret-token");
+    assert.notInclude(host, "hidden");
+    assert.equal(rpcHost("not a url"), "rpc");
+    const keyed = rpcHost("https://token:secret-key@rpc.example.test/v2/path?api-key=hidden");
+    assert.equal(keyed, "rpc.example.test");
+    assert.notInclude(keyed, "secret-key");
+    assert.notInclude(keyed, "token");
+    const steps = read("frontend/src/Steps.tsx");
+    assert.include(steps, "rpcHost(RPC_URL)");
+    assert.notInclude(steps, "<code>{RPC_URL}</code>");
+    assert.include(steps, "이 단계 다시 시도");
+    const chain = read("frontend/src/chain.ts");
+    assert.include(chain, "maySignFreshBlockhash");
+    assert.include(chain, "STEP_PACE_MS = 400");
+    assert.include(chain, "searchTransactionHistory: true");
+    assert.include(chain, "return publicRpcError(err)");
+    assert.include(chain, "paymentMintFor");
+    const sendFn = chain.slice(chain.indexOf("async function send("), chain.indexOf("\nasync function sendRawChecking("));
+    const fetchAt = sendFn.indexOf("getLatestBlockhash");
+    const signAt = sendFn.indexOf("tx.sign(");
+    const checkAt = sendFn.indexOf("settledSignature", fetchAt);
+    assert.isAbove(checkAt, fetchAt);
+    assert.isBelow(checkAt, signAt);
+    const rpc = read("frontend/src/rpcRead.ts");
+    assert.notInclude(rpc, "ankr");
+    assert.include(rpc, "signatureStatusesAcross");
+    assert.include(rpc, "accountInfoAcross");
+    assert.include(rpc, "maxBalanceAcross");
+    assert.notMatch(read("frontend/src/App.tsx"), /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(steps, /console\.(log|debug|info|warn|error)\(/);
+    assert.notInclude(read("frontend/src/App.tsx"), "RPC_URL");
+  });
+
+  it("does not treat one node's silence as an absent signature or a missing account", async () => {
+    assert.equal(mergeSignatureOutcomes(["absent", "landed"]), "landed");
+    assert.equal(mergeSignatureOutcomes(["absent", "unchecked"]), "unchecked");
+    assert.equal(mergeSignatureOutcomes(["rejected", "absent"]), "rejected");
+    assert.equal(mergeSignatureOutcomes(["absent", "absent"]), "absent");
+    assert.isFalse(maySignFreshBlockhash("unchecked"));
+    const found = await signatureStatusesAcross(1, [
+      async () => ({ value: [null] }),
+      async () => ({ value: [{ err: null }] }),
+    ]);
+    assert.equal(judgeSignature(found.value[0]), "landed");
+    assert.isFalse(maySignFreshBlockhash(judgeSignature(found.value[0])));
+
+    let skipped = 0;
+    const present = await accountInfoAcross([
+      async () => ({ lamports: 2 }),
+      async () => {
+        skipped += 1;
+        return { lamports: 9 };
+      },
+    ]);
+    assert.deepEqual(present, { lamports: 2 });
+    assert.equal(skipped, 0);
+    const recovered = await accountInfoAcross([async () => null, async () => ({ lamports: 4 })]);
+    assert.deepEqual(recovered, { lamports: 4 });
+    assert.isNull(await accountInfoAcross([async () => null, async () => null]));
+
+    const balance = await maxBalanceAcross([
+      async () => 1,
+      async () => {
+        throw new Error("429 from https://rpc.example.test/secret-token");
+      },
+      async () => 8,
+    ]);
+    assert.equal(balance, 8);
+  });
+
   it("keeps the last snapshot and marks it stale when a later read fails", () => {
     const kept = keepSnapshot({ bond: "earlier" }, true, null);
     assert.deepEqual(kept, { snapshot: { bond: "earlier" }, stale: true });
@@ -136,6 +313,8 @@ describe("devnet read fallback", () => {
     assert.include(mode, "demoRpcUrls");
     assert.notMatch(chain, /console\.(log|debug|info|warn|error)\(/);
     assert.notMatch(mode, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(app, /console\.(log|debug|info|warn|error)\(/);
+    assert.notMatch(read("frontend/src/Steps.tsx"), /console\.(log|debug|info|warn|error)\(/);
     assert.include(app, "stale data");
     assert.include(app, "keepSnapshot");
     assert.include(stage, "stale data");
