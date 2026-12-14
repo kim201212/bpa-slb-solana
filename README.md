@@ -10,6 +10,12 @@ Busan Blockchain Hackathon 2026 · Track 01 Busan RWA
 
 > 해커톤 프로토타입입니다. 발행사, 검증기관, 감사인의 키와 공급량 자료, 결제 토큰은 모두 데모용 대역입니다. [실제인 것과 데모용인 것](#실제인-것과-데모용인-것)에 구분해 두었습니다.
 
+- 라이브 데모 (devnet): https://kim201212.github.io/bpa-slb-solana/
+- Devnet 트랜잭션 기록 (발행부터 상환까지 32건): [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)
+- Solana Explorer의 프로그램: https://explorer.solana.com/address/DMgJzBPqsimHxXLYr81xqHfW2ikmesg7p5TUMfxmnHYo?cluster=devnet
+- 검증 가능한 빌드: [실행 파일 해시 재현](#verifiable-build)
+- 테스트 증빙: [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)
+
 ## 테스트 증빙 / Test evidence
 
 심사에 제출하는 실행 기록은 [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)에 있습니다. 온체인 스위트, 프론트엔드 빌드, 플러그인 테스트의 통과 수, 명령별 매트릭스, devnet 프로그램 계정을 적었습니다. devnet 데모 트랜잭션은 [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md)에 있습니다.
@@ -150,7 +156,7 @@ python3 -m unittest discover -s tests/plugin
 
 - 배포는 수동이라, 위 커밋 이후에 프로그램이 바뀌면 devnet의 빌드는 `main`보다 늦습니다. 지금 올라간 빌드는 Explorer의 마지막 배포 슬롯으로 확인할 수 있습니다.
 - 절차와 비용 계산은 [docs/DEPLOY_DEVNET.md](docs/DEPLOY_DEVNET.md)에 있습니다. 배포 잡은 `solana-verify` 빌드를 올리고, 온체인 실행 파일 해시와 그 빌드의 해시를 잡 요약에 적습니다. 둘이 다르면 잡이 실패합니다.
-- 실행 파일 해시는 배포 실행 요약을 봅니다. 같은 커밋을 누구나 다시 맞춰 볼 수 있습니다. 워크스페이스 `Cargo.toml`과 릴리스 프로파일이 저장소 루트에 있고, 그 루트에서 `slb_bond`는 `programs/slb_bond`로 잡히므로 mount 경로는 기본값(저장소 루트)입니다. Docker와 solana-verify 0.6.1이 필요합니다. 기본 아키텍처는 v0이라 아래 명령은 `--arch v3`와 워크플로와 같은 이미지를 붙입니다. 검증 데이터를 체인에 올릴지 물으면 no입니다.
+- <a id="verifiable-build"></a>실행 파일 해시는 배포 실행 요약을 봅니다. 같은 커밋을 누구나 다시 맞춰 볼 수 있습니다. 워크스페이스 `Cargo.toml`과 릴리스 프로파일이 저장소 루트에 있고, 그 루트에서 `slb_bond`는 `programs/slb_bond`로 잡히므로 mount 경로는 기본값(저장소 루트)입니다. Docker와 solana-verify 0.6.1이 필요합니다. 기본 아키텍처는 v0이라 아래 명령은 `--arch v3`와 워크플로와 같은 이미지를 붙입니다. 검증 데이터를 체인에 올릴지 물으면 no입니다.
 
 ```bash
 solana-verify verify-from-repo \
