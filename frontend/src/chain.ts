@@ -120,11 +120,14 @@ export const COUPONS_PER_YEAR = 4;
 /** The quarter that ends year three, zero-based: the one period whose report decides the step-up. */
 export const OBSERVATION_PERIOD = 11;
 /** The report window of the observation quarter. The page reads the stored deadline. */
-export const DEMO_WINDOW_SECONDS = 20;
+export const DEMO_WINDOW_SECONDS = 120;
 /** Payment-token base units repaid per bond unit. The demo payment mint has 0 decimals. */
 export const FACE_VALUE = 1_000_000;
-/** About what a full run takes on screen. The page reads the stored maturity. */
-export const DEMO_MATURITY_SECONDS = 60;
+/**
+ * Set when settlement opens, before quarter 12. Covers that quarter's report
+ * deadline plus the audit and coupons 12–20. The page reads the stored maturity.
+ */
+export const DEMO_MATURITY_SECONDS = 160;
 /** Cash the issuer starts with: several coupons and the principal. */
 const ISSUER_CASH = 2_000_000_000n;
 /**
